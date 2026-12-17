@@ -5,7 +5,8 @@ import { palette } from "./palette";
 
 /**
  * What the window shows at a glance. The route (what Netwend is doing) and
- * the service (whether Discord answers) are kept apart on purpose.
+ * the service (whether Discord answers, or the wider internet where Discord
+ * is not used) are kept apart on purpose.
  */
 export type Phase = "connected" | "connecting" | "idle" | "error" | "checking";
 
@@ -17,7 +18,7 @@ export interface Status {
   title: string;
   /** The route in plain words, such as "Cloudflare WARP". */
   route: string;
-  /** Discord's latest answer, when there is one. */
+  /** Discord's latest answer, or the wider internet's without Discord, when there is one. */
   service: TargetCheck | null;
   /** One sentence on what to know or do next. */
   detail: string;
@@ -65,19 +66,28 @@ function onTitle(snapshot: Snapshot, profile: Profile | undefined): string {
   return profile.mode === "application" ? t("Proxy is active for {apps}", { apps }) : t("Proxy is active");
 }
 
-/** Reads the latest check against what runs. `pending` is set while a start or stop runs. */
-export function status(snapshot: Snapshot, check: ConnectionCheck | null, pending: string | null): Status {
+/**
+ * Reads the latest check against what runs. `pending` is set while a start or
+ * stop runs. Without Discord (`withDiscord` false), only the wider internet
+ * counts: Discord not answering is nobody's concern then.
+ */
+export function status(snapshot: Snapshot, check: ConnectionCheck | null, pending: string | null, withDiscord = true): Status {
   const profile = activeProfile(snapshot);
   const route = routeName(snapshot, profile);
-  const service = check?.targets.find((target) => target.name === "Discord") ?? null;
   const internet = check?.targets.find((target) => target.name === "Internet");
+  const service = (withDiscord ? check?.targets.find((target) => target.name === "Discord") : internet) ?? null;
   const base = { route, service, title: onTitle(snapshot, profile) };
 
   if (pending) {
     return { ...base, phase: "connecting", label: t("Connecting"), title: pending, detail: t("This takes a few seconds.") };
   }
   if (!check) {
-    return { ...base, phase: "checking", label: t("Checking"), detail: t("Asking Discord and the wider internet.") };
+    return {
+      ...base,
+      phase: "checking",
+      label: t("Checking"),
+      detail: withDiscord ? t("Asking Discord and the wider internet.") : t("Asking the wider internet."),
+    };
   }
   if (profile?.route === "warp" && check.warp && !check.warp.connected) {
     return {
@@ -95,7 +105,9 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
       phase: "error",
       label: t("Offline"),
       title: t("No connection"),
-      detail: t("Neither Discord nor the wider internet answered. Check your network."),
+      detail: withDiscord
+        ? t("Neither Discord nor the wider internet answered. Check your network.")
+        : t("The wider internet didn't answer. Check your network."),
     };
   }
   if (!profile) {

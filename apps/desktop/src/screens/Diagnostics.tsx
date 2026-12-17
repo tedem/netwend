@@ -17,11 +17,13 @@ interface Props {
   backend: Backend;
   check: ConnectionCheck | null;
   checking: boolean;
+  /** Discord is installed, or has a profile: its check is shown only then. */
+  withDiscord: boolean;
   onCheck(): void;
   onSnapshot(snapshot: Snapshot): void;
 }
 
-export function Diagnostics({ snapshot, backend, check, checking, onCheck, onSnapshot }: Props) {
+export function Diagnostics({ snapshot, backend, check, checking, withDiscord, onCheck, onSnapshot }: Props) {
   const { engine } = snapshot;
   return (
     <div className="flex flex-col gap-7 px-6 pt-5 pb-8">
@@ -41,7 +43,7 @@ export function Diagnostics({ snapshot, backend, check, checking, onCheck, onSna
         <Rows>
           {check ? (
             <>
-              {check.targets.map((target) => (
+              {check.targets.filter((target) => withDiscord || target.name !== "Discord").map((target) => (
                 <Expandable
                   key={target.name}
                   state={target.ok ? "ok" : "bad"}
