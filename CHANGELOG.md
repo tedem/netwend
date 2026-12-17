@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 ### Added
 
 - Netwend Tunnel: without the Cloudflare WARP app, a profile for chosen apps goes through Cloudflare's WARP network with a client bundled in Netwend, once you agree to Cloudflare's terms and register it. `netwend warp` shows its state and `netwend warp register` registers it.
