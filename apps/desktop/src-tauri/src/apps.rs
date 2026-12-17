@@ -47,16 +47,23 @@ pub enum Outcome {
     Failed,
 }
 
-/// The apps in the usual folders, sorted by name.
+/// The apps in the usual folders, sorted by name. On Windows, the apps that
+/// install themselves for the user through Squirrel, Discord among them.
 pub fn installed() -> Vec<InstalledApp> {
-    let mut found: Vec<InstalledApp> = roots()
-        .iter()
-        .filter_map(|root| fs::read_dir(root).ok())
-        .flat_map(|entries| entries.flatten())
-        .map(|entry| entry.path())
-        .filter(|path| is_app_bundle(path))
-        .map(|path| describe(&path))
-        .collect();
+    let paths: Vec<PathBuf> = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA")
+            .map(|local| squirrel_apps(Path::new(&local)))
+            .unwrap_or_default()
+    } else {
+        roots()
+            .iter()
+            .filter_map(|root| fs::read_dir(root).ok())
+            .flat_map(|entries| entries.flatten())
+            .map(|entry| entry.path())
+            .filter(|path| is_app_bundle(path))
+            .collect()
+    };
+    let mut found: Vec<InstalledApp> = paths.iter().map(|path| describe(path)).collect();
     found.sort_by_key(|app| app.name.to_lowercase());
     found.dedup_by(|a, b| a.path == b.path);
     found
@@ -75,6 +82,62 @@ fn is_app_bundle(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "app") && path.join("Contents").is_dir()
 }
 
+/// The Squirrel apps in `local` (`%LOCALAPPDATA%` on Windows). Each keeps
+/// `Update.exe` in its folder and every version it installed in
+/// `app-<version>`, with the app as `<Folder>.exe`: `Discord\app-1.0.9175\Discord.exe`.
+/// The newest version's is the one found.
+fn squirrel_apps(local: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(local) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|folder| folder.join("Update.exe").is_file())
+        .filter_map(|folder| {
+            let name = folder.file_name()?.to_string_lossy().into_owned();
+            let app = newest_version(&folder)?.join(format!("{name}.exe"));
+            app.is_file().then_some(app)
+        })
+        .collect()
+}
+
+/// The `app-<version>` folder in `folder` with the highest version.
+fn newest_version(folder: &Path) -> Option<PathBuf> {
+    fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .filter_map(|path| {
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            let version: Vec<u64> = name
+                .strip_prefix("app-")?
+                .split('.')
+                .map(|part| part.parse().ok())
+                .collect::<Option<_>>()?;
+            Some((version, path))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, path)| path)
+}
+
+/// For an app inside a Squirrel version folder, `<Folder>\app-<version>\<Name>.exe`,
+/// the same app in the newest version folder. The updater removes old
+/// versions, so the path a profile saved stops existing after an update.
+fn newest_squirrel_copy(app: &Path) -> Option<PathBuf> {
+    let version = app.parent()?;
+    if !version.file_name()?.to_string_lossy().starts_with("app-") {
+        return None;
+    }
+    let folder = version.parent()?;
+    if !folder.join("Update.exe").is_file() {
+        return None;
+    }
+    let copy = newest_version(folder)?.join(app.file_name()?);
+    copy.is_file().then_some(copy)
+}
+
 /// Name and kind of the app at `path`.
 pub fn describe(path: &Path) -> InstalledApp {
     InstalledApp {
@@ -91,6 +154,14 @@ pub fn describe(path: &Path) -> InstalledApp {
 /// its name, and all of them read `--proxy-server`. Some, such as Discord,
 /// keep Electron elsewhere and ship only its updater, Squirrel, here.
 fn proxy_aware(app: &Path) -> bool {
+    // Squirrel installs Electron apps only.
+    if app
+        .parent()
+        .and_then(Path::parent)
+        .is_some_and(|folder| folder.join("Update.exe").is_file())
+    {
+        return true;
+    }
     let Ok(frameworks) = fs::read_dir(app.join("Contents/Frameworks")) else {
         return false;
     };
@@ -181,9 +252,21 @@ fn processes(app: &Path) -> Vec<String> {
         app.display().to_string()
     };
     let output = if cfg!(windows) {
-        Command::new("wmic")
-            .args(["process", "get", "ExecutablePath"])
-            .output()
+        // `wmic` is gone from recent Windows; the command lines also show
+        // whether an app was started with the proxy flag.
+        let mut command = Command::new("powershell");
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }",
+        ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // no console window
+        }
+        command.output()
     } else {
         Command::new("ps").args(["-axo", "command"]).output()
     };
@@ -198,7 +281,10 @@ fn processes(app: &Path) -> Vec<String> {
                 // Only the command itself, not its arguments.
                 line.split(" -").next().unwrap_or(line).contains(&inside)
             } else {
-                line.starts_with(&inside)
+                // Windows quotes a program path, and does not care about case.
+                line.trim_start_matches('"')
+                    .to_lowercase()
+                    .starts_with(&inside.to_lowercase())
             }
         })
         .map(str::to_owned)
@@ -250,6 +336,9 @@ fn quit(app: &Path) -> Result<(), String> {
 /// checking for updates, without the proxy it was given. Starting the newest
 /// copy directly keeps the proxy. Any other app starts as it is.
 pub fn copy_to_start(app: &Path) -> PathBuf {
+    if cfg!(windows) {
+        return newest_squirrel_copy(app).unwrap_or_else(|| app.to_owned());
+    }
     let support = if cfg!(target_os = "macos") {
         directories::BaseDirs::new().map(|dirs| dirs.data_dir().to_path_buf())
     } else {
@@ -313,17 +402,19 @@ fn installed_version(app: &Path) -> Option<Vec<u64>> {
 pub fn launch_all(apps: &[(String, PathBuf)], url: &str, restart: bool) -> Vec<Launched> {
     apps.iter()
         .map(|(name, path)| {
-            let (outcome, message) = if !path.exists() {
+            // The copy that runs: an updated one may sit elsewhere.
+            let start = copy_to_start(path);
+            let (outcome, message) = if !start.exists() {
                 (Outcome::Missing, String::new())
-            } else if routed(path, url) {
+            } else if routed(&start, url) {
                 (Outcome::AlreadyRouted, String::new())
-            } else if running(path) && !restart {
+            } else if running(&start) && !restart {
                 (Outcome::OpenElsewhere, String::new())
             } else {
-                let again = running(path);
-                match quit_if(again, path).and_then(|()| {
-                    spawn(&command(&copy_to_start(path), url)).map_err(|e| e.to_string())
-                }) {
+                let again = running(&start);
+                match quit_if(again, &start)
+                    .and_then(|()| spawn(&command(&start, url)).map_err(|e| e.to_string()))
+                {
                     Ok(()) if again => (Outcome::Restarted, String::new()),
                     Ok(()) => (Outcome::Opened, String::new()),
                     Err(error) => (Outcome::Failed, error),
@@ -419,6 +510,50 @@ mod tests {
             newest_copy(Path::new("/nonexistent/Slack.app"), dir.path()),
             None
         );
+    }
+
+    /// A Squirrel app folder in `local`, with `versions` installed.
+    fn squirrel(local: &Path, name: &str, versions: &[&str]) {
+        let folder = local.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("Update.exe"), "").unwrap();
+        for version in versions {
+            let dir = folder.join(format!("app-{version}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(format!("{name}.exe")), "").unwrap();
+        }
+    }
+
+    #[test]
+    fn squirrel_apps_are_found_at_their_newest_version() {
+        let local = tempfile::tempdir().unwrap();
+        squirrel(
+            local.path(),
+            "Discord",
+            &["1.0.9174", "1.0.10000", "1.0.9175"],
+        );
+        // A folder without the updater is not an app Squirrel installed.
+        fs::create_dir_all(local.path().join("Temp/app-1.0.0")).unwrap();
+        let found = squirrel_apps(local.path());
+        assert_eq!(
+            found,
+            [local.path().join("Discord/app-1.0.10000/Discord.exe")]
+        );
+        assert_eq!(describe(&found[0]).name, "Discord");
+        assert!(describe(&found[0]).proxy_aware);
+    }
+
+    #[test]
+    fn a_squirrel_app_saved_before_an_update_starts_its_newest_copy() {
+        let local = tempfile::tempdir().unwrap();
+        squirrel(local.path(), "Discord", &["1.0.9175"]);
+        let saved = local.path().join("Discord/app-1.0.9174/Discord.exe");
+        assert_eq!(
+            newest_squirrel_copy(&saved),
+            Some(local.path().join("Discord/app-1.0.9175/Discord.exe"))
+        );
+        let elsewhere = local.path().join("Tools/tool.exe");
+        assert_eq!(newest_squirrel_copy(&elsewhere), None);
     }
 
     #[test]
