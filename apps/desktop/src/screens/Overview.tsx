@@ -145,10 +145,18 @@ function Hero({
       </Tooltip>
     );
   } else if (running?.name === chosen.name) {
+    const again = running;
     control = (
-      <Button variant="secondary" onClick={onStop}>
-        {t("Disconnect")}
-      </Button>
+      <>
+        {status.retry && (
+          <Button variant="primary" onClick={() => onStart(again.name, connectLabel(again))}>
+            {t("Connect again")}
+          </Button>
+        )}
+        <Button variant="secondary" onClick={onStop}>
+          {t("Disconnect")}
+        </Button>
+      </>
     );
   } else {
     control = (
