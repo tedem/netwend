@@ -21,6 +21,8 @@ export interface Status {
   service: TargetCheck | null;
   /** One sentence on what to know or do next. */
   detail: string;
+  /** The running profile dropped and can be started again as it is. */
+  retry?: boolean;
 }
 
 export const phaseColor: Record<Phase, string> = {
@@ -70,6 +72,7 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
       phase: "error",
       label: t("Interrupted"),
       title: t("WARP isn't connected"),
+      retry: true,
       detail: t('WARP reports "{status}". Open the WARP app, or connect again.', { status: t(check.warp.status) }),
     };
   }

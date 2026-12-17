@@ -45,6 +45,7 @@ export const shell: Record<string, string> = {
   "Checking": "Kontrol ediliyor",
   "Asking Discord and the wider internet.": "Discord'a ve genel internete soruluyor.",
   "Interrupted": "Kesildi",
+  "Connect again": "Yeniden bağlan",
   "WARP isn't connected": "WARP bağlı değil",
   'WARP reports "{status}". Open the WARP app, or connect again.':
     'WARP durumu: "{status}". WARP uygulamasını açın ya da yeniden bağlanın.',
