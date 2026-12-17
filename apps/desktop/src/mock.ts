@@ -2,6 +2,7 @@
 // (`npm run dev` without Tauri, and UI tests). Nothing here ships in the app's
 // behavior: inside Tauri the real backend is always used.
 
+import { version } from "../package.json";
 import type { AppSettings, Backend, DohProvider, EncryptedDnsState, LoadSample, CommandError, DnsState, EngineState, InstalledApp, Launched, Profile, Snapshot } from "./types";
 
 let profiles: Profile[] = [
@@ -60,7 +61,7 @@ function snapshot(): Snapshot {
     configPath: "~/Library/Application Support/netwend/config.toml",
     configExists: true,
     statePath: "~/Library/Application Support/netwend/state.json",
-    version: "0.1.0",
+    version,
   };
 }
 
@@ -257,9 +258,9 @@ export const mockBackend: Backend = {
     await pause(600);
     const latest = localStorage.getItem("netwend-mock-release");
     return {
-      current: "0.1.0",
+      current: version,
       latest,
-      newer: latest !== null && latest !== "0.1.0",
+      newer: latest !== null && latest !== version,
       url: latest ? `https://github.com/tedem/netwend/releases/tag/v${latest}` : null,
     };
   },
