@@ -141,7 +141,11 @@ impl Backend {
 
     pub fn snapshot(&self) -> CommandResult {
         let config = Config::load_or_default(&self.paths.config)?;
-        let on_disk = live_state(&self.paths.state);
+        let mut on_disk = live_state(&self.paths.state);
+        if self.warp_let_go(&config, &on_disk) {
+            save_state(&self.paths.state, &EngineState::Stopped)?;
+            on_disk = EngineState::Stopped;
+        }
         let mut engine = self.engine.lock().unwrap();
         // The CLI can stop or replace what this app started; follow it.
         if *engine.state() != EngineState::Stopped && *engine.state() != on_disk {
@@ -349,6 +353,21 @@ impl Backend {
         Warp::new(data_dir(&self.paths))
     }
 
+    /// Whether a WARP profile is recorded as running but no longer holds WARP.
+    /// Starting one always leaves a record of what to put back, so without it
+    /// something else (another Netwend, or the CLI) has already put WARP back,
+    /// and showing the profile as on would leave no way to connect again.
+    fn warp_let_go(&self, config: &Config, state: &EngineState) -> bool {
+        let EngineState::Running { profile, .. } = state else {
+            return false;
+        };
+        config
+            .profiles
+            .get(profile)
+            .is_some_and(|profile| profile.route == Route::Warp)
+            && !self.warp().has_pending_restore()
+    }
+
     fn dns_settings(&self) -> DnsSettings {
         DnsSettings::new(data_dir(&self.paths))
     }
@@ -544,6 +563,7 @@ fn discord_window_open(profile_dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use netwend_core::store::load_state;
     use std::fs;
     use std::net::TcpStream;
 
@@ -822,6 +842,40 @@ executable = "/nonexistent/Discord.app"
         .unwrap();
         assert_eq!(backend.remove_data().unwrap_err().code, 3);
         assert!(dir.path().join("netwend/warp-restore.json").exists());
+    }
+
+    #[test]
+    fn a_warp_profile_without_its_undo_record_shows_as_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        backend.add_warp_profile().unwrap();
+        let running = EngineState::Running {
+            profile: WARP_PROFILE.to_owned(),
+            mode: Mode::Global,
+            proxy: None,
+        };
+        save_state(&backend.paths.state, &running).unwrap();
+        assert_eq!(backend.snapshot().unwrap().engine, EngineState::Stopped);
+        assert_eq!(load_state(&backend.paths.state), EngineState::Stopped);
+    }
+
+    #[test]
+    fn a_warp_profile_with_its_undo_record_stays_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        backend.add_warp_profile().unwrap();
+        let running = EngineState::Running {
+            profile: WARP_PROFILE.to_owned(),
+            mode: Mode::Global,
+            proxy: None,
+        };
+        save_state(&backend.paths.state, &running).unwrap();
+        fs::write(
+            data_dir(&backend.paths).join("warp-restore.json"),
+            r#"{"mode":"dot"}"#,
+        )
+        .unwrap();
+        assert_eq!(backend.snapshot().unwrap().engine, running);
     }
 
     #[test]
