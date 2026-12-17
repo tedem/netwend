@@ -1,0 +1,461 @@
+//! Cloudflare WARP, driven through its own command-line client, for profiles
+//! with `route = "warp"`. For the whole computer, WARP tunnels all traffic,
+//! UDP included, so voice and video work too. For chosen apps only, WARP runs
+//! as a local proxy that those apps are pointed at; that carries TCP only.
+//!
+//! WARP's mode and connection are lasting settings of the user's WARP client,
+//! so Netwend records what it found before changing them and puts them back on
+//! turn-off. The record is a file, so a restart or the CLI can still undo it.
+//! Netwend never accepts WARP's terms or registers the client for the user.
+
+use std::fs;
+use std::io::Read;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// The mode Netwend asks for: a tunnel for all traffic, DNS over HTTPS.
+const MODE: &str = "warp+doh";
+/// Modes that already tunnel all traffic; Netwend leaves these as they are.
+const TUNNEL_MODES: [&str; 4] = ["warp", "warp+doh", "warp+dot", "tunnel_only"];
+/// The mode for chosen apps: WARP as a local proxy, the rest untouched.
+const PROXY_MODE: &str = "proxy";
+/// Where WARP's proxy listens unless the user moved it.
+const DEFAULT_PROXY_PORT: u16 = 40000;
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_WAIT: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarpStatus {
+    pub installed: bool,
+    pub connected: bool,
+    /// WARP's own word for its state, such as `Connected` or `Disconnected`.
+    pub status: String,
+    pub mode: Option<String>,
+    /// Netwend turned WARP on and will put the previous mode back.
+    pub turned_on_by_netwend: bool,
+}
+
+/// What WARP carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// All of this computer's traffic.
+    All,
+    /// Only apps pointed at WARP's local proxy.
+    Apps,
+}
+
+/// What Netwend changed, kept on disk so a restart can still undo it.
+#[derive(Debug, Serialize, Deserialize)]
+struct Restore {
+    /// The mode WARP had before Netwend first changed anything; turning off
+    /// goes back to it. `None` in records from versions that left a tunnel
+    /// mode alone.
+    mode: Option<String>,
+    /// WARP was already connected, so turning off leaves it connected.
+    #[serde(default)]
+    was_connected: bool,
+}
+
+#[derive(Debug)]
+pub struct Warp {
+    cli: Option<PathBuf>,
+    restore_file: PathBuf,
+}
+
+impl Warp {
+    pub fn new(data_dir: &Path) -> Self {
+        Warp {
+            cli: find_cli(),
+            restore_file: data_dir.join("warp-restore.json"),
+        }
+    }
+
+    /// Whether the WARP client is installed.
+    pub fn installed(&self) -> bool {
+        self.cli.is_some()
+    }
+
+    // Tests fake warp-cli with a shell script, so they run on Unix only.
+    #[cfg(all(test, unix))]
+    pub(crate) fn with_cli(cli: PathBuf, data_dir: &Path) -> Self {
+        Warp {
+            cli: Some(cli),
+            restore_file: data_dir.join("warp-restore.json"),
+        }
+    }
+
+    /// Whether Netwend has a change of WARP's to undo.
+    pub fn has_pending_restore(&self) -> bool {
+        self.restore_file.exists()
+    }
+
+    pub fn status(&self) -> Result<WarpStatus, String> {
+        let Some(cli) = &self.cli else {
+            return Ok(WarpStatus {
+                installed: false,
+                connected: false,
+                status: "Not installed".into(),
+                mode: None,
+                turned_on_by_netwend: false,
+            });
+        };
+        let status = json(cli, &["status"])?;
+        let state = status["status"].as_str().unwrap_or("Unknown").to_owned();
+        Ok(WarpStatus {
+            installed: true,
+            connected: state == "Connected",
+            status: state,
+            mode: mode(cli).ok(),
+            turned_on_by_netwend: self.has_pending_restore(),
+        })
+    }
+
+    /// Switches WARP to a full tunnel and connects, saving what to undo.
+    pub fn turn_on(&self) -> Result<WarpStatus, String> {
+        self.turn_on_for(Scope::All)
+    }
+
+    /// Connects WARP for `scope`, saving what to undo the first time. Fails
+    /// if WARP has not connected within a few seconds; the record stays, so
+    /// `turn_off` can still put things back.
+    pub fn turn_on_for(&self, scope: Scope) -> Result<WarpStatus, String> {
+        let cli = self.cli.as_ref().ok_or(NOT_INSTALLED)?;
+        let current = mode(cli)?;
+        let wanted = match scope {
+            Scope::All if TUNNEL_MODES.contains(&current.as_str()) => None,
+            Scope::All => Some(MODE),
+            Scope::Apps if current == PROXY_MODE => None,
+            Scope::Apps => Some(PROXY_MODE),
+        };
+        if !self.has_pending_restore() {
+            let restore = Restore {
+                mode: Some(current.clone()),
+                was_connected: self.status()?.connected,
+            };
+            let text = serde_json::to_vec(&restore).map_err(|error| error.to_string())?;
+            crate::config::write_atomic(&self.restore_file, &text)
+                .map_err(|error| error.to_string())?;
+        }
+        if let Some(wanted) = wanted {
+            run(cli, &["mode", wanted])?;
+        }
+        run(cli, &["connect"])?;
+
+        let started = Instant::now();
+        loop {
+            let status = self.status()?;
+            if status.connected {
+                return Ok(status);
+            }
+            if started.elapsed() >= CONNECT_WAIT {
+                return Err(format!(
+                    "WARP did not connect within {} seconds (it says: {}). Check the WARP app",
+                    CONNECT_WAIT.as_secs(),
+                    status.status
+                ));
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    /// Puts WARP back as Netwend found it: disconnected unless it was
+    /// connected before, in the mode it had. Does nothing when Netwend has
+    /// nothing to undo.
+    pub fn turn_off(&self) -> Result<WarpStatus, String> {
+        let Ok(text) = fs::read(&self.restore_file) else {
+            return self.status();
+        };
+        let cli = self.cli.as_ref().ok_or(NOT_INSTALLED)?;
+        let restore: Restore = serde_json::from_slice(&text).unwrap_or(Restore {
+            mode: None,
+            was_connected: false,
+        });
+        if !restore.was_connected {
+            run(cli, &["disconnect"])?;
+        }
+        if let Some(previous) = restore.mode.filter(|mode| is_mode_name(mode))
+            && mode(cli).ok().as_deref() != Some(previous.as_str())
+        {
+            run(cli, &["mode", &previous])?;
+        }
+        fs::remove_file(&self.restore_file).map_err(|error| error.to_string())?;
+        self.status()
+    }
+}
+
+impl Warp {
+    /// Where WARP's local proxy listens when it runs for chosen apps. It
+    /// takes SOCKS5.
+    pub fn proxy_address(&self) -> SocketAddr {
+        let port = self
+            .cli
+            .as_ref()
+            .and_then(|cli| json(cli, &["settings"]).ok())
+            .and_then(|settings| settings["settings"]["proxy_port"].as_u64())
+            .and_then(|port| u16::try_from(port).ok())
+            .filter(|port| *port != 0)
+            .unwrap_or(DEFAULT_PROXY_PORT);
+        SocketAddr::from(([127, 0, 0, 1], port))
+    }
+}
+
+const NOT_INSTALLED: &str =
+    "Cloudflare WARP is not installed. Install it from 1.1.1.1, open it once and finish its setup";
+
+/// A mode name as `warp-cli mode` takes it; anything else is never passed on.
+fn is_mode_name(mode: &str) -> bool {
+    !mode.is_empty()
+        && mode
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c == '+' || c == '_')
+}
+
+fn mode(cli: &Path) -> Result<String, String> {
+    let settings = json(cli, &["settings"])?;
+    settings["settings"]["operation_mode"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "WARP did not report its mode".into())
+}
+
+fn json(cli: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
+    let mut all = vec!["--json"];
+    all.extend(args);
+    let text = run(cli, &all)?;
+    serde_json::from_str(&text)
+        .map_err(|_| format!("WARP gave an answer Netwend cannot read: {text}"))
+}
+
+/// Runs warp-cli and returns what it printed, or why it failed.
+fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
+    let mut command = Command::new(cli);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // no console window
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("cannot run warp-cli: {error}"))?;
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let out = thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(stdout) = &mut stdout {
+            let _ = stdout.read_to_string(&mut text);
+        }
+        text
+    });
+    let err = thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(stderr) = &mut stderr {
+            let _ = stderr.read_to_string(&mut text);
+        }
+        text
+    });
+
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            break status;
+        }
+        if started.elapsed() >= COMMAND_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("WARP did not answer. Check the WARP app".into());
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    let out = out.join().unwrap_or_default();
+    let err = err.join().unwrap_or_default();
+    if status.success() {
+        return Ok(out.trim().to_owned());
+    }
+    let said = [out.trim(), err.trim()].join(" ").trim().to_owned();
+    if said.to_lowercase().contains("terms of service")
+        || said.to_lowercase().contains("registration")
+    {
+        return Err("WARP is not set up yet. Open the WARP app once, accept its terms and finish its setup, then try again".into());
+    }
+    Err(if said.is_empty() {
+        format!("warp-cli {} failed", args.join(" "))
+    } else {
+        format!("WARP: {said}")
+    })
+}
+
+fn find_cli() -> Option<PathBuf> {
+    let candidates: Vec<PathBuf> = if cfg!(target_os = "macos") {
+        vec![
+            "/usr/local/bin/warp-cli".into(),
+            "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli".into(),
+        ]
+    } else if cfg!(windows) {
+        std::env::var_os("ProgramFiles")
+            .map(|dir| PathBuf::from(dir).join(r"Cloudflare\Cloudflare WARP\warp-cli.exe"))
+            .into_iter()
+            .collect()
+    } else {
+        vec!["/usr/bin/warp-cli".into(), "/usr/local/bin/warp-cli".into()]
+    };
+    candidates.into_iter().find(|path| path.exists())
+}
+
+#[cfg(all(test, unix))]
+pub(crate) mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A stand-in for warp-cli that keeps its mode and state in files and
+    /// logs every call.
+    pub(crate) fn fake_cli(dir: &Path, mode: &str) -> PathBuf {
+        fs::write(dir.join("mode"), mode).unwrap();
+        fs::write(dir.join("state"), "Disconnected").unwrap();
+        let script = dir.join("warp-cli");
+        let d = dir.display();
+        fs::write(
+            &script,
+            format!(
+                r#"#!/bin/sh
+echo "$@" >> "{d}/calls"
+[ "$1" = "--json" ] && shift
+case "$1" in
+  status) printf '{{"status":"%s"}}' "$(cat "{d}/state")" ;;
+  settings) printf '{{"settings":{{"operation_mode":"%s"}}}}' "$(cat "{d}/mode")" ;;
+  mode) printf '%s' "$2" > "{d}/mode"; echo Success ;;
+  connect) printf Connected > "{d}/state"; echo Success ;;
+  disconnect) printf Disconnected > "{d}/state"; echo Success ;;
+  *) echo "unknown" >&2; exit 1 ;;
+esac
+"#
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    fn read(dir: &Path, name: &str) -> String {
+        fs::read_to_string(dir.join(name)).unwrap_or_default()
+    }
+
+    #[test]
+    fn turning_on_and_off_puts_the_previous_mode_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "dot"), dir.path());
+
+        let on = warp.turn_on().unwrap();
+        assert!(on.connected);
+        assert!(on.turned_on_by_netwend);
+        assert_eq!(on.mode.as_deref(), Some("warp+doh"));
+
+        let off = warp.turn_off().unwrap();
+        assert!(!off.connected);
+        assert!(!off.turned_on_by_netwend);
+        assert_eq!(read(dir.path(), "mode"), "dot");
+    }
+
+    #[test]
+    fn a_tunnel_mode_the_user_chose_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "warp"), dir.path());
+
+        warp.turn_on().unwrap();
+        warp.turn_off().unwrap();
+        assert_eq!(read(dir.path(), "mode"), "warp");
+        assert!(!read(dir.path(), "calls").contains("mode warp+doh"));
+    }
+
+    #[test]
+    fn turning_on_twice_keeps_the_first_mode_to_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "dot"), dir.path());
+
+        warp.turn_on().unwrap();
+        warp.turn_on().unwrap();
+        warp.turn_off().unwrap();
+        assert_eq!(read(dir.path(), "mode"), "dot");
+    }
+
+    #[test]
+    fn chosen_apps_get_the_proxy_mode_and_the_old_mode_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "warp"), dir.path());
+
+        let on = warp.turn_on_for(Scope::Apps).unwrap();
+        assert!(on.connected);
+        assert_eq!(read(dir.path(), "mode"), "proxy");
+        assert_eq!(warp.proxy_address().port(), DEFAULT_PROXY_PORT);
+
+        // Moving to the whole computer and off again still ends where it began.
+        warp.turn_on_for(Scope::All).unwrap();
+        assert_eq!(read(dir.path(), "mode"), "warp+doh");
+        warp.turn_off().unwrap();
+        assert_eq!(read(dir.path(), "mode"), "warp");
+    }
+
+    #[test]
+    fn never_accepts_terms_or_registers() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "dot"), dir.path());
+        warp.turn_on().unwrap();
+        warp.turn_off().unwrap();
+        let calls = read(dir.path(), "calls");
+        assert!(!calls.contains("accept-tos"), "{calls}");
+        assert!(!calls.contains("registration"), "{calls}");
+    }
+
+    #[test]
+    fn a_connection_that_was_already_up_stays_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "dot"), dir.path());
+        fs::write(dir.path().join("state"), "Connected").unwrap();
+
+        warp.turn_on().unwrap();
+        let off = warp.turn_off().unwrap();
+        assert!(off.connected);
+        assert_eq!(read(dir.path(), "mode"), "dot");
+        assert!(!read(dir.path(), "calls").contains("disconnect"));
+    }
+
+    #[test]
+    fn turning_off_without_a_record_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "warp"), dir.path());
+        fs::write(dir.path().join("state"), "Connected").unwrap();
+        assert!(warp.turn_off().unwrap().connected);
+        assert!(!read(dir.path(), "calls").contains("disconnect"));
+    }
+
+    #[test]
+    fn a_tampered_restore_file_is_never_passed_to_warp() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "warp"), dir.path());
+        fs::write(&warp.restore_file, r#"{"mode":"--accept-tos"}"#).unwrap();
+        warp.turn_off().unwrap();
+        assert!(!read(dir.path(), "calls").contains("accept-tos"));
+        assert!(!warp.has_pending_restore());
+    }
+
+    #[test]
+    fn missing_client_reports_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp {
+            cli: None,
+            restore_file: dir.path().join("warp-restore.json"),
+        };
+        assert!(!warp.status().unwrap().installed);
+        assert!(warp.turn_on().unwrap_err().contains("not installed"));
+    }
+}
