@@ -175,13 +175,14 @@ The Overview offers five routes:
 - **Apps**: the apps you choose there, one or more, such as Google Chrome.
   They take the same route as Discord.
 - **Proxy**: the whole internet through Netwend Tunnel, with no apps to
-  choose. Netwend points the macOS proxy settings of the active network
-  service (web and secure web) at the tunnel, so browsers and apps that
-  follow them go out through Cloudflare's WARP network. Voice keeps
-  connecting directly. What the service had is kept in `system-proxy-restore.json` and
-  goes back when you disconnect, quit, or after a crash the next time
-  Netwend opens. macOS may ask for an administrator password. macOS only
-  so far. Netwend's own local proxy (the `proxy` profile) stays on
+  choose. Netwend points this computer's proxy settings at the tunnel, so
+  browsers and apps that follow them go out through Cloudflare's WARP
+  network: on macOS the web and secure web proxies of the active network
+  service, on Windows the current user's proxy settings. Voice keeps
+  connecting directly. What was there is kept in `system-proxy-restore.json`
+  and goes back when you disconnect, quit, or after a crash the next time
+  Netwend opens. macOS may ask for an administrator password; Windows
+  doesn't. Netwend's own local proxy (the `proxy` profile) stays on
   **Profiles**.
 - **WARP**: Cloudflare WARP for the whole computer. It needs the WARP app;
   without it the Overview says so, and Discord and Apps still work through
