@@ -5,7 +5,7 @@ import { useState } from "react";
 import { errorMessage } from "../api";
 import { AppList, Dialog, DialogActions } from "../components/AppPicker";
 import { Button, Mono, PageHeader, StatusDot, Tooltip } from "../components/ui";
-import { enabledApps, nameList, profileKind, profileSummary } from "../describe";
+import { enabledApps, nameList, profileKind, profileSummary, tunnelAvailable } from "../describe";
 import type { Backend, Profile, Route, Snapshot } from "../types";
 import { palette } from "../palette";
 import { t } from "../i18n";
@@ -197,7 +197,7 @@ function Detail({
   const custom = profile.mode === "application";
   const isDefault = profile.name === snapshot.activeProfile;
   const needsWarp =
-    (profile.route === "warp" && !warpAvailable(snapshot, profile.mode)) || (profile.route === "tunnel" && !snapshot.warpBuiltin);
+    (profile.route === "warp" && !warpAvailable(snapshot, profile.mode)) || (profile.route === "tunnel" && !tunnelAvailable(snapshot));
   const startable = profile.mode !== "rule-based" && !needsWarp;
   const someRunning = snapshot.engine.state === "running";
   const [confirming, setConfirming] = useState(false);

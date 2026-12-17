@@ -7,15 +7,16 @@ import { Button } from "./ui";
 
 /**
  * Whether WARP can carry a profile of this mode here: the WARP app carries
- * every profile, Netwend's built-in client only those with chosen apps.
+ * every profile, Netwend Tunnel only those with chosen apps, on Cloudflare's
+ * network through the built-in client or out through the user's own way.
  */
 export function warpAvailable(snapshot: Snapshot, mode: Mode): boolean {
-  return snapshot.warpInstalled || (mode === "application" && snapshot.warpBuiltin);
+  return snapshot.warpInstalled || (mode === "application" && (snapshot.warpBuiltin || snapshot.tunnelProvider !== "warp"));
 }
 
 /** Whether starting `profile` would use the built-in client before it has a registration. */
 export function needsWarpTerms(snapshot: Snapshot, profile: Profile | undefined): boolean {
-  if (!profile || !snapshot.warpBuiltin || snapshot.warpRegistered) return false;
+  if (!profile || !snapshot.warpBuiltin || snapshot.warpRegistered || snapshot.tunnelProvider !== "warp") return false;
   return profile.route === "tunnel" || (profile.route === "warp" && profile.mode === "application" && !snapshot.warpInstalled);
 }
 

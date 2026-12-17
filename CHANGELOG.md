@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- On macOS, Netwend Tunnel can go out through your own SOCKS5 or HTTP proxy, or your own WireGuard server, instead of Cloudflare's network: Settings, Netwend Tunnel. Discord, Apps and Proxy on the Overview then use it, with no WARP registration. A proxy's password stays with Netwend, which offers apps a proxy of its own on 127.0.0.1. WireGuard needs no installation: Netwend connects with the bundled wireproxy, and keeps the configuration readable only by your user.
+
 ## [0.4.0] - 2026-12-18
 
 ### Changed

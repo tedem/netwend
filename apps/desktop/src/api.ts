@@ -25,7 +25,7 @@ import type {
   ResolverReport,
   Snapshot,
   StoredFolder,
-  TraceReport, ReleaseInfo } from "./types";
+  TraceReport, ReleaseInfo, TunnelSettings } from "./types";
 
 const tauriBackend: Backend = {
   snapshot: () => invoke<Snapshot>("snapshot"),
@@ -75,6 +75,9 @@ const tauriBackend: Backend = {
   openWebsite: () => invoke<void>("open_website"),
   registerWarp: () => invoke<Snapshot>("register_warp"),
   openWarpTerms: () => invoke<void>("open_warp_terms"),
+  tunnelSettings: () => invoke<TunnelSettings>("tunnel_settings"),
+  setTunnel: (provider, proxy, wireguard) => invoke<TunnelSettings>("set_tunnel", { provider, proxy, wireguard }),
+  removeWireguard: () => invoke<TunnelSettings>("remove_wireguard"),
   systemLanguage: () => invoke<"en" | "tr">("system_language"),
   autostart: () => invoke<boolean>("autostart"),
   setAutostart: (enabled) => invoke<boolean>("set_autostart", { enabled }),

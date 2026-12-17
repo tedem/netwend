@@ -13,6 +13,7 @@ use crate::adapter::{NetworkAdapter, Policy};
 use crate::error::{Error, Result};
 use crate::mode::Mode;
 use crate::strategy::{self, Strategy};
+use crate::tunnel::Exit;
 use crate::warp::{Scope, Warp};
 
 const HEAD_LIMIT: usize = 16 * 1024;
@@ -144,7 +145,7 @@ impl NetworkAdapter for ProxyAdapter {
                 .warp
                 .as_ref()
                 .ok_or_else(|| Error::Unsupported("Netwend Tunnel is not available here".into()))?;
-            let address = warp.turn_on_tunnel().map_err(Error::Adapter)?;
+            let address = warp.turn_on_tunnel(&policy.exit).map_err(Error::Adapter)?;
             self.warp_proxy = Some(address);
             if let Some(listening) = self.running.take() {
                 listening.shut_down();
@@ -162,6 +163,17 @@ impl NetworkAdapter for ProxyAdapter {
             } else {
                 Scope::All
             };
+            // The user's own way out carries the chosen apps in place of WARP.
+            if scope == Scope::Apps && policy.exit != Exit::Warp {
+                let address = warp
+                    .turn_on_own_for_apps(&policy.exit)
+                    .map_err(Error::Adapter)?;
+                self.warp_proxy = Some(address);
+                if let Some(listening) = self.running.take() {
+                    listening.shut_down();
+                }
+                return Ok(());
+            }
             warp.turn_on_for(scope).map_err(Error::Adapter)?;
             self.warp_proxy = (scope == Scope::Apps).then(|| warp.proxy_address());
             // WARP carries the traffic now; Netwend's proxy has nothing to do.
@@ -298,7 +310,7 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
 
 /// Reads up to the blank line that ends the request head. Returns the head
 /// and whatever arrived after it.
-fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)> {
+pub(crate) fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)> {
     let mut buffer = Vec::new();
     let mut chunk = [0; 2048];
     loop {
@@ -341,17 +353,17 @@ fn read_first_record(client: &mut TcpStream, mut buffer: Vec<u8>) -> io::Result<
     }
 }
 
-struct Request {
-    host: String,
-    port: u16,
+pub(crate) struct Request {
+    pub(crate) host: String,
+    pub(crate) port: u16,
     /// `CONNECT`: relay bytes both ways. Otherwise a plain HTTP request.
-    tunnel: bool,
+    pub(crate) tunnel: bool,
     /// For plain HTTP: the head as the origin server expects it.
-    forwarded_head: String,
+    pub(crate) forwarded_head: String,
 }
 
 impl Request {
-    fn parse(head: &str) -> Option<Self> {
+    pub(crate) fn parse(head: &str) -> Option<Self> {
         let mut lines = head.split("\r\n");
         let mut parts = lines.next()?.split(' ');
         let (method, target, version) = (parts.next()?, parts.next()?, parts.next()?);
@@ -417,7 +429,7 @@ fn connect(host: &str, port: u16) -> io::Result<TcpStream> {
     Err(last_error)
 }
 
-fn respond(client: &mut TcpStream, status: &str) -> io::Result<()> {
+pub(crate) fn respond(client: &mut TcpStream, status: &str) -> io::Result<()> {
     client.write_all(
         format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes(),
     )
@@ -425,7 +437,7 @@ fn respond(client: &mut TcpStream, status: &str) -> io::Result<()> {
 
 /// Relays bytes both ways until both directions have closed. Returns the
 /// bytes relayed to the server and to the client.
-fn tunnel(mut client: TcpStream, mut upstream: TcpStream) -> io::Result<(u64, u64)> {
+pub(crate) fn tunnel(mut client: TcpStream, mut upstream: TcpStream) -> io::Result<(u64, u64)> {
     let (mut client_reader, mut upstream_writer) = (client.try_clone()?, upstream.try_clone()?);
     let outbound = thread::spawn(move || {
         let sent = io::copy(&mut client_reader, &mut upstream_writer).unwrap_or(0);
@@ -451,6 +463,7 @@ mod tests {
             proxy_listen: "127.0.0.1:0".parse().unwrap(),
             warp: false,
             tunnel: false,
+            exit: crate::tunnel::Exit::Warp,
         }
     }
 

@@ -43,15 +43,25 @@ export function activeProfile(snapshot: Snapshot): Profile | undefined {
   return profile && profile.mode !== "direct" ? profile : undefined;
 }
 
-/** Whether `profile` runs through Netwend Tunnel: WARP's network without the WARP app. */
+/**
+ * Whether `profile` runs through Netwend Tunnel: WARP's network without the
+ * WARP app, or the user's own way out, which carries chosen apps in place of
+ * WARP.
+ */
 export function usesTunnel(snapshot: Snapshot, profile: Profile): boolean {
-  return profile.route === "tunnel" || (profile.route === "warp" && profile.mode === "application" && !snapshot.warpInstalled);
+  return (
+    profile.route === "tunnel" ||
+    (profile.route === "warp" && profile.mode === "application" && (!snapshot.warpInstalled || snapshot.tunnelProvider !== "warp"))
+  );
 }
 
 /** What carries `profile`'s traffic, in plain words. */
 export function viaName(snapshot: Snapshot, profile: Profile): string {
   if (profile.route === "direct") return t("Netwend proxy");
-  return usesTunnel(snapshot, profile) ? t("Netwend Tunnel (WARP)") : "Cloudflare WARP";
+  if (!usesTunnel(snapshot, profile)) return "Cloudflare WARP";
+  if (snapshot.tunnelProvider === "proxy") return t("Netwend Tunnel (your proxy)");
+  if (snapshot.tunnelProvider === "wireguard") return t("Netwend Tunnel (WireGuard)");
+  return t("Netwend Tunnel (WARP)");
 }
 
 export function routeName(snapshot: Snapshot, profile: Profile | undefined): string {
@@ -147,7 +157,7 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
     phase: "error",
     label: t("Blocked"),
     detail:
-      profile.route === "tunnel"
+      usesTunnel(snapshot, profile)
         ? t("The internet works, but Discord doesn't answer through Netwend Tunnel.")
         : profile.route === "warp"
         ? t("The internet works, but Discord doesn't answer through WARP.")

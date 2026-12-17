@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::system_proxy::SystemProxy;
+use crate::tunnel::{Exit, OwnTunnel};
 use crate::warp_builtin::Builtin;
 
 /// The mode Netwend asks for: a tunnel for all traffic, DNS over HTTPS.
@@ -78,6 +79,8 @@ pub struct Warp {
     /// This computer's proxy settings, pointed at the built-in client while
     /// it carries the whole internet.
     system_proxy: SystemProxy,
+    /// The user's own way out, used in place of WARP when they chose one.
+    own: OwnTunnel,
 }
 
 impl Warp {
@@ -87,6 +90,7 @@ impl Warp {
             restore_file: data_dir.join("warp-restore.json"),
             builtin: Builtin::new(data_dir),
             system_proxy: SystemProxy::new(data_dir),
+            own: OwnTunnel::new(data_dir),
         }
     }
 
@@ -98,6 +102,11 @@ impl Warp {
     /// Netwend's built-in client.
     pub fn builtin(&self) -> &Builtin {
         &self.builtin
+    }
+
+    /// The user's own way out.
+    pub fn own(&self) -> &OwnTunnel {
+        &self.own
     }
 
     /// Whether WARP can carry `scope` here: the WARP app carries both, the
@@ -114,22 +123,48 @@ impl Warp {
             restore_file: data_dir.join("warp-restore.json"),
             builtin: Builtin::with_exe(None, data_dir),
             system_proxy: SystemProxy::new(data_dir),
+            own: OwnTunnel::with_exe(None, data_dir),
         }
     }
 
     /// Whether Netwend has a change of WARP's to undo, or runs its built-in
     /// client.
     pub fn has_pending_restore(&self) -> bool {
-        self.restore_file.exists() || self.builtin.holds() || self.system_proxy.pending()
+        self.restore_file.exists()
+            || self.builtin.holds()
+            || self.own.holds()
+            || self.system_proxy.pending()
+    }
+
+    /// Starts Netwend Tunnel going out through `exit`, and stops the other
+    /// kind if it runs. Returns where its HTTP proxy listens.
+    fn start_tunnel(&self, exit: &Exit) -> Result<SocketAddr, String> {
+        if *exit == Exit::Warp {
+            self.own.stop()?;
+            self.builtin.start()
+        } else {
+            self.builtin.stop()?;
+            self.own.start(exit)
+        }
+    }
+
+    /// Runs the user's own way out for chosen apps, which are pointed at it.
+    /// The proxy settings go back first, in case the whole internet went
+    /// through Netwend Tunnel before.
+    pub fn turn_on_own_for_apps(&self, exit: &Exit) -> Result<SocketAddr, String> {
+        self.system_proxy.restore()?;
+        self.start_tunnel(exit)
     }
 
     /// Starts Netwend Tunnel and points this computer's proxy settings at
     /// it, so browsers and apps that follow them go through Cloudflare's
-    /// WARP network. TCP only. Returns where the tunnel's proxy listens.
-    pub fn turn_on_tunnel(&self) -> Result<SocketAddr, String> {
-        let address = self.builtin.start()?;
+    /// WARP network, or through the user's own way out. TCP only. Returns
+    /// where the tunnel's proxy listens.
+    pub fn turn_on_tunnel(&self, exit: &Exit) -> Result<SocketAddr, String> {
+        let address = self.start_tunnel(exit)?;
         if let Err(error) = self.system_proxy.set(address) {
             let _ = self.builtin.stop();
+            let _ = self.own.stop();
             return Err(error);
         }
         Ok(address)
@@ -185,6 +220,7 @@ impl Warp {
     /// if WARP has not connected within a few seconds; the record stays, so
     /// `turn_off` can still put things back.
     pub fn turn_on_for(&self, scope: Scope) -> Result<WarpStatus, String> {
+        self.own.stop()?;
         let Some(cli) = self.cli.as_ref() else {
             if scope == Scope::Apps && self.builtin.available() {
                 self.builtin.start()?;
@@ -242,6 +278,7 @@ impl Warp {
         // that follows them would connect.
         self.system_proxy.restore()?;
         self.builtin.stop()?;
+        self.own.stop()?;
         let Ok(text) = fs::read(&self.restore_file) else {
             return self.status();
         };
@@ -267,6 +304,9 @@ impl Warp {
     /// Where WARP's local proxy listens when it runs for chosen apps. The WARP
     /// app's takes SOCKS5, the built-in client's HTTP.
     pub fn proxy_address(&self) -> SocketAddr {
+        if let Some(address) = self.own.running() {
+            return address;
+        }
         if let Some(address) = self.builtin.running() {
             return address;
         }
@@ -539,6 +579,7 @@ esac
             restore_file: dir.path().join("warp-restore.json"),
             builtin: Builtin::with_exe(None, dir.path()),
             system_proxy: SystemProxy::new(dir.path()),
+            own: OwnTunnel::with_exe(None, dir.path()),
         };
         assert!(!warp.status().unwrap().installed);
         assert!(warp.turn_on().unwrap_err().contains("not installed"));
@@ -551,6 +592,7 @@ esac
             restore_file: dir.join("warp-restore.json"),
             builtin: Builtin::with_exe(Some(crate::warp_builtin::tests::fake_usque(dir)), dir),
             system_proxy: SystemProxy::new(dir),
+            own: OwnTunnel::with_exe(None, dir),
         }
     }
 

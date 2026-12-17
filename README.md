@@ -173,6 +173,35 @@ QUIC. It needs no administrator password.
 - It talks to the same service as Cloudflare's own app but is not made by
   Cloudflare, which can stop serving it at any time.
 
+## Your own proxy or WireGuard server
+
+On macOS, Netwend Tunnel can go out through your own way instead of
+Cloudflare's network: **Settings → Netwend Tunnel**. Discord, Apps and Proxy
+on the Overview then use it, and no WARP registration is needed.
+
+- **Your own proxy**: a SOCKS5 or HTTP proxy, with a username and password if
+  it asks for one. Netwend opens its own HTTP proxy on `127.0.0.1` and
+  connects to yours for each connection, so apps and the proxy settings only
+  ever see Netwend, and your password stays with it. Names are looked up by
+  your proxy, so DNS goes through it too. The proxy is kept in the config's
+  `[tunnel]` section.
+- **Your own WireGuard server**: paste the configuration file your VPN
+  provider or your server gives you, as WireGuard apps take it. Netwend
+  connects with [wireproxy](https://github.com/windtf/wireproxy) (ISC),
+  bundled next to the app and started as a separate process that serves a
+  proxy on `127.0.0.1` only. Nothing is installed: there is no new network
+  interface and no administrator password, and only Netwend's own
+  connections use the tunnel. The configuration holds your private key, so it
+  is kept as `wireguard.conf` in Netwend's data folder, readable only by your
+  user.
+
+Both carry TCP only, like Netwend Tunnel on WARP; voice keeps connecting
+directly. Netwend checks the way out with one connection before it reports
+the route as on, and says what went wrong if it doesn't answer. A route that
+is on keeps its way out until you connect again. Stopping the route, or
+quitting the app, stops wireproxy; after a crash, opening Netwend or
+`netwend stop` does.
+
 ## Profiles for chosen apps
 
 A profile can carry only the apps you pick. In the app, **Profiles → New
@@ -198,7 +227,8 @@ or Off the first time, and offers five routes:
 - **Proxy**: the whole internet through Netwend Tunnel, with no apps to
   choose. Netwend points this computer's proxy settings at the tunnel, so
   browsers and apps that follow them go out through Cloudflare's WARP
-  network: on macOS the web and secure web proxies of the active network
+  network, or [your own way out](#your-own-proxy-or-wireguard-server): on
+  macOS the web and secure web proxies of the active network
   service, on Windows the current user's proxy settings. Voice keeps
   connecting directly. What was there is kept in `system-proxy-restore.json`
   and goes back when you disconnect, quit, or after a crash the next time
@@ -293,7 +323,7 @@ local network cache needs Netwend run as administrator.
 ## Removing Netwend's files
 
 Netwend writes only to its own folders: on macOS
-`~/Library/Application Support/Netwend` (config, state, Netwend Tunnel's WARP registration, the undo records of WARP, DNS and the proxy settings)
+`~/Library/Application Support/Netwend` (config, state, Netwend Tunnel's WARP registration and your WireGuard configuration, the undo records of WARP, DNS and the proxy settings)
 and, from earlier versions that opened Discord in a browser window,
 `~/Library/Caches/Netwend`; on Windows `%APPDATA%\Netwend\config` and
 `%LOCALAPPDATA%\Netwend\data`. It changes system settings only when you ask:
@@ -345,12 +375,14 @@ for the engine, which is handy for working on layout.
 
 You need Rust (stable), Node.js 22 or newer, and the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your
-system. For Netwend Tunnel you also need [Go](https://go.dev) and
-Git; without it the app builds and runs, with WARP profiles needing the WARP app.
+system. For Netwend Tunnel and WireGuard you also need [Go](https://go.dev)
+and Git; without them the app builds and runs, with WARP profiles needing the
+WARP app and no WireGuard.
 
 ```sh
 npm --prefix apps/desktop install
 scripts/build-usque.sh                  # Netwend Tunnel's client, for this computer
+scripts/build-wireproxy.sh              # WireGuard, macOS only
 cd apps/desktop && npx tauri build      # the app, in target/release/bundle
 cargo build --release -p netwend-cli    # the `netwend` command line
 ```

@@ -9,6 +9,7 @@ use netwend_core::config::{TUNNEL_PROFILE, WARP_PROFILE, tunnel_profile, warp_pr
 use netwend_core::dns_settings::{DnsSettings, DnsState};
 use netwend_core::encrypted_dns::EncryptedDns;
 use netwend_core::store::{Paths, live_state, save_state};
+use netwend_core::tunnel::{OwnProxy, Provider, TunnelSettings};
 use netwend_core::warp::Warp;
 use netwend_core::{AppRule, Config, Engine, EngineState, Mode, Profile, ProxyAdapter, Route};
 
@@ -47,10 +48,33 @@ pub struct Snapshot {
     warp_builtin: bool,
     /// Whether the built-in client has a WARP registration.
     warp_registered: bool,
+    /// Where Netwend Tunnel goes out: WARP, or the user's own way.
+    tunnel_provider: Provider,
     config_path: String,
     config_exists: bool,
     state_path: String,
     version: &'static str,
+}
+
+/// Netwend Tunnel's way out, for Settings.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TunnelView {
+    provider: Provider,
+    proxy: Option<OwnProxy>,
+    /// A WireGuard configuration is kept.
+    wireguard: bool,
+    /// This build carries wireproxy.
+    wireguard_available: bool,
+}
+
+/// A message from the core, which starts lowercase, as a sentence.
+fn sentence(message: &str) -> String {
+    let mut chars = message.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Serialize)]
@@ -207,10 +231,11 @@ impl Backend {
         let mut engine = self.engine.lock().unwrap();
         let mut on_disk = live_state(&self.paths.state);
         // Netwend stopped without putting the proxy settings back, such as
-        // after a crash: they point at a tunnel that is gone.
+        // after a crash: they point at a tunnel that is gone. wireproxy, for
+        // the user's own WireGuard, may still run too.
         if on_disk == EngineState::Stopped
             && *engine.state() == EngineState::Stopped
-            && self.warp().tunnels_everything()
+            && (self.warp().tunnels_everything() || self.warp().own().holds())
         {
             self.warp()
                 .turn_off()
@@ -313,8 +338,11 @@ impl Backend {
         };
         let config = Config::load_or_default(&self.paths.config)?;
         let scheme = match config.profile(&profile).map(|profile| profile.route) {
-            // The built-in WARP client serves HTTP; the WARP app's proxy SOCKS5.
-            Ok(Route::Warp) if !self.warp().builtin().holds() => Scheme::Socks5,
+            // The built-in WARP client and the user's own way out serve HTTP;
+            // the WARP app's proxy SOCKS5.
+            Ok(Route::Warp) if !self.warp().builtin().holds() && !self.warp().own().holds() => {
+                Scheme::Socks5
+            }
             _ => Scheme::Http,
         };
         Ok(Some(scheme.url(&address)))
@@ -435,6 +463,67 @@ impl Backend {
             .register()
             .map_err(|message| CommandError::new(6, message))?;
         self.snapshot()
+    }
+
+    /// Where Netwend Tunnel goes out, as Settings shows it.
+    pub fn tunnel_settings(&self) -> Result<TunnelView, CommandError> {
+        let config = Config::load_or_default(&self.paths.config)?;
+        let warp = self.warp();
+        Ok(TunnelView {
+            provider: config.tunnel.provider,
+            proxy: config.tunnel.proxy,
+            wireguard: warp.own().has_wireguard(),
+            wireguard_available: warp.own().wireguard_available(),
+        })
+    }
+
+    /// Chooses where Netwend Tunnel goes out. `proxy` replaces the kept
+    /// proxy when given; `wireguard`, a WireGuard configuration, replaces
+    /// the kept one once wireproxy accepts it. A running profile keeps its
+    /// way out until it connects again.
+    pub fn set_tunnel(
+        &self,
+        provider: Provider,
+        proxy: Option<OwnProxy>,
+        wireguard: Option<String>,
+    ) -> Result<TunnelView, CommandError> {
+        let invalid = |message: String| CommandError::new(4, sentence(&message));
+        if let Some(proxy) = &proxy {
+            proxy.validate().map_err(invalid)?;
+        }
+        let warp = self.warp();
+        if let Some(text) = wireguard.filter(|text| !text.trim().is_empty()) {
+            warp.own().save_wireguard(&text).map_err(invalid)?;
+        }
+        let mut config = Config::load_or_default(&self.paths.config)?;
+        let proxy = proxy.or(config.tunnel.proxy.take());
+        match provider {
+            Provider::Proxy if proxy.is_none() => {
+                return Err(invalid("enter your proxy's server first".into()));
+            }
+            Provider::Wireguard if !warp.own().has_wireguard() => {
+                return Err(invalid("paste your WireGuard configuration first".into()));
+            }
+            _ => {}
+        }
+        config.tunnel = TunnelSettings { provider, proxy };
+        config.save(&self.paths.config)?;
+        self.tunnel_settings()
+    }
+
+    /// Forgets the user's WireGuard configuration, and goes back to WARP if
+    /// it was the way out.
+    pub fn remove_wireguard(&self) -> Result<TunnelView, CommandError> {
+        let mut config = Config::load_or_default(&self.paths.config)?;
+        if config.tunnel.provider == Provider::Wireguard {
+            config.tunnel.provider = Provider::Warp;
+            config.save(&self.paths.config)?;
+        }
+        self.warp()
+            .own()
+            .remove_wireguard()
+            .map_err(|message| CommandError::new(6, message))?;
+        self.tunnel_settings()
     }
 
     /// Netwend's handle on Cloudflare WARP; its undo record lives with the
@@ -573,6 +662,7 @@ impl Backend {
             warp_installed: warp.installed(),
             warp_builtin: warp.builtin().available(),
             warp_registered: warp.builtin().registered(),
+            tunnel_provider: config.tunnel.provider,
             config_path: self.paths.config.display().to_string(),
             config_exists: self.paths.config.exists(),
             state_path: self.paths.state.display().to_string(),

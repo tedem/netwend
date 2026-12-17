@@ -21,4 +21,6 @@ export const backend: Record<string, string> = {
   Disconnecting: "Bağlantı kesiliyor",
   "Not installed": "Kurulu değil",
   Network: "Ağ",
+  "Enter your proxy's server first": "Önce proxy'nizin sunucusunu girin",
+  "Paste your WireGuard configuration first": "Önce WireGuard yapılandırmanızı yapıştırın",
 };
