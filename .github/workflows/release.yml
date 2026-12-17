@@ -57,6 +57,11 @@ jobs:
         shell: bash
         run: scripts/build-usque.sh ${{ matrix.usque }}
 
+      # Only the macOS app carries WireGuard so far (tauri.macos.conf.json).
+      - name: Build wireproxy for WireGuard
+        if: matrix.name == 'macOS'
+        run: scripts/build-wireproxy.sh universal-apple-darwin
+
       - name: Install UI dependencies
         run: npm ci --prefix apps/desktop
 
