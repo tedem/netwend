@@ -79,8 +79,9 @@ pub struct Settings {
     pub on_close: OnClose,
 }
 
-/// The grain's strength when nothing else is chosen: the middle.
-pub const GRAIN_STRENGTH: u8 = 50;
+/// The grain's strength when nothing else is chosen: light, so it is felt
+/// more than seen.
+pub const GRAIN_STRENGTH: u8 = 20;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -153,7 +154,7 @@ mod tests {
                 language: Language::System,
                 theme: Theme::System,
                 grain: Grain::Window,
-                grain_strength: 50,
+                grain_strength: 20,
                 on_close: OnClose::Ask,
             }
         );
