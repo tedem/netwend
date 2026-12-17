@@ -125,6 +125,11 @@ fn explain(error: &ureq::Error) -> String {
         ureq::Error::Io(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {
             "Connection was cut".into()
         }
+        // The certificate is trusted, but for another name: the answer came
+        // from some other server, usually because DNS sent the name there.
+        other if other.to_string().contains("not valid for name") => {
+            "The server that answered isn't this site; DNS may send its name elsewhere".into()
+        }
         other => other.to_string(),
     }
 }
@@ -167,6 +172,17 @@ mod tests {
             assert!(target.error.is_some());
         }
         assert!(check.checked_at > 0);
+    }
+
+    #[test]
+    fn a_certificate_for_another_name_is_explained() {
+        let error = ureq::Error::Io(std::io::Error::other(
+            "invalid peer certificate: certificate not valid for name \"discord.com\"",
+        ));
+        assert_eq!(
+            explain(&error),
+            "The server that answered isn't this site; DNS may send its name elsewhere"
+        );
     }
 }
 
