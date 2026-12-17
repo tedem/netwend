@@ -23,11 +23,26 @@ Get the latest version from
 
 The builds are not signed yet, so the system warns the first time:
 
-- **macOS:** "Netwend can't be opened" or "cannot be verified". Open
-  **System Settings → Privacy & Security**, and choose **Open Anyway** next to
-  the message about Netwend.
+- **macOS:** "Apple could not verify Netwend is free of malware", or
+  "Netwend can't be opened". Open **System Settings → Privacy & Security**,
+  and choose **Open Anyway** next to the message about Netwend. Or, after
+  dragging it into Applications, remove the mark macOS puts on downloads in
+  Terminal, then open Netwend as usual:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Netwend.app
+  ```
+
 - **Windows:** SmartScreen says "Windows protected your PC". Choose **More
-  info**, then **Run anyway**.
+  info**, then **Run anyway**. Or remove the mark Windows puts on downloads
+  in PowerShell, then run the installer as usual:
+
+  ```powershell
+  Get-ChildItem "$env:USERPROFILE\Downloads\Netwend_*" | Unblock-File
+  ```
+
+Each new version is downloaded again, so the warning, and the step, come back
+with it.
 
 Netwend checks GitHub for a newer release when you open **Settings**, and says
 so under **About**.
