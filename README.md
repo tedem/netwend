@@ -170,7 +170,9 @@ connects directly. **Open apps** on the Overview opens them again. An app
 that is already open without the route is not touched: Netwend offers to
 restart it so its connections take the route.
 
-The Overview offers five routes:
+The Overview shows whether the wider internet answers, and how fast; Discord
+takes its place only on the Discord route. It opens on the route chosen last,
+or Off the first time, and offers five routes:
 
 - **Off**: Netwend changes nothing.
 - **Discord**: Discord's own profile. Netwend adds it when Discord is

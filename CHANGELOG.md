@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Overview is about the whole connection: its status, response time and path follow the wider internet, and Discord only while the Discord route is chosen or on. The wider internet comes first among the checks, and the window opens on the route last chosen there, or Off the first time.
 - The window texture starts at 20% strength instead of 50%, so it is lighter at first. Settings saved by an earlier version keep their strength.
 
 ## [0.3.0] - 2026-12-17
