@@ -180,6 +180,69 @@ pub fn running(app: &Path) -> bool {
     })
 }
 
+/// The copy of the app at `app` to start. Discord, and other apps that update
+/// through Squirrel, copy each new version to `app-<version>` in their own
+/// data folder, and the app in Applications starts that copy again after
+/// checking for updates, without the proxy it was given. Starting the newest
+/// copy directly keeps the proxy. Any other app starts as it is.
+pub fn copy_to_start(app: &Path) -> PathBuf {
+    let support = if cfg!(target_os = "macos") {
+        directories::BaseDirs::new().map(|dirs| dirs.data_dir().to_path_buf())
+    } else {
+        None
+    };
+    support
+        .and_then(|support| newest_copy(app, &support))
+        .unwrap_or_else(|| app.to_owned())
+}
+
+/// How many versions past the installed one are looked for.
+const NEWER_VERSIONS: u64 = 200;
+
+/// The newest `app-<version>/<Name>.app` in the app's data folder under
+/// `support`. The folder is the bundle's name in lowercase without spaces:
+/// `discord` for Discord, `discordptb` for Discord PTB.
+///
+/// macOS does not let one app list another's data folder without asking,
+/// but opening a path it names is allowed. So the copies are looked up by
+/// name, from the version in the app's own `Info.plist` upward: the updater
+/// only ever adds newer ones.
+fn newest_copy(app: &Path, support: &Path) -> Option<PathBuf> {
+    let bundle = app.file_name()?;
+    let stem = app
+        .file_stem()?
+        .to_string_lossy()
+        .to_lowercase()
+        .replace(' ', "");
+    let folder = support.join(stem);
+    let version = installed_version(app)?;
+    let (last, front) = version.split_last()?;
+    let front: Vec<String> = front.iter().map(u64::to_string).collect();
+    (*last..=last + NEWER_VERSIONS)
+        .rev()
+        .map(|patch| {
+            let name = front
+                .iter()
+                .cloned()
+                .chain([patch.to_string()])
+                .collect::<Vec<_>>()
+                .join(".");
+            folder.join(format!("app-{name}")).join(bundle)
+        })
+        .find(|copy| copy.join("Contents/MacOS").is_dir())
+}
+
+/// The app's version from its `Info.plist`, such as `[0, 0, 427]`.
+fn installed_version(app: &Path) -> Option<Vec<u64>> {
+    let info = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
+    info.as_dictionary()?
+        .get("CFBundleShortVersionString")?
+        .as_string()?
+        .split('.')
+        .map(|part| part.parse().ok())
+        .collect()
+}
+
 /// Starts each app through `url`, skipping any that are already open.
 pub fn launch_all(apps: &[(String, PathBuf)], url: &str) -> Vec<Launched> {
     apps.iter()
@@ -192,7 +255,7 @@ pub fn launch_all(apps: &[(String, PathBuf)], url: &str) -> Vec<Launched> {
                     format!("{name} is already open. Quit it, then open the profile's apps again"),
                 )
             } else {
-                match spawn(&command(path, url)) {
+                match spawn(&command(&copy_to_start(path), url)) {
                     Ok(()) => (true, format!("{name} opened")),
                     Err(error) => (false, format!("{name} did not open: {error}")),
                 }
@@ -234,6 +297,51 @@ mod tests {
                 "--proxy-server=socks5://127.0.0.1:40000"
             );
         }
+    }
+
+    /// An app bundle at `path` whose `Info.plist` says `version`.
+    fn bundle(path: &Path, version: &str) {
+        fs::create_dir_all(path.join("Contents/MacOS")).unwrap();
+        fs::write(
+            path.join("Contents/Info.plist"),
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>"#
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_newest_updated_copy_is_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Discord PTB.app");
+        bundle(&app, "0.0.9");
+        let folder = dir.path().join("discordptb");
+        for version in ["app-0.0.8", "app-0.0.9", "app-0.0.12"] {
+            fs::create_dir_all(folder.join(version).join("Discord PTB.app/Contents/MacOS"))
+                .unwrap();
+        }
+        // Half-written by an update: no executable yet.
+        fs::create_dir_all(folder.join("app-0.0.13/Discord PTB.app")).unwrap();
+        assert_eq!(
+            newest_copy(&app, dir.path()),
+            Some(folder.join("app-0.0.12/Discord PTB.app"))
+        );
+    }
+
+    #[test]
+    fn an_app_without_updated_copies_starts_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = dir.path().join("Notes.app");
+        bundle(&notes, "4.11");
+        fs::create_dir_all(dir.path().join("notes")).unwrap();
+        assert_eq!(newest_copy(&notes, dir.path()), None);
+        // No Info.plist to read a version from.
+        assert_eq!(
+            newest_copy(Path::new("/nonexistent/Slack.app"), dir.path()),
+            None
+        );
     }
 
     #[test]

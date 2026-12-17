@@ -24,6 +24,7 @@ directories.workspace = true
 netwend-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+plist = "1.10.5"
 sys-locale = "0.3.2"
 tauri = { workspace = true, features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
