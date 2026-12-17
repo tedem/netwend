@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The window texture starts at 20% strength instead of 50%, so it is lighter at first. Settings saved by an earlier version keep their strength.
+
 ## [0.3.0] - 2026-12-17
 
 ### Changed

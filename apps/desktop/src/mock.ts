@@ -84,7 +84,7 @@ const MOCK_DOH: DohProvider[] = [
 ];
 let mockEncrypted: EncryptedDnsState = { supported: true, installed: null, downloaded: null };
 
-const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 50, onClose: "ask" };
+const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 20, onClose: "ask" };
 
 function pause(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
