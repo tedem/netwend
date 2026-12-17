@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/netwend-core", "crates/netwend-cli", "apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 authors = ["tedem - Medet Erdal"]
 homepage = "https://tedem.dev"
 license = "MIT"

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 ### Changed
 
 - Discord is offered and checked only when it is installed or has a profile: without it, the Overview has no Discord route, and the status, path and checks follow the wider internet instead of reporting that Discord doesn't answer.
@@ -62,7 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - About: the maker, and whether a newer release is out on GitHub.
 - The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.
 
-[Unreleased]: https://github.com/tedem/netwend/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/tedem/netwend/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/tedem/netwend/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/tedem/netwend/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/tedem/netwend/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/tedem/netwend/releases/tag/v0.1.0
