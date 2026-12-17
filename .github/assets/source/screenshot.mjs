@@ -1,4 +1,4 @@
-// Takes `screenshot.png`: the desktop UI at 2x, connected, against the in-memory stand-in for the engine.
+// Takes a screenshot of the desktop UI at 2x, in the given theme, against the in-memory stand-in for the engine.
 // Needs `npm run dev` in `apps/desktop` (port 1420).
 // Usage: node screenshot.mjs out.png [screen=Overview] [connect=yes] [theme=dark]
 import { spawn } from "node:child_process";
