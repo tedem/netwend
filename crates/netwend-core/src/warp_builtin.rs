@@ -15,7 +15,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -144,7 +144,6 @@ impl Builtin {
             .stdin(Stdio::null())
             .stdout(log)
             .stderr(log_err);
-        hide_console(&mut command);
         let child = command
             .spawn()
             .map_err(|error| format!("cannot run Netwend Tunnel: {error}"))?;
@@ -288,7 +287,6 @@ fn is_client(pid: u32) -> bool {
     let output = if cfg!(windows) {
         let mut command = crate::process::command("tasklist");
         command.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
-        hide_console(&mut command);
         command.output()
     } else {
         crate::process::command("ps")
@@ -312,7 +310,6 @@ fn kill(pid: u32) -> Result<(), String> {
         command.arg(pid.to_string());
         command
     };
-    hide_console(&mut command);
     let status = command
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -324,11 +321,6 @@ fn kill(pid: u32) -> Result<(), String> {
     Ok(())
 }
 
-fn hide_console(command: &mut Command) {
-    #[cfg(not(windows))]
-    let _ = command;
-}
-
 /// Runs the client to completion and returns what it printed.
 fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
     let mut command = crate::process::command(exe);
@@ -337,7 +329,6 @@ fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    hide_console(&mut command);
     let mut child = command
         .spawn()
         .map_err(|error| format!("cannot run Netwend Tunnel: {error}"))?;
