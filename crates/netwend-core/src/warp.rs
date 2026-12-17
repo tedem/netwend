@@ -7,6 +7,9 @@
 //! so Netwend records what it found before changing them and puts them back on
 //! turn-off. The record is a file, so a restart or the CLI can still undo it.
 //! Netwend never accepts WARP's terms or registers the client for the user.
+//!
+//! Without the WARP app, chosen apps can still go through WARP with Netwend's
+//! built-in client ([`crate::warp_builtin`]), once the user has registered it.
 
 use std::fs;
 use std::io::Read;
@@ -17,6 +20,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+use crate::system_proxy::SystemProxy;
+use crate::warp_builtin::Builtin;
 
 /// The mode Netwend asks for: a tunnel for all traffic, DNS over HTTPS.
 const MODE: &str = "warp+doh";
@@ -66,6 +72,12 @@ struct Restore {
 pub struct Warp {
     cli: Option<PathBuf>,
     restore_file: PathBuf,
+    /// Netwend's own client, used for chosen apps when the WARP app is not
+    /// installed, and for the whole internet through the system proxy.
+    builtin: Builtin,
+    /// This computer's proxy settings, pointed at the built-in client while
+    /// it carries the whole internet.
+    system_proxy: SystemProxy,
 }
 
 impl Warp {
@@ -73,12 +85,25 @@ impl Warp {
         Warp {
             cli: find_cli(),
             restore_file: data_dir.join("warp-restore.json"),
+            builtin: Builtin::new(data_dir),
+            system_proxy: SystemProxy::new(data_dir),
         }
     }
 
-    /// Whether the WARP client is installed.
+    /// Whether Cloudflare's WARP app is installed.
     pub fn installed(&self) -> bool {
         self.cli.is_some()
+    }
+
+    /// Netwend's built-in client.
+    pub fn builtin(&self) -> &Builtin {
+        &self.builtin
+    }
+
+    /// Whether WARP can carry `scope` here: the WARP app carries both, the
+    /// built-in client only chosen apps.
+    pub fn available_for(&self, scope: Scope) -> bool {
+        self.installed() || (scope == Scope::Apps && self.builtin.available())
     }
 
     // Tests fake warp-cli with a shell script, so they run on Unix only.
@@ -87,15 +112,50 @@ impl Warp {
         Warp {
             cli: Some(cli),
             restore_file: data_dir.join("warp-restore.json"),
+            builtin: Builtin::with_exe(None, data_dir),
+            system_proxy: SystemProxy::new(data_dir),
         }
     }
 
-    /// Whether Netwend has a change of WARP's to undo.
+    /// Whether Netwend has a change of WARP's to undo, or runs its built-in
+    /// client.
     pub fn has_pending_restore(&self) -> bool {
-        self.restore_file.exists()
+        self.restore_file.exists() || self.builtin.holds() || self.system_proxy.pending()
+    }
+
+    /// Starts Netwend Tunnel and points this computer's proxy settings at
+    /// it, so browsers and apps that follow them go through Cloudflare's
+    /// WARP network. TCP only. Returns where the tunnel's proxy listens.
+    pub fn turn_on_tunnel(&self) -> Result<SocketAddr, String> {
+        let address = self.builtin.start()?;
+        if let Err(error) = self.system_proxy.set(address) {
+            let _ = self.builtin.stop();
+            return Err(error);
+        }
+        Ok(address)
+    }
+
+    /// Whether the system proxy points at Netwend Tunnel.
+    pub fn tunnels_everything(&self) -> bool {
+        self.system_proxy.pending()
     }
 
     pub fn status(&self) -> Result<WarpStatus, String> {
+        if self.builtin.holds() {
+            let connected = self.builtin.running().is_some();
+            return Ok(WarpStatus {
+                installed: true,
+                connected,
+                status: if connected {
+                    "Connected"
+                } else {
+                    "Disconnected"
+                }
+                .into(),
+                mode: Some(BUILTIN_MODE.into()),
+                turned_on_by_netwend: true,
+            });
+        }
         let Some(cli) = &self.cli else {
             return Ok(WarpStatus {
                 installed: false,
@@ -125,7 +185,17 @@ impl Warp {
     /// if WARP has not connected within a few seconds; the record stays, so
     /// `turn_off` can still put things back.
     pub fn turn_on_for(&self, scope: Scope) -> Result<WarpStatus, String> {
-        let cli = self.cli.as_ref().ok_or(NOT_INSTALLED)?;
+        let Some(cli) = self.cli.as_ref() else {
+            if scope == Scope::Apps && self.builtin.available() {
+                self.builtin.start()?;
+                return self.status();
+            }
+            return Err(if scope == Scope::All && self.builtin.available() {
+                NOT_INSTALLED_FOR_ALL.into()
+            } else {
+                NOT_INSTALLED.into()
+            });
+        };
         let current = mode(cli)?;
         let wanted = match scope {
             Scope::All if TUNNEL_MODES.contains(&current.as_str()) => None,
@@ -168,6 +238,10 @@ impl Warp {
     /// connected before, in the mode it had. Does nothing when Netwend has
     /// nothing to undo.
     pub fn turn_off(&self) -> Result<WarpStatus, String> {
+        // The proxy settings first: pointed at a stopped tunnel, nothing
+        // that follows them would connect.
+        self.system_proxy.restore()?;
+        self.builtin.stop()?;
         let Ok(text) = fs::read(&self.restore_file) else {
             return self.status();
         };
@@ -190,9 +264,12 @@ impl Warp {
 }
 
 impl Warp {
-    /// Where WARP's local proxy listens when it runs for chosen apps. It
-    /// takes SOCKS5.
+    /// Where WARP's local proxy listens when it runs for chosen apps. The WARP
+    /// app's takes SOCKS5, the built-in client's HTTP.
     pub fn proxy_address(&self) -> SocketAddr {
+        if let Some(address) = self.builtin.running() {
+            return address;
+        }
         let port = self
             .cli
             .as_ref()
@@ -207,6 +284,10 @@ impl Warp {
 
 const NOT_INSTALLED: &str =
     "Cloudflare WARP is not installed. Install it from 1.1.1.1, open it once and finish its setup";
+const NOT_INSTALLED_FOR_ALL: &str = "Netwend Tunnel carries chosen apps only. For the whole \
+     computer, install Cloudflare WARP from 1.1.1.1, open it once and finish its setup";
+/// What [`WarpStatus::mode`] says while the built-in client runs.
+pub const BUILTIN_MODE: &str = "built-in";
 
 /// A mode name as `warp-cli mode` takes it; anything else is never passed on.
 fn is_mode_name(mode: &str) -> bool {
@@ -295,7 +376,14 @@ fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
     })
 }
 
+/// Set to `builtin` to use Netwend's built-in WARP client even where the
+/// WARP app is installed, for trying it out.
+pub const WARP_ENV: &str = "NETWEND_WARP";
+
 fn find_cli() -> Option<PathBuf> {
+    if std::env::var_os(WARP_ENV).is_some_and(|value| value == "builtin") {
+        return None;
+    }
     let candidates: Vec<PathBuf> = if cfg!(target_os = "macos") {
         vec![
             "/usr/local/bin/warp-cli".into(),
@@ -454,8 +542,55 @@ esac
         let warp = Warp {
             cli: None,
             restore_file: dir.path().join("warp-restore.json"),
+            builtin: Builtin::with_exe(None, dir.path()),
+            system_proxy: SystemProxy::new(dir.path()),
         };
         assert!(!warp.status().unwrap().installed);
         assert!(warp.turn_on().unwrap_err().contains("not installed"));
+        assert!(!warp.available_for(Scope::Apps));
+    }
+
+    fn with_builtin(dir: &Path) -> Warp {
+        Warp {
+            cli: None,
+            restore_file: dir.join("warp-restore.json"),
+            builtin: Builtin::with_exe(Some(crate::warp_builtin::tests::fake_usque(dir)), dir),
+            system_proxy: SystemProxy::new(dir),
+        }
+    }
+
+    #[test]
+    fn the_builtin_client_carries_chosen_apps_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = with_builtin(dir.path());
+        assert!(warp.available_for(Scope::Apps));
+        assert!(!warp.available_for(Scope::All));
+        assert!(warp.turn_on().unwrap_err().contains("chosen apps only"));
+        assert!(
+            warp.turn_on_for(Scope::Apps)
+                .unwrap_err()
+                .contains("registration")
+        );
+        assert!(!warp.has_pending_restore());
+    }
+
+    #[test]
+    fn the_builtin_client_runs_until_turned_off() {
+        if Command::new("python3").arg("-V").output().is_err() {
+            return; // the fake proxy needs python3
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let warp = with_builtin(dir.path());
+        warp.builtin().register().unwrap();
+
+        let status = warp.turn_on_for(Scope::Apps).unwrap();
+        assert!(status.connected);
+        assert_eq!(status.mode.as_deref(), Some(BUILTIN_MODE));
+        assert!(warp.has_pending_restore());
+        assert_eq!(Some(warp.proxy_address()), warp.builtin().running());
+
+        let status = warp.turn_off().unwrap();
+        assert!(!status.installed);
+        assert!(!warp.has_pending_restore());
     }
 }

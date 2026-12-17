@@ -20,10 +20,12 @@ jobs:
             os: macos-latest
             args: --target universal-apple-darwin
             targets: aarch64-apple-darwin,x86_64-apple-darwin
+            usque: universal-apple-darwin
           - name: Windows
             os: windows-latest
             args: ''
             targets: ''
+            usque: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -39,6 +41,14 @@ jobs:
           targets: ${{ matrix.targets }}
 
       - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+
+      - name: Build the built-in WARP client
+        shell: bash
+        run: scripts/build-usque.sh ${{ matrix.usque }}
 
       - name: Install UI dependencies
         run: npm ci --prefix apps/desktop

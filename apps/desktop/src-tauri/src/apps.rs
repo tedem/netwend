@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -24,7 +26,25 @@ pub struct InstalledApp {
 pub struct Launched {
     pub name: String,
     pub ok: bool,
+    pub outcome: Outcome,
+    /// The error, for `Failed`.
     pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Outcome {
+    /// Started through the route.
+    Opened,
+    /// Was open and has been started again through the route.
+    Restarted,
+    /// Already open through the route: nothing to do.
+    AlreadyRouted,
+    /// Open without the route; starting it again would put it on the route.
+    OpenElsewhere,
+    /// No longer where the profile says.
+    Missing,
+    Failed,
 }
 
 /// The apps in the usual folders, sorted by name.
@@ -85,7 +105,8 @@ fn proxy_aware(app: &Path) -> bool {
     })
 }
 
-/// How the proxy is given to an app: Netwend's speaks HTTP, WARP's SOCKS5.
+/// How the proxy is given to an app: Netwend's and the built-in WARP's speak
+/// HTTP, the WARP app's SOCKS5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scheme {
     Http,
@@ -149,9 +170,8 @@ pub fn command(app: &Path, url: &str) -> Launch {
     }
 }
 
-/// Whether a process from the app at `app` is running. A running app only
-/// comes forward when started again, without taking the proxy.
-pub fn running(app: &Path) -> bool {
+/// The command lines of the running processes of the app at `app`.
+fn processes(app: &Path) -> Vec<String> {
     // Matched by bundle name, not full path: Discord, for one, runs a copy
     // of itself from its own data folder.
     let inside = if cfg!(target_os = "macos") {
@@ -167,9 +187,13 @@ pub fn running(app: &Path) -> bool {
     } else {
         Command::new("ps").args(["-axo", "command"]).output()
     };
-    output.is_ok_and(|output| {
-        String::from_utf8_lossy(&output.stdout).lines().any(|line| {
-            let line = line.trim_start();
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
             if cfg!(target_os = "macos") {
                 // Only the command itself, not its arguments.
                 line.split(" -").next().unwrap_or(line).contains(&inside)
@@ -177,7 +201,47 @@ pub fn running(app: &Path) -> bool {
                 line.starts_with(&inside)
             }
         })
-    })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether a process from the app at `app` is running. A running app only
+/// comes forward when started again, without taking the proxy.
+pub fn running(app: &Path) -> bool {
+    !processes(app).is_empty()
+}
+
+/// Whether the app at `app` runs with its connections going to `url`.
+fn routed(app: &Path, url: &str) -> bool {
+    let flag = format!("--proxy-server={url}");
+    processes(app)
+        .iter()
+        .any(|line| line.split(' ').any(|word| word == flag))
+}
+
+/// How long an app gets to quit before it is reported as still open.
+const QUIT_WAIT: Duration = Duration::from_secs(15);
+
+/// Asks the app at `app` to quit, as its Quit command would, and waits
+/// until it has.
+fn quit(app: &Path) -> Result<(), String> {
+    let status = if cfg!(target_os = "macos") {
+        let name = app.file_stem().unwrap_or_default().to_string_lossy();
+        let script = format!("quit app \"{}\"", name.replace('"', ""));
+        Command::new("osascript").args(["-e", &script]).status()
+    } else {
+        let file = app.file_name().unwrap_or_default().to_string_lossy();
+        Command::new("taskkill").args(["/IM", &file]).status()
+    };
+    status.map_err(|error| error.to_string())?;
+    let started = Instant::now();
+    while running(app) {
+        if started.elapsed() > QUIT_WAIT {
+            return Err("it did not quit".into());
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    Ok(())
 }
 
 /// The copy of the app at `app` to start. Discord, and other apps that update
@@ -243,30 +307,43 @@ fn installed_version(app: &Path) -> Option<Vec<u64>> {
         .collect()
 }
 
-/// Starts each app through `url`, skipping any that are already open.
-pub fn launch_all(apps: &[(String, PathBuf)], url: &str) -> Vec<Launched> {
+/// Starts each app through `url`. One already open through `url` is left as
+/// it is; one open some other way is started again when `restart` is set,
+/// else reported.
+pub fn launch_all(apps: &[(String, PathBuf)], url: &str, restart: bool) -> Vec<Launched> {
     apps.iter()
         .map(|(name, path)| {
-            let (ok, message) = if !path.exists() {
-                (false, format!("{name} is no longer at {}", path.display()))
-            } else if running(path) {
-                (
-                    false,
-                    format!("{name} is already open. Quit it, then open the profile's apps again"),
-                )
+            let (outcome, message) = if !path.exists() {
+                (Outcome::Missing, String::new())
+            } else if routed(path, url) {
+                (Outcome::AlreadyRouted, String::new())
+            } else if running(path) && !restart {
+                (Outcome::OpenElsewhere, String::new())
             } else {
-                match spawn(&command(&copy_to_start(path), url)) {
-                    Ok(()) => (true, format!("{name} opened")),
-                    Err(error) => (false, format!("{name} did not open: {error}")),
+                let again = running(path);
+                match quit_if(again, path).and_then(|()| {
+                    spawn(&command(&copy_to_start(path), url)).map_err(|e| e.to_string())
+                }) {
+                    Ok(()) if again => (Outcome::Restarted, String::new()),
+                    Ok(()) => (Outcome::Opened, String::new()),
+                    Err(error) => (Outcome::Failed, error),
                 }
             };
             Launched {
                 name: name.clone(),
-                ok,
+                ok: matches!(
+                    outcome,
+                    Outcome::Opened | Outcome::Restarted | Outcome::AlreadyRouted
+                ),
+                outcome,
                 message,
             }
         })
         .collect()
+}
+
+fn quit_if(open: bool, app: &Path) -> Result<(), String> {
+    if open { quit(app) } else { Ok(()) }
 }
 
 fn spawn(launch: &Launch) -> std::io::Result<()> {
@@ -377,8 +454,9 @@ mod tests {
         let launched = launch_all(
             &[("Gone".into(), PathBuf::from("/nonexistent/Gone.app"))],
             "http://127.0.0.1:1",
+            true,
         );
         assert!(!launched[0].ok);
-        assert!(launched[0].message.contains("no longer"));
+        assert_eq!(launched[0].outcome, Outcome::Missing);
     }
 }

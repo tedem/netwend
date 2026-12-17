@@ -19,8 +19,10 @@ pub mod netinfo;
 pub mod proxy;
 pub mod store;
 pub mod strategy;
+pub mod system_proxy;
 pub mod trace;
 pub mod warp;
+pub mod warp_builtin;
 
 pub use adapter::{NetworkAdapter, Policy, SimulatedAdapter};
 pub use config::{AppRule, Config, Profile, ProxySettings, Route, SCHEMA_VERSION};

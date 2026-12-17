@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Netwend Tunnel: without the Cloudflare WARP app, a profile for chosen apps goes through Cloudflare's WARP network with a client bundled in Netwend, once you agree to Cloudflare's terms and register it. `netwend warp` shows its state and `netwend warp register` registers it.
+- Proxy on the Overview sends the whole internet through Netwend Tunnel by pointing the macOS proxy settings at it, and puts them back when you disconnect. Profiles can use it with `route = "tunnel"`.
+- Opening a profile's apps offers to restart an app that is already open without the route, so it takes the route.
+
+### Changed
+
+- The Overview offers five routes: Off, Discord, Apps, Proxy and WARP. Discord gets a profile of its own on macOS; Apps opens the apps you choose there, such as Google Chrome. Without the WARP app, WARP says what it needs instead of being greyed out.
+
 ## [0.1.1] - 2026-12-17
 
 ### Fixed

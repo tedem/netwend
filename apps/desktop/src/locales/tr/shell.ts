@@ -54,8 +54,8 @@ export const shell: Record<string, string> = {
   "Neither Discord nor the wider internet answered. Check your network.":
     "Ne Discord ne de genel internet yanıt verdi. Ağınızı kontrol edin.",
   "Every app connects directly.": "Tüm uygulamalar doğrudan bağlanıyor.",
-  "Every app connects directly, and Discord doesn't answer that way. Connect through WARP.":
-    "Tüm uygulamalar doğrudan bağlanıyor ve Discord bu yolla yanıt vermiyor. WARP üzerinden bağlanın.",
+  "Every app connects directly, and Discord doesn't answer that way. Choose Discord below and connect.":
+    "Tüm uygulamalar doğrudan bağlanıyor ve Discord bu yolla yanıt vermiyor. Aşağıdan Discord'u seçip bağlanın.",
   "Connected": "Bağlı",
   "Only these apps take the route. Everything else connects directly.":
     "Bu rotayı yalnızca bu uygulamalar kullanıyor. Geri kalan her şey doğrudan bağlanıyor.",
@@ -82,12 +82,14 @@ export const shell: Record<string, string> = {
   "Every app connects directly. Netwend changes nothing.": "Tüm uygulamalar doğrudan bağlanır. Netwend hiçbir şeyi değiştirmez.",
   "All of this computer's traffic goes through WARP, voice and video included. Turning off puts your WARP settings back.":
     "Bu bilgisayarın sesli ve görüntülü görüşmeler dahil tüm trafiği WARP üzerinden geçer. Kapattığınızda WARP ayarlarınız eski haline döner.",
-  "Apps you point at Netwend's proxy go through it. Everything else connects directly. Carries no voice.":
-    "Netwend proxy'sine yönlendirdiğiniz uygulamalar onun üzerinden geçer. Geri kalan her şey doğrudan bağlanır. Ses taşımaz.",
-  "Netwend opens {apps} through WARP. Everything else connects directly. Messages work; voice usually needs the whole-computer WARP.":
-    "Netwend şunları WARP üzerinden açar: {apps}. Geri kalan her şey doğrudan bağlanır. Mesajlar çalışır; ses için genellikle tüm bilgisayarda WARP gerekir.",
-  "Netwend opens {apps} through its proxy. Everything else connects directly. Carries no voice.":
-    "Netwend şunları kendi proxy'si üzerinden açar: {apps}. Geri kalan her şey doğrudan bağlanır. Ses taşımaz.",
+  "Apps you point at Netwend's proxy go through it. Everything else, voice included, connects directly.":
+    "Netwend proxy'sine yönlendirdiğiniz uygulamalar onun üzerinden geçer. Ses dahil geri kalan her şey doğrudan bağlanır.",
+  "Netwend opens {apps} through Netwend Tunnel, which uses Cloudflare's WARP network. Everything else, voice included, connects directly.":
+    "Netwend şunları Cloudflare'in WARP ağını kullanan Netwend Tüneli üzerinden açar: {apps}. Ses dahil geri kalan her şey doğrudan bağlanır.",
+  "Netwend opens {apps} through WARP. Everything else, voice included, connects directly.":
+    "Netwend şunları WARP üzerinden açar: {apps}. Ses dahil geri kalan her şey doğrudan bağlanır.",
+  "Netwend opens {apps} through its proxy. Everything else, voice included, connects directly.":
+    "Netwend şunları kendi proxy'si üzerinden açar: {apps}. Ses dahil geri kalan her şey doğrudan bağlanır.",
   "Not available yet.": "Henüz kullanılamıyor.",
 
   // Shared controls
@@ -103,11 +105,8 @@ export const shell: Record<string, string> = {
   // Overview
   "Opening {apps}": "Açılıyor: {apps}",
   "Connecting to WARP": "WARP'a bağlanılıyor",
-  "Starting the proxy": "Proxy başlatılıyor",
   "Disconnect": "Bağlantıyı kes",
-  "Choose Proxy, WARP or Apps below": "Aşağıdan Proxy, WARP veya Uygulamalar'ı seçin",
   "Connect": "Bağlan",
-  "Switch to {name}": "{name} profiline geç",
   "Open apps": "Uygulamaları aç",
   "Reachable": "Erişilebilir",
   "No answer": "Yanıt yok",
@@ -116,14 +115,7 @@ export const shell: Record<string, string> = {
   "Apps": "Uygulamalar",
   "Netwend stays out of the way. Every app connects as it normally would.":
     "Netwend devreye girmez. Tüm uygulamalar her zamanki gibi bağlanır.",
-  "A local proxy on this Mac. Only apps set to use it go through it, and it carries TCP only, so no voice.":
-    "Bu Mac'te yerel bir proxy. Yalnızca onu kullanacak şekilde ayarlanan uygulamalar üzerinden geçer; yalnızca TCP taşıdığı için ses taşımaz.",
-  "Cloudflare WARP carries all of this Mac's traffic, voice and video included. Turning it off puts your WARP settings back.":
-    "Cloudflare WARP, sesli ve görüntülü görüşmeler dahil bu Mac'in tüm trafiğini taşır. Kapattığınızda WARP ayarlarınız eski haline döner.",
-  "Only the apps in the profile take the route; Netwend opens them for you. Everything else connects directly.":
-    "Rotayı yalnızca profildeki uygulamalar kullanır; Netwend onları sizin için açar. Geri kalan her şey doğrudan bağlanır.",
   "(on now)": "(şu an açık)",
-  "App profile": "Uygulama profili",
   "More about this route": "Bu rota hakkında daha fazla bilgi",
   "local proxy": "yerel proxy",
   "whole Mac": "tüm Mac",
@@ -183,4 +175,61 @@ export const shell: Record<string, string> = {
   "Remember my choice; change it in Settings": "Seçimimi hatırla; Ayarlar'dan değiştirebilirsiniz",
   "Quit": "Çık",
   "Keep running": "Çalışmaya devam et",
+
+  // Netwend Tunnel
+  "Netwend Tunnel": "Netwend Tüneli",
+  "Netwend Tunnel (WARP)": "Netwend Tüneli (WARP)",
+  "Netwend Tunnel is active for {apps}": "Netwend Tüneli etkin: {apps}",
+  "Tunnel proxy": "Tünel proxy'si",
+  "via Cloudflare WARP": "Cloudflare WARP üzerinden",
+  "Turn on Netwend Tunnel?": "Netwend Tüneli açılsın mı?",
+  "Netwend Tunnel connects this profile's apps through Cloudflare's WARP network, without the WARP app. It needs a WARP registration of its own: an anonymous device that Netwend creates with Cloudflare once and keeps in its data folder.":
+    "Netwend Tüneli bu profilin uygulamalarını WARP uygulaması olmadan, Cloudflare'in WARP ağı üzerinden bağlar. Bunun için ayrı bir WARP kaydı gerekir: Netwend'in Cloudflare'de bir kez oluşturduğu ve kendi veri klasöründe sakladığı anonim bir cihaz.",
+  "Registering accepts Cloudflare's terms. Cloudflare can stop serving Netwend Tunnel at any time.":
+    "Kaydolmak Cloudflare'in koşullarını kabul etmek demektir. Cloudflare, Netwend Tüneli'ne hizmet vermeyi istediği zaman durdurabilir.",
+  "Read Cloudflare's terms": "Cloudflare'in koşullarını oku",
+  "Agree and register": "Kabul et ve kaydol",
+  "Registering…": "Kaydolunuyor…",
+  "WARP registration didn't work": "WARP kaydı yapılamadı",
+
+  // Overview routes
+  "Starting the proxy": "Proxy başlatılıyor",
+  "The whole internet through Netwend Tunnel, with no apps to choose: Netwend points this computer's proxy settings at it, so browsers and apps that follow them go out through Cloudflare's WARP network. Voice keeps connecting directly.":
+    "Uygulama seçmeden tüm internet Netwend Tüneli üzerinden: Netwend bu bilgisayarın proxy ayarlarını tünele yönlendirir, böylece bu ayarlara uyan tarayıcılar ve uygulamalar Cloudflare'in WARP ağı üzerinden çıkar. Ses yine doğrudan bağlanır.",
+  "Netwend Tunnel, whole internet": "Netwend Tüneli, tüm internet",
+  "Netwend points this computer's proxy settings at Netwend Tunnel, which uses Cloudflare's WARP network. Browsers and apps that follow them go through it; voice keeps connecting directly. Turning off puts the settings back.":
+    "Netwend bu bilgisayarın proxy ayarlarını Cloudflare'in WARP ağını kullanan Netwend Tüneli'ne yönlendirir. Bu ayarlara uyan tarayıcılar ve uygulamalar onun üzerinden geçer; ses yine doğrudan bağlanır. Kapattığınızda ayarlar eski haline döner.",
+  "This build of Netwend has no Netwend Tunnel.": "Netwend'in bu sürümünde Netwend Tüneli yok.",
+  "Netwend Tunnel is active": "Netwend Tüneli etkin",
+  "Browsers and apps that follow the system proxy go through Netwend Tunnel.":
+    "Sistem proxy'sine uyan tarayıcılar ve uygulamalar Netwend Tüneli üzerinden geçiyor.",
+  "The internet works, but Discord doesn't answer through Netwend Tunnel.":
+    "İnternet çalışıyor ama Discord, Netwend Tüneli üzerinden yanıt vermiyor.",
+  "Only the apps you choose take the route, the way Discord does; Netwend opens them for you. Everything else connects directly.":
+    "Rotayı yalnızca seçtiğiniz uygulamalar kullanır, tıpkı Discord gibi; Netwend onları sizin için açar. Geri kalan her şey doğrudan bağlanır.",
+  "Apps that take the route": "Rotayı kullanacak uygulamalar",
+  "Choose one or more, such as Google Chrome.": "Google Chrome gibi bir ya da daha fazla uygulama seçin.",
+  "Choose one or more apps, such as Google Chrome. Only they take the route.":
+    "Google Chrome gibi bir ya da daha fazla uygulama seçin. Rotayı yalnızca onlar kullanır.",
+  "Choose apps": "Uygulama seç",
+  "Change apps": "Uygulamaları değiştir",
+  "You can turn this on once Cloudflare WARP is installed. Discord and Apps work without it, through Netwend Tunnel.":
+    "Cloudflare WARP kuruluyken bunu açabilirsiniz. Discord ve Uygulamalar onsuz da Netwend Tüneli üzerinden çalışır.",
+  "Only Discord takes the route, and Netwend opens it for you. Everything else, voice included, connects directly.":
+    "Yalnızca Discord bu rotayı kullanır ve Netwend onu sizin için açar. Ses dahil geri kalan her şey doğrudan bağlanır.",
+  "Cloudflare WARP carries all of this computer's traffic, voice and video included. Turning it off puts your WARP settings back.":
+    "Cloudflare WARP, sesli ve görüntülü görüşmeler dahil bu bilgisayarın tüm trafiğini taşır. Kapattığınızda WARP ayarlarınız eski haline döner.",
+  "Netwend adds a profile for Discord and opens Discord through it.": "Netwend, Discord için bir profil ekler ve Discord'u onun üzerinden açar.",
+  "Discord isn't installed": "Discord yüklü değil",
+  "Install Discord, then connect again.": "Discord'u yükleyin, sonra yeniden bağlanın.",
+
+  // Opening apps
+  "{name} opened": "{name} açıldı",
+  "{name} restarted through Netwend": "{name}, Netwend üzerinden yeniden başlatıldı",
+  "{name} is already open through Netwend": "{name} zaten Netwend üzerinden açık",
+  "{name} is open without Netwend": "{name}, Netwend olmadan açık",
+  "Restart it so its connections go through Netwend.": "Bağlantılarının Netwend üzerinden geçmesi için yeniden başlatın.",
+  "Restart": "Yeniden başlat",
+  "{name} is no longer where the profile says": "{name}, profilde yazan yerde artık yok",
+  "{name} didn't open": "{name} açılmadı",
 };

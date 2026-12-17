@@ -14,6 +14,8 @@ import { Network } from "./screens/Network";
 import { Overview } from "./screens/Overview";
 import { Profiles } from "./screens/Profiles";
 import { CloseDialog, Settings } from "./screens/Settings";
+import { WarpTermsDialog, needsWarpTerms } from "./components/WarpTermsDialog";
+import { appRoute, discordProfile, freeDiscordName } from "./discord";
 import { useAppearance } from "./appearance";
 import { setLanguage, t, type Language } from "./i18n";
 import { activeProfile, phaseColor, status, type Phase } from "./status";
@@ -22,11 +24,11 @@ import { palette } from "./palette";
 
 const screens = [
   { name: "Overview", icon: LayoutGrid, key: "1" },
-  { name: "Monitor", icon: AudioWaveform, key: "2" },
-  { name: "Network", icon: NetworkIcon, key: "3" },
-  { name: "Route", icon: RouteIcon, key: "4" },
-  { name: "DNS", icon: Globe, key: "5" },
-  { name: "Profiles", icon: Layers, key: "6" },
+  { name: "Profiles", icon: Layers, key: "2" },
+  { name: "Monitor", icon: AudioWaveform, key: "3" },
+  { name: "Network", icon: NetworkIcon, key: "4" },
+  { name: "Route", icon: RouteIcon, key: "5" },
+  { name: "DNS", icon: Globe, key: "6" },
   { name: "Diagnostics", icon: ScanSearch, key: "7" },
 ] as const;
 const settingsItem = { name: "Settings", icon: Settings2, key: "," } as const;
@@ -54,6 +56,9 @@ export default function App() {
   const lastPhase = useRef<Phase | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [askClose, setAskClose] = useState(false);
+  /** A start waiting for the user to agree to Cloudflare's terms. */
+  const [warpTerms, setWarpTerms] = useState<{ profile: string; label: string } | null>(null);
+  const [registering, setRegistering] = useState(false);
   const [systemLanguage, setSystemLanguage] = useState<Language | null>(null);
   const theme = useAppearance(settings);
   // Set while rendering, so everything below renders in the language chosen.
@@ -174,13 +179,38 @@ export default function App() {
     void backend.current.setTrayState(current.phase === "connected", trayTitle).catch(() => undefined);
   }, [phase, trayTitle]);
 
-  /** Opens the running profile's apps and says how each went. */
-  async function openApps() {
+  /**
+   * Opens the running profile's apps and says how each went. An app open
+   * without the route is offered a restart, which `restart` does.
+   */
+  async function openApps(restart = false) {
     if (!backend.current) return;
     try {
-      for (const app of await backend.current.launchApps()) {
-        if (app.ok) toast.success(app.message);
-        else toast.warning(app.message);
+      for (const app of await backend.current.launchApps(restart)) {
+        const name = app.name;
+        switch (app.outcome) {
+          case "opened":
+            toast.success(t("{name} opened", { name }));
+            break;
+          case "restarted":
+            toast.success(t("{name} restarted through Netwend", { name }));
+            break;
+          case "already-routed":
+            toast.success(t("{name} is already open through Netwend", { name }));
+            break;
+          case "open-elsewhere":
+            toast.warning(t("{name} is open without Netwend", { name }), {
+              description: t("Restart it so its connections go through Netwend."),
+              duration: 20_000,
+              action: { label: t("Restart"), onClick: () => void openApps(true) },
+            });
+            break;
+          case "missing":
+            toast.warning(t("{name} is no longer where the profile says", { name }));
+            break;
+          default:
+            toast.error(t("{name} didn't open", { name }), { description: app.message });
+        }
       }
     } catch (error) {
       toast.error(t("The apps didn't open"), { description: errorMessage(error) });
@@ -204,10 +234,56 @@ export default function App() {
     }
   }
 
-  function start(profile: string, label: string) {
+  function start(profile: string, label: string, current: Snapshot | null = snapshot) {
+    if (current && needsWarpTerms(current, current.profiles.find((candidate) => candidate.name === profile))) {
+      setWarpTerms({ profile, label });
+      return;
+    }
     void run(label, (backend) => backend.start(profile)).then((started) => {
       if (started?.profiles.find((candidate) => candidate.name === profile)?.mode === "application") void openApps();
     });
+  }
+
+  /** Overview's Discord choice: starts the profile for Discord, making one first if there is none. */
+  async function connectDiscord() {
+    if (!backend.current || !snapshot) return;
+    const label = t("Opening {apps}", { apps: "Discord" });
+    const existing = discordProfile(snapshot);
+    if (existing) {
+      start(existing.name, label);
+      return;
+    }
+    try {
+      const app = (await backend.current.installedApps()).find((candidate) => candidate.name.toLowerCase() === "discord");
+      if (!app) {
+        toast.warning(t("Discord isn't installed"), { description: t("Install Discord, then connect again.") });
+        return;
+      }
+      const name = freeDiscordName(snapshot);
+      const next = await backend.current.createProfile(name, appRoute(snapshot), [app.path]);
+      setSnapshot(next);
+      start(name, label, next);
+    } catch (error) {
+      toast.error(t("That didn't work"), { description: errorMessage(error) });
+    }
+  }
+
+  /** The user agreed to Cloudflare's terms: register, then start what they asked for. */
+  async function agreeToWarpTerms() {
+    if (!backend.current || !warpTerms) return;
+    setRegistering(true);
+    try {
+      setSnapshot(await backend.current.registerWarp());
+      const { profile, label } = warpTerms;
+      setWarpTerms(null);
+      void run(label, (backend) => backend.start(profile)).then((started) => {
+        if (started) void openApps();
+      });
+    } catch (error) {
+      toast.error(t("WARP registration didn't work"), { description: errorMessage(error) });
+    } finally {
+      setRegistering(false);
+    }
   }
 
   const stop = () => void run(t("Disconnecting"), (backend) => backend.stop());
@@ -308,7 +384,7 @@ export default function App() {
               <StatusDot color={phaseColor[current.phase]} pulse={current.phase === "connected"} size={6} />
               <span className="truncate text-[12px] text-fg-2">{current.label}</span>
               {current.route !== current.label && (
-                <span className="col-start-2 truncate text-[11.5px] text-fg-3">{current.route}</span>
+                <span className="col-start-2 line-clamp-2 text-[11.5px] break-words text-fg-3">{current.route}</span>
               )}
             </div>
           )}
@@ -352,7 +428,10 @@ export default function App() {
                   status={current}
                   pending={pending !== null}
                   onCheck={() => void runCheck()}
+                  backend={backend.current}
+                  onSnapshot={setSnapshot}
                   onStart={start}
+                  onConnectDiscord={() => void connectDiscord()}
                   onStop={stop}
                   onOpenApps={() => void openApps()}
                 />
@@ -396,6 +475,13 @@ export default function App() {
       </main>
 
       <CloseDialog open={askClose} onAnswer={answerClose} onCancel={() => setAskClose(false)} />
+      <WarpTermsDialog
+        open={warpTerms !== null}
+        busy={registering}
+        onOpenTerms={() => void backend.current?.openWarpTerms().catch(() => undefined)}
+        onAgree={() => void agreeToWarpTerms()}
+        onCancel={() => setWarpTerms(null)}
+      />
 
       <Toaster
         theme={theme}

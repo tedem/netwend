@@ -19,111 +19,256 @@ import { Signal } from "../components/Signal";
 import { AnimatedNumber, Button, IconButton, Mono, SectionLabel, Sparkline, StatusDot, Tooltip } from "../components/ui";
 import { enabledApps, nameList, profileSummary } from "../describe";
 import { t } from "../i18n";
-import { activeProfile, phaseColor, type Status } from "../status";
-import type { ConnectionCheck, Profile, Snapshot } from "../types";
+import { activeProfile, phaseColor, usesTunnel, viaName, type Status } from "../status";
+import type { Backend, ConnectionCheck, Profile, Snapshot } from "../types";
 import { palette } from "../palette";
+import { APPS_PROFILE, appRoute, appsProfile, discordProfile } from "../discord";
+import { AppList, Dialog, DialogActions } from "../components/AppPicker";
+import { errorMessage } from "../api";
 
 interface Props {
   snapshot: Snapshot;
+  backend: Backend | null;
+  onSnapshot(snapshot: Snapshot): void;
   check: ConnectionCheck | null;
   history: History;
   checking: boolean;
   status: Status;
   pending: boolean;
   onCheck(): void;
-  onStart(profile: string, label: string): void;
+  /** `current` is the snapshot to judge the profile by, when it has just changed. */
+  onStart(profile: string, label: string, current?: Snapshot): void;
+  /** Starts Discord through its route, setting up a profile for it if needed. */
+  onConnectDiscord(): void;
   onStop(): void;
   onOpenApps(): void;
 }
 
-type Kind = "direct" | "proxy" | "warp" | "apps";
+/**
+ * Overview's routes. Discord has a profile of its own; Apps is one profile
+ * whose apps the user picks here. Other profiles start from Profiles.
+ */
+type Choice = "off" | "discord" | "apps" | "proxy" | "warp";
 
 // Labels and hints are English here and go through `t()` where they are shown.
-const kinds: { kind: Kind; label: string; icon: LucideIcon; hint: string }[] = [
-  { kind: "direct", label: "Direct", icon: ArrowLeftRight, hint: "Netwend stays out of the way. Every app connects as it normally would." },
+const choices: { choice: Choice; label: string; icon: LucideIcon; hint: string }[] = [
+  { choice: "off", label: "Off", icon: ArrowLeftRight, hint: "Netwend stays out of the way. Every app connects as it normally would." },
   {
-    kind: "proxy",
-    label: "Proxy",
-    icon: Network,
-    hint: "A local proxy on this Mac. Only apps set to use it go through it, and it carries TCP only, so no voice.",
+    choice: "discord",
+    label: "Discord",
+    icon: MessagesSquare,
+    hint: "Only Discord takes the route, and Netwend opens it for you. Everything else, voice included, connects directly.",
   },
   {
-    kind: "warp",
-    label: "WARP",
-    icon: Cloud,
-    hint: "Cloudflare WARP carries all of this Mac's traffic, voice and video included. Turning it off puts your WARP settings back.",
-  },
-  {
-    kind: "apps",
+    choice: "apps",
     label: "Apps",
     icon: AppWindow,
-    hint: "Only the apps in the profile take the route; Netwend opens them for you. Everything else connects directly.",
+    hint: "Only the apps you choose take the route, the way Discord does; Netwend opens them for you. Everything else connects directly.",
+  },
+  {
+    choice: "proxy",
+    label: "Proxy",
+    icon: Network,
+    hint: "The whole internet through Netwend Tunnel, with no apps to choose: Netwend points this computer's proxy settings at it, so browsers and apps that follow them go out through Cloudflare's WARP network. Voice keeps connecting directly.",
+  },
+  {
+    choice: "warp",
+    label: "WARP",
+    icon: Cloud,
+    hint: "Cloudflare WARP carries all of this computer's traffic, voice and video included. Turning it off puts your WARP settings back.",
   },
 ];
 
-function kindOf(profile: Profile): Kind {
-  if (profile.mode === "direct") return "direct";
-  if (profile.mode === "application") return "apps";
-  return profile.route === "warp" ? "warp" : "proxy";
+/** The profiles behind Overview's routes. */
+interface Targets {
+  discord: Profile | undefined;
+  apps: Profile | undefined;
+  proxy: Profile | undefined;
+  warp: Profile | undefined;
 }
 
-function connectLabel(profile: Profile): string {
-  if (profile.mode === "application") return t("Opening {apps}", { apps: nameList(enabledApps(profile)) });
-  return profile.route === "warp" ? t("Connecting to WARP") : t("Starting the proxy");
+/**
+ * The profile behind each route. A running profile made on Profiles shows
+ * under the route it is like: one for chosen apps under Apps, a
+ * whole-computer one under Proxy or WARP.
+ */
+function targetsOf(snapshot: Snapshot, running: Profile | undefined): Targets {
+  const discord = discordProfile(snapshot);
+  const other = running && running.name !== discord?.name ? running : undefined;
+  return {
+    discord,
+    apps: other?.mode === "application" ? other : appsProfile(snapshot),
+    proxy:
+      other?.mode === "global" && other.route !== "warp"
+        ? other
+        : snapshot.profiles.find((profile) => profile.mode === "global" && profile.route === "tunnel"),
+    warp:
+      other?.mode === "global" && other.route === "warp"
+        ? other
+        : snapshot.profiles.find((profile) => profile.mode === "global" && profile.route === "warp"),
+  };
+}
+
+/** Which route the running profile is, if any. */
+function choiceOf(running: Profile | undefined, targets: Targets): Choice | undefined {
+  if (!running) return "off";
+  const named = (["discord", "apps", "proxy", "warp"] as const).find((choice) => targets[choice]?.name === running.name);
+  return named;
 }
 
 export function Overview(props: Props) {
-  const { snapshot } = props;
+  const { snapshot, backend } = props;
   const running = activeProfile(snapshot);
-  const usable = snapshot.profiles.filter((profile) => profile.mode !== "rule-based");
-  const available = kinds.filter(({ kind }) => usable.some((profile) => kindOf(profile) === kind));
+  const targets = targetsOf(snapshot, running);
+  const live = choiceOf(running, targets);
+  const [picking, setPicking] = useState<{ startAfter: boolean } | null>(null);
 
-  // The chosen profile follows the running one whenever that changes.
-  // With nothing on, WARP is offered first: it is what reaches Discord.
-  const suggested = () =>
-    running?.name ??
-    (snapshot.warpInstalled ? usable.find((p) => p.mode === "global" && p.route === "warp") : undefined)?.name ??
-    usable.find((p) => p.mode === "global")?.name ??
-    usable[0]?.name ??
-    "";
-  const [choice, setChoice] = useState<string>(suggested);
+  // The route follows the running profile whenever that changes. With
+  // nothing on, Discord is offered: it is what Netwend is for.
+  const suggested = (): Choice => (live && live !== "off" ? live : "discord");
+  const [choice, setChoice] = useState<Choice>(suggested);
   const [seen, setSeen] = useState(running?.name);
   if (running?.name !== seen) {
     setSeen(running?.name);
     setChoice(suggested());
   }
-  const chosen = usable.find((profile) => profile.name === choice) ?? usable[0];
+
+  async function saveApps(paths: string[]) {
+    if (!backend) return;
+    const next = targets.apps
+      ? await backend.setProfileApps(targets.apps.name, paths)
+      : await backend.createProfile(APPS_PROFILE, appRoute(snapshot), paths);
+    props.onSnapshot(next);
+    const startAfter = picking?.startAfter;
+    setPicking(null);
+    const profile = appsProfile(next);
+    if (startAfter && profile) {
+      props.onStart(profile.name, t("Opening {apps}", { apps: nameList(enabledApps(profile)) }), next);
+    }
+  }
 
   return (
     <div className="flex min-h-full flex-col gap-3 px-6 pt-4 pb-4">
-      <Hero {...props} running={running} chosen={chosen} />
+      <Hero
+        {...props}
+        running={running}
+        choice={choice}
+        live={live}
+        targets={targets}
+        onChooseApps={() => setPicking({ startAfter: true })}
+      />
       <RouteSelector
         snapshot={snapshot}
-        profiles={usable}
-        kinds={available}
-        chosen={chosen}
-        running={running}
+        choice={choice}
+        live={live}
+        targets={targets}
         onChoose={setChoice}
+        onChooseApps={() => setPicking({ startAfter: false })}
       />
       <ConnectionPath snapshot={snapshot} running={running} check={props.check} checking={props.checking} phase={props.status.phase} />
       <Checks snapshot={snapshot} check={props.check} history={props.history} checking={props.checking} />
+      {backend && (
+        <AppsDialog
+          backend={backend}
+          open={picking !== null}
+          chosen={targets.apps?.apps.map((app) => app.executable) ?? []}
+          onClose={() => setPicking(null)}
+          onSave={saveApps}
+        />
+      )}
     </div>
   );
 }
 
+/** Picks the apps of Overview's Apps route. */
+function AppsDialog({
+  backend,
+  open,
+  chosen,
+  onClose,
+  onSave,
+}: {
+  backend: Backend;
+  open: boolean;
+  chosen: string[];
+  onClose(): void;
+  onSave(paths: string[]): Promise<void>;
+}) {
+  const [apps, setApps] = useState<string[]>(chosen);
+  const [wasOpen, setWasOpen] = useState(open);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Start from the current list each time the dialog opens.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setApps(chosen);
+      setError(null);
+    }
+  }
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(apps);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} title={t("Apps that take the route")} onClose={onClose}>
+      <AppList backend={backend} chosen={apps} onChange={setApps} focusSearch />
+      {error && <p className="selectable px-5 pb-2 text-[12.5px] text-bad">{error}</p>}
+      <DialogActions note={t("Choose one or more, such as Google Chrome.")}>
+        <Button variant="ghost" onClick={onClose}>
+          {t("Cancel")}
+        </Button>
+        <Button variant="primary" busy={saving} disabled={apps.length === 0} onClick={() => void save()}>
+          {t("Save")}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 function Hero({
+  snapshot,
   status,
   checking,
   pending,
   running,
-  chosen,
+  choice,
+  live,
+  targets,
   onCheck,
   onStart,
+  onConnectDiscord,
   onStop,
   onOpenApps,
-}: Props & { running: Profile | undefined; chosen: Profile | undefined }) {
+  onChooseApps,
+}: Props & {
+  running: Profile | undefined;
+  choice: Choice;
+  live: Choice | undefined;
+  targets: Targets;
+  onChooseApps(): void;
+}) {
   const service = status.service;
   const color = phaseColor[status.phase];
+
+  const connect = () => {
+    if (choice === "discord") onConnectDiscord();
+    else if (choice === "apps") {
+      if (targets.apps) onStart(targets.apps.name, t("Opening {apps}", { apps: nameList(enabledApps(targets.apps)) }));
+      else onChooseApps();
+    } else if (choice === "proxy" && targets.proxy) onStart(targets.proxy.name, t("Starting the proxy"));
+    else if (choice === "warp" && targets.warp) onStart(targets.warp.name, t("Connecting to WARP"));
+  };
 
   let control: ReactNode;
   if (pending) {
@@ -132,24 +277,24 @@ function Hero({
         {status.title}
       </Button>
     );
-  } else if (!chosen || chosen.mode === "direct") {
+  } else if (choice === "off") {
     control = running ? (
       <Button variant="secondary" onClick={onStop}>
         {t("Disconnect")}
       </Button>
-    ) : (
-      <Tooltip text={t("Choose Proxy, WARP or Apps below")}>
-        <Button variant="primary" disabled>
-          {t("Connect")}
-        </Button>
-      </Tooltip>
-    );
-  } else if (running?.name === chosen.name) {
-    const again = running;
+    ) : null;
+  } else if ((choice === "warp" && !snapshot.warpInstalled) || (choice === "proxy" && !snapshot.warpBuiltin)) {
+    // What WARP needs is said under the routes; here only what can be done.
+    control = running ? (
+      <Button variant="secondary" onClick={onStop}>
+        {t("Disconnect")}
+      </Button>
+    ) : null;
+  } else if (live === choice) {
     control = (
       <>
         {status.retry && (
-          <Button variant="primary" onClick={() => onStart(again.name, connectLabel(again))}>
+          <Button variant="primary" onClick={connect}>
             {t("Connect again")}
           </Button>
         )}
@@ -160,8 +305,8 @@ function Hero({
     );
   } else {
     control = (
-      <Button variant="primary" onClick={() => onStart(chosen.name, connectLabel(chosen))}>
-        {running ? t("Switch to {name}", { name: chosen.name }) : t("Connect")}
+      <Button variant="primary" onClick={connect}>
+        {t("Connect")}
       </Button>
     );
   }
@@ -214,8 +359,8 @@ function Hero({
             <RotateCw className={clsx("size-3.5", checking && "animate-spin")} aria-hidden />
           </IconButton>
         </div>
-        <dl className="flex shrink-0 items-center gap-6">
-          <Metric hideNarrow term={t("Route")} value={running ? (running.route === "warp" ? "WARP" : t("Proxy")) : t("Direct")} />
+        <dl className="flex min-w-0 items-center gap-6 overflow-hidden">
+          <Metric hideNarrow term={t("Route")} value={running ? viaName(snapshot, running) : t("Direct")} />
           <Metric
             term="Discord"
             value={service ? (service.ok ? t("Reachable") : t("No answer")) : "—"}
@@ -246,7 +391,7 @@ function Metric({
   hideNarrow?: boolean;
 }) {
   return (
-    <div className={clsx("flex items-baseline gap-2", hideNarrow && "max-[920px]:hidden")}>
+    <div className={clsx("flex shrink-0 items-baseline gap-2", hideNarrow && "max-[1180px]:hidden")}>
       <dt className="text-[11.5px] text-fg-3">{term}</dt>
       <dd
         className={clsx(
@@ -263,22 +408,29 @@ function Metric({
 
 function RouteSelector({
   snapshot,
-  profiles,
-  kinds: shown,
-  chosen,
-  running,
+  choice,
+  live,
+  targets,
   onChoose,
+  onChooseApps,
 }: {
   snapshot: Snapshot;
-  profiles: Profile[];
-  kinds: typeof kinds;
-  chosen: Profile | undefined;
-  running: Profile | undefined;
-  onChoose(name: string): void;
+  choice: Choice;
+  live: Choice | undefined;
+  targets: Targets;
+  onChoose(choice: Choice): void;
+  onChooseApps(): void;
 }) {
-  const chosenKind = chosen ? kindOf(chosen) : "direct";
-  const appProfiles = profiles.filter((profile) => kindOf(profile) === "apps");
-  const hint = kinds.find((item) => item.kind === chosenKind)?.hint;
+  const hint = choices.find((item) => item.choice === choice)?.hint;
+  const profile = choice === "off" ? undefined : targets[choice];
+  let summary: string;
+  if (choice === "off") summary = t("Every app connects directly. Netwend changes nothing.");
+  else if (choice === "warp" && !snapshot.warpInstalled)
+    summary = t("You can turn this on once Cloudflare WARP is installed. Discord and Apps work without it, through Netwend Tunnel.");
+  else if (profile) summary = profileSummary(profile, snapshot);
+  else if (choice === "discord") summary = t("Netwend adds a profile for Discord and opens Discord through it.");
+  else if (choice === "apps") summary = t("Choose one or more apps, such as Google Chrome. Only they take the route.");
+  else summary = t("Not available yet.");
 
   return (
     <section aria-labelledby="route-label" className="shrink-0">
@@ -286,37 +438,26 @@ function RouteSelector({
         <span id="route-label">{t("Route")}</span>
       </SectionLabel>
       <div role="radiogroup" aria-labelledby="route-label" className="flex gap-1 rounded-lg bg-bg-1 p-1 shadow-[inset_0_0_0_1px_var(--color-line)]">
-        {shown.map(({ kind, label, icon: Icon }) => {
-          const on = chosenKind === kind;
-          const first = profiles.find((profile) => kindOf(profile) === kind);
-          const live = running ? kindOf(running) === kind : kind === "direct";
-          const needsWarp = (kind === "warp" || (kind === "apps" && first?.route === "warp")) && !snapshot.warpInstalled;
+        {choices.map(({ choice: item, label, icon: Icon }, index) => {
+          const on = choice === item;
           return (
             <button
-              key={kind}
+              key={item}
               role="radio"
               aria-checked={on}
-              disabled={!first || (kind === "warp" && needsWarp)}
-              onClick={() => {
-                if (!first || on) return;
-                onChoose(kind === "apps" && running && kindOf(running) === "apps" ? running.name : first.name);
-              }}
+              onClick={() => onChoose(item)}
               onKeyDown={(event) => {
-                const index = shown.findIndex((item) => item.kind === kind);
                 const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
                 if (!step) return;
                 event.preventDefault();
-                const next = shown[(index + step + shown.length) % shown.length];
-                const profile = profiles.find((candidate) => kindOf(candidate) === next.kind);
-                if (profile) onChoose(profile.name);
-                const buttons = event.currentTarget.parentElement?.querySelectorAll("button");
-                buttons?.[(index + step + shown.length) % shown.length]?.focus();
+                const next = (index + step + choices.length) % choices.length;
+                onChoose(choices[next].choice);
+                event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
               }}
               tabIndex={on ? 0 : -1}
               className={clsx(
                 "relative flex h-9 flex-1 items-center justify-center gap-2 rounded-md text-[13px] transition-colors duration-150",
                 on ? "text-fg" : "text-fg-2 hover:text-fg",
-                "disabled:opacity-40",
               )}
             >
               {on && (
@@ -328,7 +469,7 @@ function RouteSelector({
               )}
               <Icon className={clsx("relative size-4", on ? "text-accent" : "text-fg-3")} strokeWidth={1.75} aria-hidden />
               <span className="relative">{t(label)}</span>
-              {live && (
+              {live === item && (
                 <span className="relative">
                   <StatusDot color={palette.ok} size={5} />
                   <span className="sr-only">{t("(on now)")}</span>
@@ -338,25 +479,16 @@ function RouteSelector({
           );
         })}
       </div>
-      <div className="mt-1.5 flex h-6 items-center gap-2 text-[12.5px] text-fg-3">
-        {chosenKind === "apps" && appProfiles.length > 1 ? (
-          <select
-            value={chosen?.name}
-            onChange={(event) => onChoose(event.target.value)}
-            aria-label={t("App profile")}
-            className="h-6 rounded-md bg-bg-2 px-1.5 text-[12px] text-fg shadow-[inset_0_0_0_1px_var(--color-line)] outline-none"
-          >
-            {appProfiles.map((profile) => (
-              <option key={profile.name} value={profile.name}>
-                {profile.name}
-              </option>
-            ))}
-          </select>
-        ) : null}
-        <span className="truncate">{chosen ? profileSummary(chosen, snapshot) : null}</span>
+      <div className="mt-1.5 flex min-h-6 items-center gap-2 text-[12.5px] leading-snug text-fg-3">
+        <span>{summary}</span>
+        {choice === "apps" && (
+          <button type="button" onClick={onChooseApps} className="shrink-0 text-accent hover:underline">
+            {targets.apps ? t("Change apps") : t("Choose apps")}
+          </button>
+        )}
         {hint && (
           <Tooltip text={t(hint)}>
-            <span tabIndex={0} className="grid size-4 place-items-center rounded-full text-fg-3 hover:text-fg-2" aria-label={t("More about this route")}>
+            <span tabIndex={0} className="grid size-4 shrink-0 place-items-center rounded-full text-fg-3 hover:text-fg-2" aria-label={t("More about this route")}>
               <Info className="size-3.5" aria-hidden />
             </span>
           </Tooltip>
@@ -383,7 +515,9 @@ function ConnectionPath({
   const middle: { label: string; icon: LucideIcon; sub?: string } | null = !running
     ? null
     : running.route === "warp"
-      ? { label: "WARP", icon: Cloud, sub: running.mode === "application" ? t("local proxy") : t("whole Mac") }
+      ? usesTunnel(snapshot, running)
+        ? { label: t("Netwend Tunnel"), icon: Cloud, sub: "Cloudflare WARP" }
+        : { label: "WARP", icon: Cloud, sub: running.mode === "application" ? t("local proxy") : t("whole Mac") }
       : { label: t("Proxy"), icon: Shuffle, sub: snapshot.engine.state === "running" ? snapshot.engine.proxy : undefined };
   const source =
     running?.mode === "application"
@@ -537,23 +671,25 @@ function Checks({
       { icon: Globe, name: "Internet", host: "www.cloudflare.com", state: "wait", value: t("Checking") },
     );
   }
+  const tunnel = check?.warp?.mode === "built-in";
   if (check?.warp) {
     rows.push({
       icon: Cloud,
-      name: "WARP",
-      host: check.warp.mode ?? "",
+      name: tunnel ? "Netwend Tunnel" : "WARP",
+      host: tunnel ? t("via Cloudflare WARP") : (check.warp.mode ?? ""),
       state: check.warp.connected ? "ok" : "off",
       value: t(check.warp.status),
     });
-  } else if (!snapshot.warpInstalled) {
+  } else if (!snapshot.warpInstalled && !snapshot.warpBuiltin) {
     rows.push({ icon: Cloud, name: "WARP", host: "", state: "off", value: t("Not installed") });
   }
   if (engine.state === "running" && engine.proxy) {
     const warp = running?.route === "warp";
     rows.push({
       icon: Shuffle,
-      name: warp ? "WARP proxy" : "Proxy",
-      host: `${warp ? "socks5" : "http"}://${engine.proxy}`,
+      name: tunnel ? "Tunnel proxy" : warp ? "WARP proxy" : "Proxy",
+      // Netwend Tunnel serves HTTP; the WARP app's proxy SOCKS5.
+      host: `${warp && !tunnel ? "socks5" : "http"}://${engine.proxy}`,
       state: "ok",
       value: t("Listening"),
     });

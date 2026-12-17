@@ -18,6 +18,9 @@ pub struct Policy {
     /// in global mode, as a local proxy for the listed apps in application
     /// mode.
     pub warp: bool,
+    /// Use Netwend Tunnel for the whole computer, through its proxy
+    /// settings.
+    pub tunnel: bool,
 }
 
 impl Policy {
@@ -38,6 +41,7 @@ impl Policy {
             strategy: profile.strategy,
             proxy_listen: config.proxy.listen,
             warp: profile.route == Route::Warp,
+            tunnel: profile.route == Route::Tunnel,
         }
     }
 }
