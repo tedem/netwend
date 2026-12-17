@@ -46,12 +46,12 @@ export function Diagnostics({ snapshot, backend, check, checking, onCheck, onSna
                   key={target.name}
                   state={target.ok ? "ok" : "bad"}
                   title={target.name}
-                  value={target.ok && target.ms !== null ? `${target.ms} ms` : (target.error ? t(target.error) : t("No answer"))}
+                  value={target.ok && target.ms !== null ? ms(target.ms) : (target.error ? t(target.error) : t("No answer"))}
                   details={[
                     ["Host", target.host],
                     ["Sent", check.path === "proxy" ? t("Through the running proxy") : t("Directly")],
                     ["Result", target.ok ? t("HTTPS answered") : (target.error ? t(target.error) : t("No answer"))],
-                    ["Time", target.ms !== null ? `${target.ms} ms` : "—"],
+                    ["Time", target.ms !== null ? ms(target.ms) : "—"],
                     ["Checked", new Date(check.checkedAt).toLocaleTimeString()],
                   ]}
                 />
