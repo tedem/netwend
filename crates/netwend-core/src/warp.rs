@@ -15,7 +15,7 @@ use std::fs;
 use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -315,17 +315,12 @@ fn json(cli: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
 
 /// Runs warp-cli and returns what it printed, or why it failed.
 fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = Command::new(cli);
+    let mut command = crate::process::command(cli);
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // no console window
-    }
     let mut child = command
         .spawn()
         .map_err(|error| format!("cannot run warp-cli: {error}"))?;
@@ -576,7 +571,11 @@ esac
 
     #[test]
     fn the_builtin_client_runs_until_turned_off() {
-        if Command::new("python3").arg("-V").output().is_err() {
+        if crate::process::command("python3")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
             return; // the fake proxy needs python3
         }
         let dir = tempfile::tempdir().unwrap();

@@ -9,7 +9,7 @@
 //! Settings, so on Windows Netwend only tests the servers.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -143,7 +143,7 @@ impl EncryptedDns {
         if !state.supported {
             return Ok(state);
         }
-        let output = Command::new(&self.system_profiler)
+        let output = crate::process::command(&self.system_profiler)
             .args(["-json", "SPConfigurationProfileDataType"])
             .output()
             .map_err(|error| Error::Adapter(format!("cannot list profiles: {error}")))?;
@@ -173,7 +173,7 @@ impl EncryptedDns {
             path: file.clone(),
             source,
         })?;
-        let opened = Command::new(&self.open)
+        let opened = crate::process::command(&self.open)
             .arg(&file)
             .status()
             .map_err(|error| Error::Adapter(format!("cannot open the profile: {error}")))?;
@@ -181,7 +181,7 @@ impl EncryptedDns {
             return Err(Error::Adapter("macOS did not take the profile".into()));
         }
         // Straight to the page where it waits for approval.
-        let _ = Command::new(&self.open)
+        let _ = crate::process::command(&self.open)
             .arg("x-apple.systempreferences:com.apple.Profiles-Settings.extension")
             .status();
         self.state()
@@ -204,7 +204,7 @@ impl EncryptedDns {
             "do shell script \"{}\" with prompt \"Netwend wants to remove its encrypted DNS profile.\" with administrator privileges",
             applescript_escape(&command)
         );
-        let output = Command::new(osascript)
+        let output = crate::process::command(osascript)
             .args(["-e", &script])
             .output()
             .map_err(|error| Error::Adapter(format!("cannot ask for permission: {error}")))?;
@@ -389,7 +389,7 @@ fn ask(provider: &DohProvider, name: &str, timeout: Duration) -> DohResult {
     };
     let seconds = timeout.as_secs().max(1).to_string();
     let started = Instant::now();
-    let child = Command::new(program)
+    let child = crate::process::command(program)
         .args([
             "-s",
             "-m",

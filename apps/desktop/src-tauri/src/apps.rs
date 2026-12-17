@@ -89,13 +89,8 @@ ConvertTo-Json -Compress -InputObject $found"#;
 
 /// The programs the Start menu opens.
 fn start_menu_apps() -> Vec<InstalledApp> {
-    let mut command = Command::new("powershell");
+    let mut command = netwend_core::process::command("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command", START_MENU]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // no console window
-    }
     let Ok(output) = command.output() else {
         return Vec::new();
     };
@@ -348,21 +343,18 @@ fn processes(app: &Path) -> Vec<String> {
     let output = if cfg!(windows) {
         // `wmic` is gone from recent Windows; the command lines also show
         // whether an app was started with the proxy flag.
-        let mut command = Command::new("powershell");
+        let mut command = netwend_core::process::command("powershell");
         command.args([
             "-NoProfile",
             "-NonInteractive",
             "-Command",
             "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }",
         ]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000); // no console window
-        }
         command.output()
     } else {
-        Command::new("ps").args(["-axo", "command"]).output()
+        netwend_core::process::command("ps")
+            .args(["-axo", "command"])
+            .output()
     };
     let Ok(output) = output else {
         return Vec::new();
@@ -408,10 +400,14 @@ fn quit(app: &Path) -> Result<(), String> {
     let status = if cfg!(target_os = "macos") {
         let name = app.file_stem().unwrap_or_default().to_string_lossy();
         let script = format!("quit app \"{}\"", name.replace('"', ""));
-        Command::new("osascript").args(["-e", &script]).status()
+        netwend_core::process::command("osascript")
+            .args(["-e", &script])
+            .status()
     } else {
         let file = app.file_name().unwrap_or_default().to_string_lossy();
-        Command::new("taskkill").args(["/IM", &file]).status()
+        netwend_core::process::command("taskkill")
+            .args(["/IM", &file])
+            .status()
     };
     status.map_err(|error| error.to_string())?;
     let started = Instant::now();

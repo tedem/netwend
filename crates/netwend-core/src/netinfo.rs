@@ -7,7 +7,6 @@
 //! Nothing here changes a setting.
 
 use std::net::IpAddr;
-use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
@@ -86,7 +85,7 @@ pub fn network_info() -> NetworkInfo {
 }
 
 fn output(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).output().ok()?;
+    let output = crate::process::command(program).args(args).output().ok()?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
@@ -321,11 +320,11 @@ pub struct PingReport {
 pub fn ping(host: &str, count: u32) -> PingReport {
     let count_text = count.to_string();
     let result = if cfg!(windows) {
-        Command::new("ping")
+        crate::process::command("ping")
             .args(["-n", &count_text, "-w", "1000", host])
             .output()
     } else {
-        Command::new("/sbin/ping")
+        crate::process::command("/sbin/ping")
             .args(["-c", &count_text, "-i", "0.2", "-W", "1000", host])
             .output()
     };
@@ -430,11 +429,11 @@ pub fn path_mtu_with(host: &str, mut fits: impl FnMut(u32) -> bool) -> MtuReport
 fn fits(host: &str, payload: u32) -> bool {
     let size = payload.to_string();
     let output = if cfg!(windows) {
-        Command::new("ping")
+        crate::process::command("ping")
             .args(["-f", "-l", &size, "-n", "1", "-w", "1000", host])
             .output()
     } else {
-        Command::new("/sbin/ping")
+        crate::process::command("/sbin/ping")
             .args(["-D", "-c", "1", "-W", "1000", "-s", &size, host])
             .output()
     };
@@ -514,7 +513,7 @@ pub fn public_info(timeout: Duration) -> PublicInfo {
         "/usr/bin/curl"
     };
     let seconds = timeout.as_secs().max(1).to_string();
-    let result = Command::new(program)
+    let result = crate::process::command(program)
         .args(["-s", "-m", &seconds, "https://1.1.1.1/cdn-cgi/trace"])
         .output();
     match result {
