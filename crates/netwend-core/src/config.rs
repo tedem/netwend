@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::mode::Mode;
 use crate::strategy::Strategy;
+use crate::tunnel::TunnelSettings;
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_PROFILE: &str = "default";
@@ -20,6 +21,9 @@ pub struct Config {
     pub active_profile: String,
     #[serde(default)]
     pub proxy: ProxySettings,
+    /// Where Netwend Tunnel goes out.
+    #[serde(default, skip_serializing_if = "TunnelSettings::is_default")]
+    pub tunnel: TunnelSettings,
     pub profiles: BTreeMap<String, Profile>,
 }
 
@@ -126,6 +130,7 @@ impl Default for Config {
             schema_version: SCHEMA_VERSION,
             active_profile: DEFAULT_PROFILE.to_owned(),
             proxy: ProxySettings::default(),
+            tunnel: TunnelSettings::default(),
             profiles: BTreeMap::from([
                 (DEFAULT_PROFILE.to_owned(), Profile::default()),
                 ("proxy".to_owned(), proxy),
@@ -177,6 +182,7 @@ impl Config {
                 self.proxy.listen
             )));
         }
+        self.tunnel.validate().map_err(Error::InvalidConfig)?;
         if !self.profiles.contains_key(&self.active_profile) {
             return Err(Error::InvalidConfig(format!(
                 "active profile `{}` is not defined",

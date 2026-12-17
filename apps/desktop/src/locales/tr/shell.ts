@@ -135,7 +135,8 @@ export const shell: Record<string, string> = {
   "{count}m ago": "{count} dk önce",
 
   // Settings
-  "How Netwend looks, and how it starts and closes.": "Netwend'in görünümü, açılışı ve kapanışı.",
+  "How Netwend looks, where Netwend Tunnel goes out, and how it starts and closes.":
+    "Netwend'in görünümü, Netwend Tüneli'nin nereden çıktığı, açılışı ve kapanışı.",
   "Appearance": "Görünüm",
   "Language": "Dil",
   "System uses Turkish when your computer is in Turkish, and English otherwise.":
@@ -181,6 +182,8 @@ export const shell: Record<string, string> = {
   // Netwend Tunnel
   "Netwend Tunnel": "Netwend Tüneli",
   "Netwend Tunnel (WARP)": "Netwend Tüneli (WARP)",
+  "Netwend Tunnel (your proxy)": "Netwend Tüneli (kendi proxy'niz)",
+  "Netwend Tunnel (WireGuard)": "Netwend Tüneli (WireGuard)",
   "Netwend Tunnel is active for {apps}": "Netwend Tüneli etkin: {apps}",
   "Tunnel proxy": "Tünel proxy'si",
   "via Cloudflare WARP": "Cloudflare WARP üzerinden",
@@ -196,8 +199,8 @@ export const shell: Record<string, string> = {
 
   // Overview routes
   "Starting the proxy": "Proxy başlatılıyor",
-  "The whole internet through Netwend Tunnel, with no apps to choose: Netwend points this computer's proxy settings at it, so browsers and apps that follow them go out through Cloudflare's WARP network. Voice keeps connecting directly.":
-    "Uygulama seçmeden tüm internet Netwend Tüneli üzerinden: Netwend bu bilgisayarın proxy ayarlarını tünele yönlendirir, böylece bu ayarlara uyan tarayıcılar ve uygulamalar Cloudflare'in WARP ağı üzerinden çıkar. Ses yine doğrudan bağlanır.",
+  "The whole internet through Netwend Tunnel, with no apps to choose: Netwend points this computer's proxy settings at it, so browsers and apps that follow them go out through it. Voice keeps connecting directly.":
+    "Uygulama seçmeden tüm internet Netwend Tüneli üzerinden: Netwend bu bilgisayarın proxy ayarlarını tünele yönlendirir, böylece bu ayarlara uyan tarayıcılar ve uygulamalar onun üzerinden çıkar. Ses yine doğrudan bağlanır.",
   "Netwend Tunnel, whole internet": "Netwend Tüneli, tüm internet",
   "Netwend points this computer's proxy settings at Netwend Tunnel, which uses Cloudflare's WARP network. Browsers and apps that follow them go through it; voice keeps connecting directly. Turning off puts the settings back.":
     "Netwend bu bilgisayarın proxy ayarlarını Cloudflare'in WARP ağını kullanan Netwend Tüneli'ne yönlendirir. Bu ayarlara uyan tarayıcılar ve uygulamalar onun üzerinden geçer; ses yine doğrudan bağlanır. Kapattığınızda ayarlar eski haline döner.",
@@ -236,4 +239,39 @@ export const shell: Record<string, string> = {
   "Restart": "Yeniden başlat",
   "{name} is no longer where the profile says": "{name}, profilde yazan yerde artık yok",
   "{name} didn't open": "{name} açılmadı",
+
+  // Settings, Netwend Tunnel
+  "Where Netwend Tunnel goes out": "Netwend Tüneli'nin çıkış yolu",
+  "Cloudflare's network, free. The first connection registers with Cloudflare, which accepts its terms.":
+    "Cloudflare'in ağı, ücretsiz. İlk bağlantı Cloudflare'e kaydolur; bu, Cloudflare'in koşullarını kabul etmek demektir.",
+  "Your own proxy": "Kendi proxy'niz",
+  "A SOCKS5 or HTTP proxy you run or pay for.": "Kendi çalıştırdığınız ya da ücretini ödediğiniz bir SOCKS5 veya HTTP proxy.",
+  "Your own WireGuard server": "Kendi WireGuard sunucunuz",
+  "This build of Netwend can't connect to WireGuard.": "Netwend'in bu sürümü WireGuard'a bağlanamaz.",
+  "From your VPN provider or your own server: its configuration file, as WireGuard apps take it.":
+    "VPN sağlayıcınızdan ya da kendi sunucunuzdan: WireGuard uygulamalarının aldığı yapılandırma dosyası.",
+  "Proxy type": "Proxy türü",
+  "Server and port, such as proxy.example.com:1080": "Sunucu ve port, örneğin proxy.example.com:1080",
+  "Proxy server": "Proxy sunucusu",
+  "Username, if it asks for one": "Kullanıcı adı, istiyorsa",
+  "Username": "Kullanıcı adı",
+  "Password": "Parola",
+  "Netwend keeps these in its settings file on this computer, and connects to the proxy for you; apps only see Netwend.":
+    "Netwend bunları bu bilgisayardaki ayar dosyasında tutar ve proxy'ye sizin yerinize bağlanır; uygulamalar yalnızca Netwend'i görür.",
+  "Use this proxy": "Bu proxy'yi kullan",
+  "A configuration is kept. Paste another to replace it.": "Kayıtlı bir yapılandırma var. Değiştirmek için başka birini yapıştırın.",
+  "WireGuard configuration": "WireGuard yapılandırması",
+  "Kept in Netwend's data folder, readable only by your user. Only Netwend's own connections use it; WireGuard isn't installed on this computer.":
+    "Netwend'in veri klasöründe, yalnızca sizin kullanıcınızın okuyabileceği şekilde tutulur. Onu yalnızca Netwend'in kendi bağlantıları kullanır; bu bilgisayara WireGuard kurulmaz.",
+  "Remove": "Kaldır",
+  "Use WireGuard": "WireGuard'ı kullan",
+  "Discord, Apps and Proxy on the Overview go through it. A route that is on keeps its way until you connect again.":
+    "Genel Bakış'taki Discord, Uygulamalar ve Proxy bunun üzerinden geçer. Açık bir rota, yeniden bağlanana kadar eski yolunu korur.",
+  "Saved.": "Kaydedildi.",
+  "your own proxy": "kendi proxy'niz",
+  "your WireGuard server": "WireGuard sunucunuz",
+  "Netwend points this computer's proxy settings at Netwend Tunnel, which goes out through {exit}. Browsers and apps that follow them go through it; voice keeps connecting directly. Turning off puts the settings back.":
+    "Netwend bu bilgisayarın proxy ayarlarını {exit} üzerinden çıkan Netwend Tüneli'ne yönlendirir. Bu ayarlara uyan tarayıcılar ve uygulamalar onun üzerinden geçer; ses yine doğrudan bağlanır. Kapattığınızda ayarlar eski haline döner.",
+  "Netwend opens {apps} through Netwend Tunnel, which goes out through {exit}. Everything else, voice included, connects directly.":
+    "Netwend şunları {exit} üzerinden çıkan Netwend Tüneli ile açar: {apps}. Ses dahil geri kalan her şey doğrudan bağlanır.",
 };

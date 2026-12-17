@@ -18,10 +18,12 @@ pub mod mode;
 pub mod netinfo;
 pub mod process;
 pub mod proxy;
+pub mod relay;
 pub mod store;
 pub mod strategy;
 pub mod system_proxy;
 pub mod trace;
+pub mod tunnel;
 pub mod warp;
 pub mod warp_builtin;
 

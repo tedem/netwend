@@ -237,6 +237,38 @@ async fn register_warp(app: tauri::AppHandle) -> CommandResult {
         .map_err(|error| backend::CommandError::new(6, error.to_string()))?
 }
 
+/// Where Netwend Tunnel goes out, for Settings.
+#[tauri::command]
+fn tunnel_settings(
+    backend: State<'_, Backend>,
+) -> Result<backend::TunnelView, backend::CommandError> {
+    backend.tunnel_settings()
+}
+
+/// Chooses where Netwend Tunnel goes out. Checking a WireGuard
+/// configuration runs wireproxy, so this waits off the main thread.
+#[tauri::command]
+async fn set_tunnel(
+    app: tauri::AppHandle,
+    provider: netwend_core::tunnel::Provider,
+    proxy: Option<netwend_core::tunnel::OwnProxy>,
+    wireguard: Option<String>,
+) -> Result<backend::TunnelView, backend::CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Backend>()
+            .set_tunnel(provider, proxy, wireguard)
+    })
+    .await
+    .map_err(|error| backend::CommandError::new(6, error.to_string()))?
+}
+
+#[tauri::command]
+fn remove_wireguard(
+    backend: State<'_, Backend>,
+) -> Result<backend::TunnelView, backend::CommandError> {
+    backend.remove_wireguard()
+}
+
 /// Opens Cloudflare's terms, which registering the built-in WARP accepts.
 #[tauri::command]
 fn open_warp_terms() -> Result<(), String> {
@@ -411,6 +443,9 @@ pub fn run() {
             open_release,
             register_warp,
             open_warp_terms,
+            tunnel_settings,
+            set_tunnel,
+            remove_wireguard,
             autostart,
             set_autostart,
             close_window

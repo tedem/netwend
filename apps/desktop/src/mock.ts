@@ -3,7 +3,7 @@
 // behavior: inside Tauri the real backend is always used.
 
 import { version } from "../package.json";
-import type { AppSettings, Backend, DohProvider, EncryptedDnsState, LoadSample, CommandError, DnsState, EngineState, InstalledApp, Launched, Profile, Snapshot } from "./types";
+import type { AppSettings, Backend, DohProvider, EncryptedDnsState, LoadSample, CommandError, DnsState, EngineState, InstalledApp, Launched, Profile, Snapshot, TunnelSettings } from "./types";
 
 let profiles: Profile[] = [
   { name: "default", mode: "direct", route: "direct", apps: [] },
@@ -46,6 +46,7 @@ let engine: EngineState = { state: "stopped" };
 let stored = true;
 let activeProfile = "default";
 let warpRegistered = false;
+let tunnel: TunnelSettings = { provider: "warp", proxy: null, wireguard: false, wireguardAvailable: true };
 /** The proxy the mock's Discord was last opened through; it starts open without one. */
 let openedThrough: string | null | undefined = "none";
 
@@ -58,6 +59,7 @@ function snapshot(): Snapshot {
     warpInstalled: true,
     warpBuiltin: true,
     warpRegistered,
+    tunnelProvider: tunnel.provider,
     configPath: "~/Library/Application Support/netwend/config.toml",
     configExists: true,
     statePath: "~/Library/Application Support/netwend/state.json",
@@ -272,6 +274,30 @@ export const mockBackend: Backend = {
     return snapshot();
   },
   openWarpTerms: async () => void window.open("https://www.cloudflare.com/application/terms/", "_blank", "noopener"),
+  tunnelSettings: async () => ({ ...tunnel }),
+  setTunnel: async (provider, proxy, wireguard) => {
+    await pause(300);
+    const refuse = (message: string): never => {
+      const error: CommandError = { code: 4, message };
+      throw error;
+    };
+    if (proxy && !/^(\[[0-9a-f:]+\]|[^\s:/@]+):\d{1,5}$/i.test(proxy.server)) {
+      refuse(`The proxy server \`${proxy.server}\` needs a port, as in host:1080`);
+    }
+    if (wireguard?.trim()) {
+      if (!/\[Interface\]/i.test(wireguard) || !/\[Peer\]/i.test(wireguard)) refuse("A WireGuard configuration has an [Interface] and a [Peer] section");
+      tunnel = { ...tunnel, wireguard: true };
+    }
+    const kept = proxy ?? tunnel.proxy;
+    if (provider === "proxy" && !kept) refuse("Enter your proxy's server first");
+    if (provider === "wireguard" && !tunnel.wireguard) refuse("Paste your WireGuard configuration first");
+    tunnel = { ...tunnel, provider, proxy: kept };
+    return { ...tunnel };
+  },
+  removeWireguard: async () => {
+    tunnel = { ...tunnel, wireguard: false, provider: tunnel.provider === "wireguard" ? "warp" : tunnel.provider };
+    return { ...tunnel };
+  },
   systemLanguage: async () => (navigator.language.toLowerCase().startsWith("tr") ? "tr" : "en"),
   autostart: async () => localStorage.getItem("netwend-autostart") === "1",
   setAutostart: async (enabled) => {

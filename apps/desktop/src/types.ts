@@ -36,10 +36,32 @@ export interface Snapshot {
   warpBuiltin: boolean;
   /** Whether the built-in client has a WARP registration. */
   warpRegistered: boolean;
+  /** Where Netwend Tunnel goes out: Cloudflare's WARP network, or the user's own proxy or WireGuard server. */
+  tunnelProvider: TunnelProvider;
   configPath: string;
   configExists: boolean;
   statePath: string;
   version: string;
+}
+
+export type TunnelProvider = "warp" | "proxy" | "wireguard";
+
+/** The user's own proxy. The server is `host:port`. */
+export interface OwnProxy {
+  scheme: "socks5" | "http";
+  server: string;
+  username: string;
+  password: string;
+}
+
+/** Netwend Tunnel's way out, as Settings shows it. */
+export interface TunnelSettings {
+  provider: TunnelProvider;
+  proxy: OwnProxy | null;
+  /** A WireGuard configuration is kept. */
+  wireguard: boolean;
+  /** This build can connect to WireGuard. */
+  wireguardAvailable: boolean;
 }
 
 export interface CommandError {
@@ -257,6 +279,12 @@ export interface Backend {
   registerWarp(): Promise<Snapshot>;
   /** Opens Cloudflare's terms, which registering accepts. */
   openWarpTerms(): Promise<void>;
+  /** Where Netwend Tunnel goes out. */
+  tunnelSettings(): Promise<TunnelSettings>;
+  /** Chooses the way out; a proxy or a WireGuard configuration given replaces the kept one. */
+  setTunnel(provider: TunnelProvider, proxy: OwnProxy | null, wireguard: string | null): Promise<TunnelSettings>;
+  /** Forgets the WireGuard configuration, going back to WARP if it was the way out. */
+  removeWireguard(): Promise<TunnelSettings>;
   /** The system's language as the app uses it. */
   systemLanguage(): Promise<"en" | "tr">;
   /** Whether the system opens Netwend at login. */

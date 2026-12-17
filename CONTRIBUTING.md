@@ -169,23 +169,26 @@ apps/desktop/        Desktop app
   src/               React and TypeScript UI; translations in `src/locales/`
   src-tauri/         Tauri shell: commands, tray, settings, release check
 .github/workflows/   The release build for macOS and Windows; it builds only, the checks run locally
-scripts/             Builds usque, Netwend Tunnel's client
+scripts/             Builds usque, Netwend Tunnel's client, and wireproxy, for WireGuard
 ```
 
 The CLI and the desktop app read the same config and state files, in `~/Library/Application Support/Netwend` on macOS, and `%APPDATA%\Netwend` (config) and `%LOCALAPPDATA%\Netwend` (state) on Windows.
 
 ## Setup
 
-You need [Rust](https://rustup.rs) (stable, 1.92 or newer), [Node.js](https://nodejs.org) 22 or newer, and on Windows the Microsoft C++ Build Tools and WebView2, as [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) list. Netwend Tunnel also needs [Go](https://go.dev) and Git.
+You need [Rust](https://rustup.rs) (stable, 1.92 or newer), [Node.js](https://nodejs.org) 22 or newer, and on Windows the Microsoft C++ Build Tools and WebView2, as [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) list. Netwend Tunnel and WireGuard also need [Go](https://go.dev) and Git.
 
 ```bash
 npm install
 npm --prefix apps/desktop install
 npm run prepare  # installs the Git hooks
-scripts/build-usque.sh  # Netwend Tunnel's client; optional
+scripts/build-usque.sh      # Netwend Tunnel's client; optional
+scripts/build-wireproxy.sh  # WireGuard, macOS only; optional
 ```
 
 `scripts/build-usque.sh` builds [usque](https://github.com/Diniboy1123/usque) from the commit it pins into `apps/desktop/src-tauri/binaries/`, where Tauri bundles it next to the app. Without it the desktop build puts an empty stand-in there, and the app runs without Netwend Tunnel. To try a different usque with the CLI, point `NETWEND_USQUE` at it. To try Netwend Tunnel on a computer that has the WARP app, set `NETWEND_WARP=builtin` (for example `NETWEND_WARP=builtin npx tauri dev`): Netwend then acts as if the WARP app were not installed. Moving to a newer usque means changing `COMMIT` in the script and checking that `licenses/usque.txt` still matches its license.
+
+`scripts/build-wireproxy.sh` does the same for [wireproxy](https://github.com/windtf/wireproxy), which connects to the user's own WireGuard server. Only the macOS app carries it: `tauri.macos.conf.json` adds it to the bundle, and the release builds it for macOS only. To try another wireproxy, point `NETWEND_WIREPROXY` at it. Netwend checks a new way out with one connection to `www.cloudflare.com:443`; `NETWEND_TUNNEL_PROBE=host:port` sends it elsewhere, for a test server that cannot reach the internet. With two wireproxy processes, one acting as the server with a `[TCPServerTunnel]` to a web site, the ignored test `tunnel::tests::wireguard_end_to_end` runs a real WireGuard tunnel; its comment lists what it needs. Moving to a newer wireproxy means changing `COMMIT`, and checking `licenses/wireproxy.txt`, as for usque.
 
 `.npmrc` turns off npm install scripts, so the hooks are installed by `npm run prepare`, not by `npm install`.
 

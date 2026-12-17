@@ -4,6 +4,7 @@ use crate::config::{AppRule, Config, Profile, Route};
 use crate::error::{Error, Result};
 use crate::mode::Mode;
 use crate::strategy::Strategy;
+use crate::tunnel::Exit;
 
 /// What the engine asks a platform adapter to enforce.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +22,9 @@ pub struct Policy {
     /// Use Netwend Tunnel for the whole computer, through its proxy
     /// settings.
     pub tunnel: bool,
+    /// Where Netwend Tunnel goes out. Anything but WARP also carries the
+    /// chosen apps of a WARP profile, in place of WARP.
+    pub exit: Exit,
 }
 
 impl Policy {
@@ -42,6 +46,7 @@ impl Policy {
             proxy_listen: config.proxy.listen,
             warp: profile.route == Route::Warp,
             tunnel: profile.route == Route::Tunnel,
+            exit: config.tunnel.exit(),
         }
     }
 }

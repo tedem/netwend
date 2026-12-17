@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "externalBin": ["binaries/usque", "binaries/wireproxy"],
+    "resources": {
+      "licenses/usque.txt": "licenses/usque.txt",
+      "licenses/wireproxy.txt": "licenses/wireproxy.txt"
+    }
+  }
+}

@@ -13,6 +13,7 @@ use netwend_core::loaded;
 use netwend_core::netinfo;
 use netwend_core::store::{Paths, live_state, load_state, save_state};
 use netwend_core::trace::{self, Hop, TraceOptions};
+use netwend_core::tunnel::{Exit, Provider};
 use netwend_core::warp::Warp;
 use netwend_core::{
     Config, Engine, EngineState, Mode, NetworkAdapter, ProxyAdapter, Result, Route,
@@ -260,7 +261,29 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             };
             println!("Started profile `{profile}` in {mode} mode.");
             let route = config.profile(profile)?.route;
-            if route == Route::Tunnel {
+            // The user's own way out runs inside this process, so this
+            // command stays, as the local proxy does.
+            let own = config.tunnel.exit() != Exit::Warp
+                && (route == Route::Tunnel || (route == Route::Warp && *mode == Mode::Application));
+            if own {
+                let via = match config.tunnel.provider {
+                    Provider::Wireguard => "your WireGuard server",
+                    _ => "your own proxy",
+                };
+                if route == Route::Tunnel {
+                    println!(
+                        "Netwend Tunnel (through {via}) is on for the whole internet: this computer's proxy settings point at it."
+                    );
+                } else {
+                    let proxy = proxy.as_deref().unwrap_or_default();
+                    println!(
+                        "Netwend Tunnel (through {via}) is on. Point the profile's apps at http://{proxy}."
+                    );
+                }
+                println!(
+                    "It runs while this command does: `netwend stop` stops it and puts everything back."
+                );
+            } else if route == Route::Tunnel {
                 println!(
                     "Netwend Tunnel (Cloudflare's WARP network) is on for the whole internet: this computer's proxy settings point at it."
                 );
@@ -268,8 +291,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     "Apps that follow the system proxy go through it, TCP only. `netwend stop` puts the proxy settings back."
                 );
                 return Ok(ExitCode::SUCCESS);
-            }
-            if route == Route::Warp {
+            } else if route == Route::Warp {
                 let warp = Warp::new(data_dir);
                 if warp.builtin().holds() {
                     let proxy = proxy.as_deref().unwrap_or_default();
@@ -291,12 +313,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 }
                 return Ok(ExitCode::SUCCESS);
             }
-            let Some(proxy) = proxy else {
-                println!("Nothing is processed in this mode, so there is nothing to keep running.");
-                return Ok(ExitCode::SUCCESS);
-            };
-            println!("Proxy listening on http://{proxy}");
-            println!("Only apps set to use this proxy are processed. Press Ctrl-C to stop.");
+            if !own {
+                let Some(proxy) = proxy else {
+                    println!(
+                        "Nothing is processed in this mode, so there is nothing to keep running."
+                    );
+                    return Ok(ExitCode::SUCCESS);
+                };
+                println!("Proxy listening on http://{proxy}");
+                println!("Only apps set to use this proxy are processed. Press Ctrl-C to stop.");
+            }
             // `netwend stop`, or another start, rewrites the state file.
             let mut now = load_state(&paths.state);
             while now == state {
@@ -318,7 +344,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             // A WARP profile has no process to stop; undo its change here.
             let warp = Warp::new(data_dir);
             if warp.has_pending_restore() {
-                let builtin = warp.builtin().holds();
+                let builtin = warp.builtin().holds() || warp.own().holds();
                 let everything = warp.tunnels_everything();
                 warp.turn_off().map_err(netwend_core::Error::Adapter)?;
                 if everything {

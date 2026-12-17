@@ -17,7 +17,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { History } from "../App";
 import { Signal } from "../components/Signal";
 import { AnimatedNumber, Button, IconButton, Mono, SectionLabel, Sparkline, StatusDot, Tooltip } from "../components/ui";
-import { enabledApps, nameList, profileSummary } from "../describe";
+import { enabledApps, nameList, profileSummary, tunnelAvailable, tunnelExit } from "../describe";
 import { t } from "../i18n";
 import { activeProfile, phaseColor, usesTunnel, viaName, type Status } from "../status";
 import type { Backend, ConnectionCheck, Profile, Snapshot } from "../types";
@@ -71,7 +71,7 @@ const choices: { choice: Choice; label: string; icon: LucideIcon; hint: string }
     choice: "proxy",
     label: "Proxy",
     icon: Network,
-    hint: "The whole internet through Netwend Tunnel, with no apps to choose: Netwend points this computer's proxy settings at it, so browsers and apps that follow them go out through Cloudflare's WARP network. Voice keeps connecting directly.",
+    hint: "The whole internet through Netwend Tunnel, with no apps to choose: Netwend points this computer's proxy settings at it, so browsers and apps that follow them go out through it. Voice keeps connecting directly.",
   },
   {
     choice: "warp",
@@ -326,7 +326,7 @@ function Hero({
         {t("Disconnect")}
       </Button>
     ) : null;
-  } else if ((choice === "warp" && !snapshot.warpInstalled) || (choice === "proxy" && !snapshot.warpBuiltin)) {
+  } else if ((choice === "warp" && !snapshot.warpInstalled) || (choice === "proxy" && !tunnelAvailable(snapshot))) {
     // What WARP needs is said under the routes; here only what can be done.
     control = running ? (
       <Button variant="secondary" onClick={onStop}>
@@ -572,7 +572,7 @@ function ConnectionPath({
     ? null
     : running.route === "warp"
       ? usesTunnel(snapshot, running)
-        ? { label: t("Netwend Tunnel"), icon: Cloud, sub: "Cloudflare WARP" }
+        ? { label: t("Netwend Tunnel"), icon: Cloud, sub: tunnelExit(snapshot) }
         : { label: "WARP", icon: Cloud, sub: running.mode === "application" ? t("local proxy") : t("whole computer") }
       : { label: t("Proxy"), icon: Shuffle, sub: snapshot.engine.state === "running" ? snapshot.engine.proxy : undefined };
   const source =
@@ -745,11 +745,13 @@ function Checks({
   }
   if (engine.state === "running" && engine.proxy) {
     const warp = running?.route === "warp";
+    // The user's own way out runs in place of WARP for chosen apps.
+    const own = tunnel || (warp && snapshot.tunnelProvider !== "warp" && running?.mode === "application");
     rows.push({
       icon: Shuffle,
-      name: tunnel ? "Tunnel proxy" : warp ? "WARP proxy" : "Proxy",
+      name: own ? "Tunnel proxy" : warp ? "WARP proxy" : "Proxy",
       // Netwend Tunnel serves HTTP; the WARP app's proxy SOCKS5.
-      host: `${warp && !tunnel ? "socks5" : "http"}://${engine.proxy}`,
+      host: `${warp && !own ? "socks5" : "http"}://${engine.proxy}`,
       state: "ok",
       value: t("Listening"),
     });
