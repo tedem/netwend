@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-17
+
 ### Added
 
 - Desktop app for macOS and Windows, with a menu bar or notification area icon that shows whether a connection is up.
@@ -19,3 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings: light, dark or system theme; the window texture and its strength; what the close button does; opening at login; English and Turkish, following the system's language.
 - About: the maker, and whether a newer release is out on GitHub.
 - The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.
+
+[Unreleased]: https://github.com/tedem/netwend/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/tedem/netwend/releases/tag/v0.1.0
