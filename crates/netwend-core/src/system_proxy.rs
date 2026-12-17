@@ -10,7 +10,10 @@
 //! them may need an administrator; when `networksetup` alone is refused,
 //! macOS's own password dialog asks.
 //!
-//! Only macOS is supported so far.
+//! On Windows the settings are the current user's Internet Settings in the
+//! registry, which Windows' own connections, most browsers and many apps
+//! follow. Netwend saves `ProxyEnable` and `ProxyServer`, points them at the
+//! tunnel, and tells Windows they changed; no administrator is needed.
 
 use std::fs;
 use std::net::SocketAddr;
@@ -31,6 +34,14 @@ pub struct ProxySetting {
     pub port: u16,
 }
 
+/// What the current user's Internet Settings had on Windows before Netwend
+/// changed them. `server` is `None` when there was no `ProxyServer` at all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedWindowsProxy {
+    pub enabled: bool,
+    pub server: Option<String>,
+}
+
 /// What a network service had before Netwend changed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedProxy {
@@ -45,6 +56,8 @@ pub struct SystemProxy {
     route: PathBuf,
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
+    /// Reads and writes the settings on Windows.
+    powershell: PathBuf,
     restore_path: PathBuf,
 }
 
@@ -54,6 +67,7 @@ impl SystemProxy {
             networksetup: PathBuf::from("/usr/sbin/networksetup"),
             route: PathBuf::from("/sbin/route"),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
+            powershell: PathBuf::from("powershell"),
             restore_path: data_dir.join(RESTORE_FILE),
         }
     }
@@ -64,12 +78,13 @@ impl SystemProxy {
             networksetup,
             route,
             osascript: None,
+            powershell: PathBuf::from("powershell"),
             restore_path: data_dir.join(RESTORE_FILE),
         }
     }
 
     pub fn supported() -> bool {
-        cfg!(target_os = "macos")
+        cfg!(any(target_os = "macos", windows))
     }
 
     /// Whether Netwend changed the settings and has not put them back yet.
@@ -84,8 +99,11 @@ impl SystemProxy {
 
     /// Points the active service's web and secure web proxies at `proxy`.
     pub fn set(&self, proxy: SocketAddr) -> Result<(), String> {
+        if cfg!(windows) {
+            return self.set_windows(proxy);
+        }
         if !Self::supported() && self.osascript.is_some() {
-            return Err("setting this computer's proxy is only supported on macOS so far".into());
+            return Err("setting this computer's proxy is not supported on this system".into());
         }
         // A change already in place keeps the original record: that is what
         // goes back.
@@ -129,6 +147,9 @@ impl SystemProxy {
     /// Puts back what the service had before Netwend changed it. Does
     /// nothing when there is no change of Netwend's.
     pub fn restore(&self) -> Result<(), String> {
+        if cfg!(windows) {
+            return self.restore_windows();
+        }
         let Some(saved) = self.saved() else {
             let _ = fs::remove_file(&self.restore_path);
             return Ok(());
@@ -232,6 +253,88 @@ impl SystemProxy {
         fs::write(&self.restore_path, text).map_err(|error| error.to_string())
     }
 
+    /// Windows: points the web and secure web proxies at `proxy`, after
+    /// saving what was there, unless a change of Netwend's is already in place.
+    fn set_windows(&self, proxy: SocketAddr) -> Result<(), String> {
+        if self.saved_windows().is_none() {
+            let saved = self.read_windows()?;
+            if let Some(parent) = self.restore_path.parent() {
+                fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            }
+            let text = serde_json::to_string(&saved).expect("saved proxy serializes");
+            fs::write(&self.restore_path, text).map_err(|error| error.to_string())?;
+        }
+        let wanted = SavedWindowsProxy {
+            enabled: true,
+            server: Some(format!("http={proxy};https={proxy}")),
+        };
+        let result = self.write_windows(&wanted);
+        if result.is_err() {
+            // Nothing changed, so there is nothing to put back.
+            let _ = fs::remove_file(&self.restore_path);
+        }
+        result
+    }
+
+    /// Windows: puts back what Netwend saved, if anything.
+    fn restore_windows(&self) -> Result<(), String> {
+        if let Some(saved) = self.saved_windows() {
+            self.write_windows(&saved)?;
+        }
+        let _ = fs::remove_file(&self.restore_path);
+        Ok(())
+    }
+
+    fn saved_windows(&self) -> Option<SavedWindowsProxy> {
+        let text = fs::read_to_string(&self.restore_path).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    fn read_windows(&self) -> Result<SavedWindowsProxy, String> {
+        let output = self.powershell(WINDOWS_READ)?;
+        parse_windows(&output)
+            .ok_or_else(|| "cannot read this computer's proxy settings".to_owned())
+    }
+
+    /// Writes `wanted`, tells Windows, and reads it back.
+    fn write_windows(&self, wanted: &SavedWindowsProxy) -> Result<(), String> {
+        self.powershell(&windows_write_script(wanted))?;
+        let found = self.read_windows()?;
+        if found.enabled == wanted.enabled && (!wanted.enabled || found.server == wanted.server) {
+            Ok(())
+        } else {
+            Err("this computer's proxy settings did not change".into())
+        }
+    }
+
+    fn powershell(&self, script: &str) -> Result<String, String> {
+        let mut command = Command::new(&self.powershell);
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // no console window
+        }
+        let output = command
+            .output()
+            .map_err(|error| format!("cannot run PowerShell: {error}"))?;
+        if !output.status.success() {
+            let message = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "changing the proxy settings failed: {}",
+                message.trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
     /// The service that owns the default route's interface.
     fn active_service(&self) -> Result<String, String> {
         let route = run(&self.route, &["-n".into(), "get".into(), "default".into()])?;
@@ -245,6 +348,44 @@ impl SystemProxy {
             format!("no network service uses {device}, the interface of the default route")
         })
     }
+}
+
+/// Where Windows keeps the current user's proxy settings.
+const WINDOWS_KEY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+
+/// Prints the settings as `{"enabled":true,"server":"..."}`.
+const WINDOWS_READ: &str = r#"$p = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+[pscustomobject]@{ enabled = [bool]$p.ProxyEnable; server = $p.ProxyServer } | ConvertTo-Json -Compress"#;
+
+/// Tells Windows and the apps that follow it that the settings changed:
+/// `INTERNET_OPTION_SETTINGS_CHANGED` (39), then `INTERNET_OPTION_REFRESH` (37).
+const WINDOWS_NOTIFY: &str = r#"$sig = '[DllImport("wininet.dll")] public static extern bool InternetSetOption(IntPtr h, int option, IntPtr buffer, int length);'
+$wininet = Add-Type -MemberDefinition $sig -Name WinInet -Namespace Netwend -PassThru
+$wininet::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0) | Out-Null
+$wininet::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0) | Out-Null"#;
+
+/// The PowerShell that writes `wanted` and tells Windows.
+fn windows_write_script(wanted: &SavedWindowsProxy) -> String {
+    let quote = |text: &str| format!("'{}'", text.replace('\'', "''"));
+    let key = quote(WINDOWS_KEY);
+    let server = match &wanted.server {
+        Some(server) => format!(
+            "Set-ItemProperty -Path {key} -Name ProxyServer -Value {}",
+            quote(server)
+        ),
+        None => format!(
+            "Remove-ItemProperty -Path {key} -Name ProxyServer -ErrorAction SilentlyContinue"
+        ),
+    };
+    format!(
+        "$ErrorActionPreference = 'Stop'\nSet-ItemProperty -Path {key} -Name ProxyEnable -Value {} -Type DWord\n{server}\n{WINDOWS_NOTIFY}",
+        u8::from(wanted.enabled)
+    )
+}
+
+/// Reads what [`WINDOWS_READ`] prints.
+fn parse_windows(output: &str) -> Option<SavedWindowsProxy> {
+    serde_json::from_str(output.trim()).ok()
 }
 
 /// Whether `found` is `wanted`; a proxy that is off matches whatever server
@@ -285,6 +426,51 @@ fn run(program: &Path, args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_windows_settings() {
+        assert_eq!(
+            parse_windows("{\"enabled\":true,\"server\":\"http=127.0.0.1:8080\"}\r\n"),
+            Some(SavedWindowsProxy {
+                enabled: true,
+                server: Some("http=127.0.0.1:8080".into())
+            })
+        );
+        assert_eq!(
+            parse_windows("{\"enabled\":false,\"server\":null}"),
+            Some(SavedWindowsProxy {
+                enabled: false,
+                server: None
+            })
+        );
+        assert_eq!(parse_windows("Get-ItemProperty : access denied"), None);
+    }
+
+    #[test]
+    fn windows_settings_are_written_and_announced() {
+        let on = windows_write_script(&SavedWindowsProxy {
+            enabled: true,
+            server: Some("http=127.0.0.1:41234;https=127.0.0.1:41234".into()),
+        });
+        assert!(on.contains("-Name ProxyEnable -Value 1 -Type DWord"));
+        assert!(
+            on.contains("-Name ProxyServer -Value 'http=127.0.0.1:41234;https=127.0.0.1:41234'")
+        );
+        assert!(on.contains("InternetSetOption([IntPtr]::Zero, 39"));
+        // Nothing there before: the value goes away again.
+        let off = windows_write_script(&SavedWindowsProxy {
+            enabled: false,
+            server: None,
+        });
+        assert!(off.contains("-Name ProxyEnable -Value 0"));
+        assert!(off.contains("Remove-ItemProperty"));
+        // A quote in a saved value stays inside its string.
+        let quoted = windows_write_script(&SavedWindowsProxy {
+            enabled: false,
+            server: Some("it's".into()),
+        });
+        assert!(quoted.contains("'it''s'"));
+    }
 
     #[test]
     fn reads_networksetup_output() {
