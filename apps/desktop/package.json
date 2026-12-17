@@ -1,0 +1,35 @@
+{
+  "name": "netwend-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "author": "tedem - Medet Erdal (https://tedem.dev)",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/api": "^2.13.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.93.0",
+    "motion": "^15.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.4"
+  }
+}

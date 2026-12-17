@@ -1,0 +1,5 @@
+# Rust tools installed by rustup, which a Git client may not have on its PATH.
+export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
+# Checks that must pass before code leaves this machine: formatting, Clippy, the tests and the UI build.
+# Skip once with `git push --no-verify`.
+npm run check

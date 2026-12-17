@@ -1,0 +1,38 @@
+{
+  "$schema": "https://www.schemastore.org/package.json",
+  "name": "netwend",
+  "version": "0.1.0",
+  "description": "Network performance and diagnostics for macOS and Windows: measure, report, suggest.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "husky",
+    "check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && npm --prefix apps/desktop run build",
+    "fix": "cargo fmt --all"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@tedem/commitlint-plugin-copyedit": "^0.2.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/tedem/netwend.git"
+  },
+  "keywords": [
+    "network",
+    "diagnostics",
+    "latency",
+    "dns",
+    "warp",
+    "tauri"
+  ],
+  "author": "tedem - Medet Erdal (https://tedem.dev)",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/tedem/netwend/issues"
+  },
+  "homepage": "https://github.com/tedem/netwend#readme"
+}

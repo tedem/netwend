@@ -1,0 +1,276 @@
+//! The apps a profile can carry: finding them on this computer and starting
+//! them pointed at a proxy, so only they take the profile's route.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Serialize;
+
+/// An app the user can add to a profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledApp {
+    pub name: String,
+    pub path: String,
+    /// Built on Chromium or Electron, so it takes the proxy flag Netwend
+    /// starts it with. Other apps may ignore it.
+    pub proxy_aware: bool,
+}
+
+/// What happened when Netwend started one app.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Launched {
+    pub name: String,
+    pub ok: bool,
+    pub message: String,
+}
+
+/// The apps in the usual folders, sorted by name.
+pub fn installed() -> Vec<InstalledApp> {
+    let mut found: Vec<InstalledApp> = roots()
+        .iter()
+        .filter_map(|root| fs::read_dir(root).ok())
+        .flat_map(|entries| entries.flatten())
+        .map(|entry| entry.path())
+        .filter(|path| is_app_bundle(path))
+        .map(|path| describe(&path))
+        .collect();
+    found.sort_by_key(|app| app.name.to_lowercase());
+    found.dedup_by(|a, b| a.path == b.path);
+    found
+}
+
+fn roots() -> Vec<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return Vec::new();
+    }
+    let mut roots = vec![PathBuf::from("/Applications")];
+    roots.extend(std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications")));
+    roots
+}
+
+fn is_app_bundle(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "app") && path.join("Contents").is_dir()
+}
+
+/// Name and kind of the app at `path`.
+pub fn describe(path: &Path) -> InstalledApp {
+    InstalledApp {
+        name: path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string()),
+        path: path.display().to_string(),
+        proxy_aware: proxy_aware(path),
+    }
+}
+
+/// Electron and Chromium apps ship a framework with one of these words in
+/// its name, and all of them read `--proxy-server`. Some, such as Discord,
+/// keep Electron elsewhere and ship only its updater, Squirrel, here.
+fn proxy_aware(app: &Path) -> bool {
+    let Ok(frameworks) = fs::read_dir(app.join("Contents/Frameworks")) else {
+        return false;
+    };
+    frameworks.flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        name.ends_with(".framework")
+            && [
+                "electron", "chromium", "chrome", "edge", "brave", "squirrel",
+            ]
+            .iter()
+            .any(|word| name.contains(word))
+    })
+}
+
+/// How the proxy is given to an app: Netwend's speaks HTTP, WARP's SOCKS5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    Http,
+    Socks5,
+}
+
+impl Scheme {
+    pub fn url(self, address: &str) -> String {
+        match self {
+            Scheme::Http => format!("http://{address}"),
+            Scheme::Socks5 => format!("socks5://{address}"),
+        }
+    }
+}
+
+/// A program and its arguments, kept apart from running it so it can be tested.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// The variables apps and their updaters read, on top of the flag.
+fn proxy_env(url: &str) -> Vec<(String, String)> {
+    [
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "ALL_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "all_proxy",
+    ]
+    .iter()
+    .map(|name| ((*name).to_owned(), url.to_owned()))
+    .collect()
+}
+
+/// How to start the app at `app` with its connections going to `url`.
+pub fn command(app: &Path, url: &str) -> Launch {
+    let flag = format!("--proxy-server={url}");
+    if cfg!(target_os = "macos") {
+        // `open` does not pass Netwend's environment on; `--env` does.
+        let mut args = vec!["-a".to_owned(), app.display().to_string()];
+        for (name, value) in proxy_env(url) {
+            args.push("--env".into());
+            args.push(format!("{name}={value}"));
+        }
+        args.extend(["--args".into(), flag]);
+        Launch {
+            program: "/usr/bin/open".into(),
+            args,
+            env: Vec::new(),
+        }
+    } else {
+        Launch {
+            program: app.to_owned(),
+            args: vec![flag],
+            env: proxy_env(url),
+        }
+    }
+}
+
+/// Whether a process from the app at `app` is running. A running app only
+/// comes forward when started again, without taking the proxy.
+pub fn running(app: &Path) -> bool {
+    // Matched by bundle name, not full path: Discord, for one, runs a copy
+    // of itself from its own data folder.
+    let inside = if cfg!(target_os = "macos") {
+        let name = app.file_name().unwrap_or_default().to_string_lossy();
+        format!("/{name}/Contents/MacOS/")
+    } else {
+        app.display().to_string()
+    };
+    let output = if cfg!(windows) {
+        Command::new("wmic")
+            .args(["process", "get", "ExecutablePath"])
+            .output()
+    } else {
+        Command::new("ps").args(["-axo", "command"]).output()
+    };
+    output.is_ok_and(|output| {
+        String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+            let line = line.trim_start();
+            if cfg!(target_os = "macos") {
+                // Only the command itself, not its arguments.
+                line.split(" -").next().unwrap_or(line).contains(&inside)
+            } else {
+                line.starts_with(&inside)
+            }
+        })
+    })
+}
+
+/// Starts each app through `url`, skipping any that are already open.
+pub fn launch_all(apps: &[(String, PathBuf)], url: &str) -> Vec<Launched> {
+    apps.iter()
+        .map(|(name, path)| {
+            let (ok, message) = if !path.exists() {
+                (false, format!("{name} is no longer at {}", path.display()))
+            } else if running(path) {
+                (
+                    false,
+                    format!("{name} is already open. Quit it, then open the profile's apps again"),
+                )
+            } else {
+                match spawn(&command(path, url)) {
+                    Ok(()) => (true, format!("{name} opened")),
+                    Err(error) => (false, format!("{name} did not open: {error}")),
+                }
+            };
+            Launched {
+                name: name.clone(),
+                ok,
+                message,
+            }
+        })
+        .collect()
+}
+
+fn spawn(launch: &Launch) -> std::io::Result<()> {
+    Command::new(&launch.program)
+        .args(&launch.args)
+        .envs(launch.env.iter().map(|(name, value)| (name, value)))
+        .spawn()
+        .map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_gets_the_proxy_as_flag_and_environment() {
+        let launch = command(
+            Path::new("/Applications/Discord.app"),
+            "socks5://127.0.0.1:40000",
+        );
+        let all = format!("{} {:?}", launch.args.join(" "), launch.env);
+        assert!(all.contains("--proxy-server=socks5://127.0.0.1:40000"));
+        assert!(all.contains("ALL_PROXY"));
+        if cfg!(target_os = "macos") {
+            assert_eq!(launch.args[..2], ["-a", "/Applications/Discord.app"]);
+            assert_eq!(
+                launch.args.last().unwrap(),
+                "--proxy-server=socks5://127.0.0.1:40000"
+            );
+        }
+    }
+
+    #[test]
+    fn schemes() {
+        assert_eq!(Scheme::Http.url("127.0.0.1:8480"), "http://127.0.0.1:8480");
+        assert_eq!(
+            Scheme::Socks5.url("127.0.0.1:40000"),
+            "socks5://127.0.0.1:40000"
+        );
+    }
+
+    #[test]
+    fn tells_electron_apps_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let electron = dir.path().join("Chat.app");
+        fs::create_dir_all(electron.join("Contents/Frameworks/Electron Framework.framework"))
+            .unwrap();
+        let discord = dir.path().join("Discord.app");
+        fs::create_dir_all(discord.join("Contents/Frameworks/Squirrel.framework")).unwrap();
+        assert!(describe(&discord).proxy_aware);
+        let native = dir.path().join("Notes.app");
+        fs::create_dir_all(native.join("Contents/MacOS")).unwrap();
+
+        assert!(describe(&electron).proxy_aware);
+        assert_eq!(describe(&electron).name, "Chat");
+        assert!(!describe(&native).proxy_aware);
+        assert!(is_app_bundle(&native));
+        assert!(!is_app_bundle(dir.path()));
+    }
+
+    #[test]
+    fn a_missing_app_is_reported_not_started() {
+        let launched = launch_all(
+            &[("Gone".into(), PathBuf::from("/nonexistent/Gone.app"))],
+            "http://127.0.0.1:1",
+        );
+        assert!(!launched[0].ok);
+        assert!(launched[0].message.contains("no longer"));
+    }
+}

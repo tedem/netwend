@@ -1,0 +1,262 @@
+@import "tailwindcss";
+
+/*
+ * Netwend design tokens: "Tide". Deep blue-black surfaces, like the dark
+ * around a fibre's core; colour is light travelling through it. Iris is the
+ * one action that matters on a screen, tide is where a route leaves from,
+ * and ok, warn and bad are kept for state. Mirrored in palette.ts.
+ */
+@theme {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+
+  --color-bg-0: #080b12;
+  --color-bg-1: #0d121b;
+  --color-bg-2: #121925;
+  --color-bg-3: #19212f;
+  --color-bg-4: #202a3a;
+  --color-fg: #edf1f7;
+  --color-fg-2: #9ca6b8;
+  --color-fg-3: #74809a;
+  --color-accent: #8b9dff;
+  --color-accent-hi: #a6b4ff;
+  --color-tide: #5eead4;
+  --color-ok: #4fd98f;
+  --color-warn: #f2c14e;
+  --color-bad: #ff6b80;
+  --color-line: rgb(170 190 230 / 0.08);
+  --color-line-2: rgb(170 190 230 / 0.14);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-bg-0);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    letter-spacing: -0.003em;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+
+  ::selection {
+    background: rgb(139 157 255 / 0.32);
+  }
+
+  input,
+  .selectable {
+    user-select: text;
+  }
+
+  button {
+    cursor: default;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(139 157 255 / 0.75);
+    outline-offset: 2px;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrolls when the window is small, without a visible bar. */
+@utility quiet-scroll {
+  overflow-y: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Thin bar for long lists that people do scroll. */
+@utility thin-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(170 190 230 / 0.16) transparent;
+}
+
+/* A short pulse of light running along a path, as down a fibre. The path
+   sets pathLength="100". */
+.mark-pulse {
+  stroke-dasharray: 9 191;
+  stroke-dashoffset: 109;
+  filter: drop-shadow(0 0 1.2px rgb(220 228 255 / 0.9));
+  animation: mark-pulse 4.2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+@keyframes mark-pulse {
+  0% { stroke-dashoffset: 109; opacity: 0; }
+  6% { opacity: 1; }
+  52% { stroke-dashoffset: 0; opacity: 1; }
+  58%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+/* Light running along a fibre on the connection path. */
+.fibre-pulse {
+  left: -15%;
+  animation-name: fibre-run;
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+}
+
+@keyframes fibre-run {
+  from { left: -15%; }
+  to { left: 105%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Light appearance: the same Tide hues, deepened so they read on white. */
+:root[data-theme="light"] {
+  --color-bg-0: #f3f5f9;
+  --color-bg-1: #ffffff;
+  --color-bg-2: #eef1f6;
+  --color-bg-3: #e5e9f0;
+  --color-bg-4: #d9dfe9;
+  --color-fg: #0e1320;
+  --color-fg-2: #475166;
+  --color-fg-3: #687188;
+  --color-accent: #5266ee;
+  --color-accent-hi: #3f53e0;
+  --color-tide: #0d9488;
+  --color-ok: #12904d;
+  --color-warn: #a26e06;
+  --color-bad: #d42a48;
+  --color-line: rgb(30 45 80 / 0.1);
+  --color-line-2: rgb(30 45 80 / 0.17);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* A part that stays dark in either appearance: the fibre-optic panel is
+   light in the dark, and needs the dark to show. */
+.theme-dark {
+  --color-bg-0: #080b12;
+  --color-bg-1: #0d121b;
+  --color-bg-2: #121925;
+  --color-bg-3: #19212f;
+  --color-bg-4: #202a3a;
+  --color-fg: #edf1f7;
+  --color-fg-2: #9ca6b8;
+  --color-fg-3: #74809a;
+  --color-accent: #8b9dff;
+  --color-accent-hi: #a6b4ff;
+  --color-tide: #5eead4;
+  --color-ok: #4fd98f;
+  --color-warn: #f2c14e;
+  --color-bad: #ff6b80;
+  --color-line: rgb(170 190 230 / 0.08);
+  --color-line-2: rgb(170 190 230 / 0.14);
+  color: var(--color-fg);
+}
+
+/* Grain: the texture of a matte, slightly frosted surface. Two noise tiles,
+   drawn once: soft light speckle that shows even on the darkest surfaces,
+   and fine dark speckle blended as an overlay. It covers the whole window,
+   only the sidebar, or nothing, as the settings say. */
+:root {
+  /* Strength, 0 to 1; the settings set it. */
+  --grain: 0.5;
+  --grain-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.6 -0.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --grain-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='turbulence' baseFrequency='1' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+:root[data-grain="window"] body::before,
+:root[data-grain="window"] body::after,
+:root[data-grain="sidebar"] .grain-host::before,
+:root[data-grain="sidebar"] .grain-host::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+}
+
+:root[data-grain="sidebar"] .grain-host::before,
+:root[data-grain="sidebar"] .grain-host::after {
+  position: absolute;
+  z-index: 30;
+}
+
+:root[data-grain="window"] body::before,
+:root[data-grain="sidebar"] .grain-host::before {
+  opacity: calc(0.18 * var(--grain));
+  background-image: var(--grain-light);
+}
+
+:root[data-theme="light"] body::before,
+:root[data-theme="light"] .grain-host::before {
+  opacity: 0;
+}
+
+:root[data-grain="window"] body::after,
+:root[data-grain="sidebar"] .grain-host::after {
+  mix-blend-mode: overlay;
+  background-image: var(--grain-dark);
+  opacity: min(1, calc(2 * var(--grain)));
+}
+
+:root[data-theme="light"][data-grain] body::after,
+:root[data-theme="light"][data-grain] .grain-host::after {
+  opacity: min(1, calc(1.1 * var(--grain)));
+}
+
+/* The texture strength slider: a thin track filled up to the thumb. */
+input[type="range"].strength {
+  appearance: none;
+  background: transparent;
+}
+
+input[type="range"].strength::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-accent) var(--fill), var(--color-bg-4) var(--fill));
+}
+
+input[type="range"].strength::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+
+input[type="range"].strength:focus-visible {
+  outline: none;
+}
+
+input[type="range"].strength:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgb(139 157 255 / 0.5);
+}

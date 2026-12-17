@@ -1,0 +1,714 @@
+//! A local HTTP proxy that applies a DPI strategy to the connections sent
+//! through it. It needs no drivers and no special privileges, and in exchange
+//! it only sees what an app chooses to send through a proxy: TCP, no UDP.
+
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use crate::adapter::{NetworkAdapter, Policy};
+use crate::error::{Error, Result};
+use crate::mode::Mode;
+use crate::strategy::{self, Strategy};
+use crate::warp::{Scope, Warp};
+
+const HEAD_LIMIT: usize = 16 * 1024;
+/// A TLS record is at most 16 KiB of payload plus its header.
+const HELLO_LIMIT: usize = 5 + 16 * 1024;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+pub struct ProxyAdapter {
+    running: Option<Listening>,
+    /// Handles WARP profiles; without it they are refused.
+    warp: Option<Warp>,
+    /// WARP's own local proxy, while it runs for chosen apps.
+    warp_proxy: Option<SocketAddr>,
+}
+
+struct Listening {
+    /// The address the policy asked for; differs from `bound` for port 0.
+    requested: SocketAddr,
+    bound: SocketAddr,
+    shared: Arc<Shared>,
+    accept_loop: JoinHandle<()>,
+}
+
+struct Shared {
+    stop: AtomicBool,
+    strategy: Mutex<Strategy>,
+    /// Print one line per connection step to stderr. Hosts only, never paths.
+    trace: bool,
+}
+
+/// Set this environment variable to see what each connection does.
+pub const TRACE_ENV: &str = "NETWEND_TRACE";
+
+macro_rules! trace {
+    ($shared:expr, $($arg:tt)*) => {
+        if $shared.trace {
+            eprintln!("[proxy] {}", format_args!($($arg)*));
+        }
+    };
+}
+
+impl ProxyAdapter {
+    /// A proxy adapter that refuses WARP profiles.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A proxy adapter that also runs WARP profiles.
+    pub fn with_warp(warp: Warp) -> Self {
+        ProxyAdapter {
+            running: None,
+            warp: Some(warp),
+            warp_proxy: None,
+        }
+    }
+
+    /// Puts WARP back as Netwend found it, if Netwend changed it.
+    fn release_warp(&self) -> Result<()> {
+        if let Some(warp) = &self.warp
+            && warp.has_pending_restore()
+        {
+            warp.turn_off().map_err(Error::Adapter)?;
+        }
+        Ok(())
+    }
+
+    fn apply_proxy(&mut self, policy: &Policy) -> Result<()> {
+        if let Some(listening) = &mut self.running
+            && listening.requested == policy.proxy_listen
+        {
+            *listening.shared.strategy.lock().unwrap() = policy.strategy;
+            return Ok(());
+        }
+
+        // Bind the new address before letting go of the old one, so a failure
+        // leaves the running proxy untouched.
+        let listener = TcpListener::bind(policy.proxy_listen).map_err(|error| {
+            Error::Adapter(format!("cannot listen on {}: {error}", policy.proxy_listen))
+        })?;
+        let bound = listener
+            .local_addr()
+            .map_err(|error| Error::Adapter(error.to_string()))?;
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            strategy: Mutex::new(policy.strategy),
+            trace: std::env::var_os(TRACE_ENV).is_some(),
+        });
+        let accept_loop = thread::spawn({
+            let shared = Arc::clone(&shared);
+            move || accept(&listener, &shared)
+        });
+        let previous = self.running.replace(Listening {
+            requested: policy.proxy_listen,
+            bound,
+            shared,
+            accept_loop,
+        });
+        if let Some(previous) = previous {
+            previous.shut_down();
+        }
+        Ok(())
+    }
+}
+
+impl NetworkAdapter for ProxyAdapter {
+    fn name(&self) -> &'static str {
+        "proxy"
+    }
+
+    fn apply(&mut self, policy: &Policy) -> Result<()> {
+        match policy.mode {
+            Mode::Direct => return self.clear(),
+            // In application mode the proxy runs as in global mode; the app
+            // launcher points only the listed apps at it.
+            Mode::Global | Mode::Application => {}
+            Mode::RuleBased => {
+                return Err(Error::Unsupported(
+                    "rule-based mode is not available yet: the proxy cannot match rules. \
+                     Use a profile with apps instead"
+                        .into(),
+                ));
+            }
+        }
+
+        if policy.warp {
+            let warp = self
+                .warp
+                .as_ref()
+                .ok_or_else(|| Error::Unsupported("WARP profiles are not available here".into()))?;
+            let scope = if policy.mode == Mode::Application {
+                Scope::Apps
+            } else {
+                Scope::All
+            };
+            warp.turn_on_for(scope).map_err(Error::Adapter)?;
+            self.warp_proxy = (scope == Scope::Apps).then(|| warp.proxy_address());
+            // WARP carries the traffic now; Netwend's proxy has nothing to do.
+            if let Some(listening) = self.running.take() {
+                listening.shut_down();
+            }
+            return Ok(());
+        }
+
+        self.apply_proxy(policy)?;
+        self.warp_proxy = None;
+        self.release_warp()
+    }
+
+    fn clear(&mut self) -> Result<()> {
+        if let Some(listening) = self.running.take() {
+            listening.shut_down();
+        }
+        self.warp_proxy = None;
+        self.release_warp()
+    }
+
+    /// Netwend's proxy, or WARP's while it runs for chosen apps.
+    fn listening(&self) -> Option<SocketAddr> {
+        self.running
+            .as_ref()
+            .map(|listening| listening.bound)
+            .or(self.warp_proxy)
+    }
+}
+
+impl Drop for ProxyAdapter {
+    /// Closes the proxy with the process. WARP is left as it is: it outlives
+    /// Netwend until a stop turns it off.
+    fn drop(&mut self) {
+        if let Some(listening) = self.running.take() {
+            listening.shut_down();
+        }
+    }
+}
+
+impl Listening {
+    /// Stops accepting connections. Tunnels already open run until either
+    /// side closes them.
+    fn shut_down(self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        // The accept loop is blocked waiting; a connection wakes it up.
+        let _ = TcpStream::connect_timeout(&self.bound, Duration::from_millis(500));
+        let _ = self.accept_loop.join();
+    }
+}
+
+fn accept(listener: &TcpListener, shared: &Arc<Shared>) {
+    for client in listener.incoming() {
+        if shared.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let Ok(client) = client else { continue };
+        let shared = Arc::clone(shared);
+        thread::spawn(move || {
+            // A failed connection only concerns that one client.
+            let _ = serve(client, &shared);
+        });
+    }
+}
+
+fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
+    client.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    let (head, rest) = match read_head(&mut client) {
+        Ok(read) => read,
+        Err(error) => {
+            trace!(shared, "no request head: {error}");
+            return Err(error);
+        }
+    };
+    let Some(request) = Request::parse(&head) else {
+        trace!(shared, "bad request: {:?}", head.lines().next());
+        return respond(&mut client, "400 Bad Request");
+    };
+    let target = format!("{}:{}", request.host, request.port);
+    let started = Instant::now();
+    let mut upstream = match connect(&request.host, request.port) {
+        Ok(upstream) => upstream,
+        Err(error) => {
+            trace!(shared, "{target}: cannot connect: {error}");
+            return respond(&mut client, "502 Bad Gateway");
+        }
+    };
+    // Each write must leave as its own segment, or the split is undone.
+    upstream.set_nodelay(true)?;
+
+    if request.tunnel {
+        client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
+        let first = match read_first_record(&mut client, rest) {
+            Ok(first) => first,
+            Err(error) => {
+                trace!(
+                    shared,
+                    "{target}: client sent nothing after CONNECT: {error}"
+                );
+                return Err(error);
+            }
+        };
+        let strategy = *shared.strategy.lock().unwrap();
+        let segments = strategy::segments(strategy, &first);
+        trace!(
+            shared,
+            "{target}: first {} bytes, client hello: {}, offers TLS 1.3: {}, server name found: {}, sent as {:?}",
+            first.len(),
+            strategy::is_client_hello(&first),
+            strategy::offers_tls13(&first),
+            strategy::sni_range(&first).is_some(),
+            segments.iter().map(Vec::len).collect::<Vec<_>>()
+        );
+        for segment in segments {
+            upstream.write_all(&segment)?;
+            upstream.flush()?;
+        }
+    } else {
+        trace!(shared, "{target}: plain HTTP");
+        upstream.write_all(request.forwarded_head.as_bytes())?;
+        upstream.write_all(&rest)?;
+    }
+
+    client.set_read_timeout(None)?;
+    let (sent, received) = tunnel(client, upstream)?;
+    trace!(
+        shared,
+        "{target}: closed after {:.1}s, {sent} bytes out, {received} bytes in",
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+/// Reads up to the blank line that ends the request head. Returns the head
+/// and whatever arrived after it.
+fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0; 2048];
+    loop {
+        if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            let rest = buffer.split_off(end + 4);
+            let head = String::from_utf8(buffer)
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "request is not text"))?;
+            return Ok((head, rest));
+        }
+        let read = client.read(&mut chunk)?;
+        if read == 0 || buffer.len() + read > HEAD_LIMIT {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "request head is incomplete or too large",
+            ));
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+    }
+}
+
+/// Reads the client's first bytes after the tunnel opens. If they start a TLS
+/// record, keeps reading until the whole record is here, so the strategy sees
+/// the complete ClientHello.
+fn read_first_record(client: &mut TcpStream, mut buffer: Vec<u8>) -> io::Result<Vec<u8>> {
+    let mut chunk = [0; 4096];
+    loop {
+        let wanted = match strategy::record_len(&buffer) {
+            Some(len) if len <= HELLO_LIMIT => len,
+            _ if buffer.len() < 5 => 5,
+            _ => return Ok(buffer),
+        };
+        if buffer.len() >= wanted {
+            return Ok(buffer);
+        }
+        let read = client.read(&mut chunk)?;
+        if read == 0 {
+            return Ok(buffer);
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+    }
+}
+
+struct Request {
+    host: String,
+    port: u16,
+    /// `CONNECT`: relay bytes both ways. Otherwise a plain HTTP request.
+    tunnel: bool,
+    /// For plain HTTP: the head as the origin server expects it.
+    forwarded_head: String,
+}
+
+impl Request {
+    fn parse(head: &str) -> Option<Self> {
+        let mut lines = head.split("\r\n");
+        let mut parts = lines.next()?.split(' ');
+        let (method, target, version) = (parts.next()?, parts.next()?, parts.next()?);
+
+        if method.eq_ignore_ascii_case("CONNECT") {
+            let (host, port) = split_authority(target, None)?;
+            return Some(Request {
+                host,
+                port,
+                tunnel: true,
+                forwarded_head: String::new(),
+            });
+        }
+
+        let after_scheme = target.strip_prefix("http://")?;
+        let (authority, path) = match after_scheme.find('/') {
+            Some(slash) => after_scheme.split_at(slash),
+            None => (after_scheme, "/"),
+        };
+        let (host, port) = split_authority(authority, Some(80))?;
+
+        // One request per connection keeps this proxy from having to follow
+        // a client that reuses the connection for another host.
+        let mut forwarded_head = format!("{method} {path} {version}\r\n");
+        for line in lines.filter(|line| !line.is_empty()) {
+            let name = line.split(':').next().unwrap_or_default();
+            if !name.eq_ignore_ascii_case("proxy-connection")
+                && !name.eq_ignore_ascii_case("connection")
+            {
+                forwarded_head.push_str(line);
+                forwarded_head.push_str("\r\n");
+            }
+        }
+        forwarded_head.push_str("Connection: close\r\n\r\n");
+        Some(Request {
+            host,
+            port,
+            tunnel: false,
+            forwarded_head,
+        })
+    }
+}
+
+/// Splits `host:port`, `[v6]:port` or, with a default port, a bare host.
+fn split_authority(authority: &str, default_port: Option<u16>) -> Option<(String, u16)> {
+    let authority = authority.rsplit('@').next()?;
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.contains(']') => (host, port.parse().ok()?),
+        _ => (authority, default_port?),
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    (!host.is_empty()).then(|| (host.to_owned(), port))
+}
+
+fn connect(host: &str, port: u16) -> io::Result<TcpStream> {
+    let mut last_error = io::Error::new(io::ErrorKind::NotFound, "host has no addresses");
+    for address in (host, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = error,
+        }
+    }
+    Err(last_error)
+}
+
+fn respond(client: &mut TcpStream, status: &str) -> io::Result<()> {
+    client.write_all(
+        format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes(),
+    )
+}
+
+/// Relays bytes both ways until both directions have closed. Returns the
+/// bytes relayed to the server and to the client.
+fn tunnel(mut client: TcpStream, mut upstream: TcpStream) -> io::Result<(u64, u64)> {
+    let (mut client_reader, mut upstream_writer) = (client.try_clone()?, upstream.try_clone()?);
+    let outbound = thread::spawn(move || {
+        let sent = io::copy(&mut client_reader, &mut upstream_writer).unwrap_or(0);
+        let _ = upstream_writer.shutdown(Shutdown::Write);
+        sent
+    });
+    let received = io::copy(&mut upstream, &mut client).unwrap_or(0);
+    let _ = client.shutdown(Shutdown::Write);
+    let sent = outbound.join().unwrap_or(0);
+    Ok((sent, received))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::strategy::sample_client_hello;
+
+    fn policy(mode: Mode, strategy: Strategy) -> Policy {
+        Policy {
+            mode,
+            apps: Vec::new(),
+            strategy,
+            proxy_listen: "127.0.0.1:0".parse().unwrap(),
+            warp: false,
+        }
+    }
+
+    fn started(strategy: Strategy) -> (ProxyAdapter, SocketAddr) {
+        let mut adapter = ProxyAdapter::new();
+        adapter.apply(&policy(Mode::Global, strategy)).unwrap();
+        let address = adapter.listening().unwrap();
+        (adapter, address)
+    }
+
+    /// An upstream that reads `expect` bytes, then answers "pong".
+    fn upstream(expect: usize) -> (SocketAddr, JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let received = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut received = vec![0; expect];
+            stream.read_exact(&mut received).unwrap();
+            stream.write_all(b"pong").unwrap();
+            received
+        });
+        (address, received)
+    }
+
+    fn read_until_blank_line(stream: &mut TcpStream) -> String {
+        let mut head = Vec::new();
+        let mut byte = [0];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        String::from_utf8(head).unwrap()
+    }
+
+    #[test]
+    fn connect_tunnel_delivers_the_hello_intact_and_relays_the_answer() {
+        let hello = sample_client_hello("blocked.example.com");
+        let (target, received) = upstream(hello.len());
+        let (_adapter, proxy) = started(Strategy::SplitSni);
+
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(
+            client,
+            "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n"
+        )
+        .unwrap();
+        assert!(read_until_blank_line(&mut client).starts_with("HTTP/1.1 200"));
+
+        client.write_all(&hello).unwrap();
+        let mut answer = [0; 4];
+        client.read_exact(&mut answer).unwrap();
+        assert_eq!(&answer, b"pong");
+        assert_eq!(received.join().unwrap(), hello);
+    }
+
+    #[test]
+    fn record_split_reaches_the_server_as_two_records() {
+        let hello = sample_client_hello("blocked.example.com");
+        // Two records carry one extra five-byte header.
+        let (target, received) = upstream(hello.len() + 5);
+        let (_adapter, proxy) = started(Strategy::TlsRecordSplit);
+
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(client, "CONNECT {target} HTTP/1.1\r\n\r\n").unwrap();
+        read_until_blank_line(&mut client);
+        client.write_all(&hello).unwrap();
+
+        let received = received.join().unwrap();
+        let first = strategy::record_len(&received).unwrap();
+        let second = strategy::record_len(&received[first..]).unwrap();
+        assert_eq!(first + second, received.len());
+        let payload = [&received[5..first], &received[first + 5..]].concat();
+        assert_eq!(payload, &hello[5..]);
+    }
+
+    #[test]
+    fn plain_http_is_forwarded_in_origin_form() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = listener.local_addr().unwrap();
+        let origin = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let head = read_until_blank_line(&mut stream);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi")
+                .unwrap();
+            head
+        });
+        let (_adapter, proxy) = started(Strategy::SplitSni);
+
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(
+            client,
+            "GET http://{target}/page?x=1 HTTP/1.1\r\nHost: {target}\r\nProxy-Connection: keep-alive\r\n\r\n"
+        )
+        .unwrap();
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        assert!(response.ends_with("hi"), "{response}");
+
+        let head = origin.join().unwrap();
+        assert!(head.starts_with("GET /page?x=1 HTTP/1.1\r\n"), "{head}");
+        assert!(head.contains("Connection: close\r\n"), "{head}");
+        assert!(!head.to_lowercase().contains("proxy-connection"), "{head}");
+    }
+
+    #[test]
+    fn unreachable_target_gets_502() {
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let (_adapter, proxy) = started(Strategy::SplitSni);
+
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(client, "CONNECT {closed} HTTP/1.1\r\n\r\n").unwrap();
+        assert!(read_until_blank_line(&mut client).starts_with("HTTP/1.1 502"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_warp_profile_closes_the_proxy_and_a_stop_turns_warp_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = crate::warp::tests::fake_cli(dir.path(), "dot");
+        let mut adapter = ProxyAdapter::with_warp(Warp::with_cli(cli, dir.path()));
+        adapter
+            .apply(&policy(Mode::Global, Strategy::TlsRecordSplit))
+            .unwrap();
+        let proxy = adapter.listening().unwrap();
+
+        let mut warp = policy(Mode::Global, Strategy::TlsRecordSplit);
+        warp.warp = true;
+        adapter.apply(&warp).unwrap();
+        assert_eq!(adapter.listening(), None);
+        assert_not_proxying(proxy);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("mode")).unwrap(),
+            "warp+doh"
+        );
+
+        adapter.clear().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("mode")).unwrap(),
+            "dot"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("state")).unwrap(),
+            "Disconnected"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_the_adapter_leaves_warp_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = crate::warp::tests::fake_cli(dir.path(), "dot");
+        let mut adapter = ProxyAdapter::with_warp(Warp::with_cli(cli, dir.path()));
+        let mut warp = policy(Mode::Global, Strategy::TlsRecordSplit);
+        warp.warp = true;
+        adapter.apply(&warp).unwrap();
+        drop(adapter);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("state")).unwrap(),
+            "Connected"
+        );
+        assert!(dir.path().join("warp-restore.json").exists());
+    }
+
+    #[test]
+    fn a_warp_profile_is_refused_without_warp_support() {
+        let mut adapter = ProxyAdapter::new();
+        let mut warp = policy(Mode::Global, Strategy::TlsRecordSplit);
+        warp.warp = true;
+        assert!(matches!(adapter.apply(&warp), Err(Error::Unsupported(_))));
+    }
+
+    #[test]
+    fn clear_stops_listening() {
+        let (mut adapter, proxy) = started(Strategy::SplitSni);
+        adapter.clear().unwrap();
+        assert_eq!(adapter.listening(), None);
+        assert_not_proxying(proxy);
+    }
+
+    /// Nothing proxies on `address` any more. Tests run in parallel and may
+    /// bind a freed port at once, so whatever answers there is asked to
+    /// proxy rather than counted as ours.
+    fn assert_not_proxying(address: SocketAddr) {
+        if let Ok(mut client) = TcpStream::connect_timeout(&address, Duration::from_millis(300)) {
+            let _ = client.set_read_timeout(Some(Duration::from_millis(300)));
+            // A target that accepts, so a live proxy would answer 200.
+            let target = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let request = format!("CONNECT {} HTTP/1.1\r\n\r\n", target.local_addr().unwrap());
+            let _ = client.write_all(request.as_bytes());
+            let mut start = [0u8; 12];
+            let read = client.read(&mut start).unwrap_or(0);
+            assert_ne!(
+                &start[..read],
+                b"HTTP/1.1 200",
+                "a proxy still answers on {address}"
+            );
+        }
+    }
+
+    #[test]
+    fn direct_mode_does_not_listen() {
+        let mut adapter = ProxyAdapter::new();
+        adapter
+            .apply(&policy(Mode::Direct, Strategy::SplitSni))
+            .unwrap();
+        assert_eq!(adapter.listening(), None);
+    }
+
+    #[test]
+    fn rule_based_mode_is_refused_and_keeps_the_running_proxy() {
+        let (mut adapter, proxy) = started(Strategy::SplitSni);
+        let error = adapter
+            .apply(&policy(Mode::RuleBased, Strategy::SplitSni))
+            .unwrap_err();
+        assert!(matches!(error, Error::Unsupported(_)));
+        assert_eq!(adapter.listening(), Some(proxy));
+    }
+
+    #[test]
+    fn application_mode_runs_the_proxy_for_the_listed_apps() {
+        let mut adapter = ProxyAdapter::new();
+        adapter
+            .apply(&policy(Mode::Application, Strategy::SplitSni))
+            .unwrap();
+        assert!(adapter.listening().is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn warp_for_chosen_apps_hands_out_warps_proxy() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = crate::warp::tests::fake_cli(dir.path(), "dot");
+        let mut adapter = ProxyAdapter::with_warp(Warp::with_cli(cli, dir.path()));
+        let mut apps = policy(Mode::Application, Strategy::TlsRecordSplit);
+        apps.warp = true;
+        adapter.apply(&apps).unwrap();
+        assert_eq!(
+            adapter.listening(),
+            Some("127.0.0.1:40000".parse().unwrap())
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("mode")).unwrap(),
+            "proxy"
+        );
+
+        adapter.clear().unwrap();
+        assert_eq!(adapter.listening(), None);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("mode")).unwrap(),
+            "dot"
+        );
+    }
+
+    #[test]
+    fn authority_forms() {
+        assert_eq!(
+            split_authority("example.com:443", None),
+            Some(("example.com".into(), 443))
+        );
+        assert_eq!(
+            split_authority("[::1]:8443", None),
+            Some(("::1".into(), 8443))
+        );
+        assert_eq!(
+            split_authority("example.com", Some(80)),
+            Some(("example.com".into(), 80))
+        );
+        assert_eq!(split_authority("[::1]", Some(80)), Some(("::1".into(), 80)));
+        assert_eq!(split_authority("example.com", None), None);
+    }
+}

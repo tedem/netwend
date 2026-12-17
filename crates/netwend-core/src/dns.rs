@@ -1,0 +1,420 @@
+//! Compares DNS resolvers by asking each one directly.
+//!
+//! Each query is a plain DNS message over UDP port 53 to the resolver's own
+//! address, so the system resolver and its cache are bypassed and nothing on
+//! the system changes. Resolvers keep their own caches: popular names usually
+//! come back from cache, which is what everyday browsing sees too.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+
+/// A public resolver Netwend can compare.
+#[derive(Debug, Clone, Copy)]
+pub struct Provider {
+    pub name: &'static str,
+    pub address: Ipv4Addr,
+}
+
+pub const PROVIDERS: [Provider; 4] = [
+    Provider {
+        name: "Cloudflare",
+        address: Ipv4Addr::new(1, 1, 1, 1),
+    },
+    Provider {
+        name: "Google",
+        address: Ipv4Addr::new(8, 8, 8, 8),
+    },
+    Provider {
+        name: "Quad9",
+        address: Ipv4Addr::new(9, 9, 9, 9),
+    },
+    Provider {
+        name: "AdGuard",
+        address: Ipv4Addr::new(94, 140, 14, 14),
+    },
+];
+
+/// Names each resolver is asked for; the first one's answer is shown.
+pub const NAMES: [&str; 5] = [
+    "tedem.dev",
+    "gateway.discord.gg",
+    "www.google.com",
+    "cloudflare.com",
+    "github.com",
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    pub name: String,
+    /// Time to the answer; `None` when no answer came.
+    pub ms: Option<f64>,
+    pub addresses: Vec<String>,
+    /// DNS response code; 0 is success, 3 is "no such name".
+    pub rcode: Option<u8>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolverReport {
+    pub name: String,
+    pub address: String,
+    /// The resolver this Mac uses now, rather than a public one.
+    pub system: bool,
+    pub answers: Vec<Answer>,
+    /// Median time over the answered queries.
+    pub median_ms: Option<f64>,
+    pub answered: usize,
+}
+
+/// Asks every resolver for every name, resolvers in parallel.
+pub fn compare(system: &[IpAddr], names: &[&str], timeout: Duration) -> Vec<ResolverReport> {
+    let mut targets: Vec<(String, IpAddr, bool)> = system
+        .iter()
+        .map(|address| ("This Mac's resolver".to_owned(), *address, true))
+        .collect();
+    targets.extend(PROVIDERS.iter().map(|provider| {
+        (
+            provider.name.to_owned(),
+            IpAddr::V4(provider.address),
+            false,
+        )
+    }));
+
+    let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+    let handles: Vec<_> = targets
+        .into_iter()
+        .map(|(name, address, system)| {
+            let names = names.clone();
+            thread::spawn(move || {
+                let server = SocketAddr::new(address, 53);
+                let answers: Vec<Answer> = names
+                    .iter()
+                    .map(|query| ask(server, query, timeout))
+                    .collect();
+                let mut times: Vec<f64> = answers.iter().filter_map(|answer| answer.ms).collect();
+                times.sort_by(f64::total_cmp);
+                ResolverReport {
+                    name,
+                    address: address.to_string(),
+                    system,
+                    median_ms: median(&times),
+                    answered: times.len(),
+                    answers,
+                }
+            })
+        })
+        .collect();
+    handles
+        .into_iter()
+        .filter_map(|handle| handle.join().ok())
+        .collect()
+}
+
+fn median(sorted: &[f64]) -> Option<f64> {
+    match sorted.len() {
+        0 => None,
+        count if count % 2 == 1 => Some(sorted[count / 2]),
+        count => Some((sorted[count / 2 - 1] + sorted[count / 2]) / 2.0),
+    }
+}
+
+/// Sends one A query for `name` to `server` and waits for its answer.
+pub fn ask(server: SocketAddr, name: &str, timeout: Duration) -> Answer {
+    let mut answer = Answer {
+        name: name.to_owned(),
+        ms: None,
+        addresses: Vec::new(),
+        rcode: None,
+        error: None,
+    };
+    let id = query_id();
+    let query = match build_query(id, name) {
+        Ok(query) => query,
+        Err(error) => {
+            answer.error = Some(error);
+            return answer;
+        }
+    };
+    let bind: SocketAddr = if server.is_ipv4() {
+        "0.0.0.0:0".parse().expect("valid")
+    } else {
+        "[::]:0".parse().expect("valid")
+    };
+    let result = (|| -> std::io::Result<(f64, Vec<u8>)> {
+        let socket = UdpSocket::bind(bind)?;
+        socket.connect(server)?;
+        socket.set_read_timeout(Some(timeout))?;
+        let started = Instant::now();
+        socket.send(&query)?;
+        let mut buffer = [0u8; 1500];
+        loop {
+            let read = socket.recv(&mut buffer)?;
+            // A late answer to an earlier query is not this one.
+            if read >= 2 && u16::from_be_bytes([buffer[0], buffer[1]]) == id {
+                return Ok((
+                    started.elapsed().as_secs_f64() * 1000.0,
+                    buffer[..read].to_vec(),
+                ));
+            }
+        }
+    })();
+    match result {
+        Ok((ms, response)) => match parse_response(&response) {
+            Ok((rcode, addresses)) => {
+                answer.ms = Some(ms);
+                answer.rcode = Some(rcode);
+                answer.addresses = addresses;
+            }
+            Err(error) => answer.error = Some(error),
+        },
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) =>
+        {
+            answer.error = Some("No answer in time".to_owned());
+        }
+        Err(error) => answer.error = Some(error.to_string()),
+    }
+    answer
+}
+
+fn query_id() -> u16 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.subsec_nanos())
+        .unwrap_or(0);
+    (nanos ^ (nanos >> 16)) as u16
+}
+
+/// A standard query: one question, recursion desired, type A, class IN.
+pub fn build_query(id: u16, name: &str) -> Result<Vec<u8>, String> {
+    let mut message = Vec::with_capacity(32 + name.len());
+    message.extend_from_slice(&id.to_be_bytes());
+    message.extend_from_slice(&[0x01, 0x00]); // recursion desired
+    message.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0]); // one question
+    for label in name.trim_end_matches('.').split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return Err(format!("`{name}` is not a valid name"));
+        }
+        message.push(label.len() as u8);
+        message.extend_from_slice(label.as_bytes());
+    }
+    message.push(0);
+    message.extend_from_slice(&[0, 1, 0, 1]); // type A, class IN
+    Ok(message)
+}
+
+/// Reads the response code and the IPv4 addresses in the answer section.
+pub fn parse_response(message: &[u8]) -> Result<(u8, Vec<String>), String> {
+    let bad = || "The answer was malformed".to_owned();
+    if message.len() < 12 {
+        return Err(bad());
+    }
+    let rcode = message[3] & 0x0f;
+    let questions = u16::from_be_bytes([message[4], message[5]]);
+    let answers = u16::from_be_bytes([message[6], message[7]]);
+    let mut at = 12;
+    for _ in 0..questions {
+        at = skip_name(message, at).ok_or_else(bad)? + 4;
+    }
+    let mut addresses = Vec::new();
+    for _ in 0..answers {
+        at = skip_name(message, at).ok_or_else(bad)?;
+        let header = message.get(at..at + 10).ok_or_else(bad)?;
+        let kind = u16::from_be_bytes([header[0], header[1]]);
+        let length = u16::from_be_bytes([header[8], header[9]]) as usize;
+        at += 10;
+        let data = message.get(at..at + length).ok_or_else(bad)?;
+        if kind == 1 && length == 4 {
+            addresses.push(Ipv4Addr::new(data[0], data[1], data[2], data[3]).to_string());
+        }
+        at += length;
+    }
+    Ok((rcode, addresses))
+}
+
+/// Returns the offset just past a name, following no pointers.
+fn skip_name(message: &[u8], mut at: usize) -> Option<usize> {
+    loop {
+        let length = *message.get(at)?;
+        if length & 0xc0 == 0xc0 {
+            return Some(at + 2);
+        }
+        if length == 0 {
+            return Some(at + 1);
+        }
+        at += 1 + length as usize;
+    }
+}
+
+/// The resolver this computer sends ordinary lookups to, if it can be read.
+///
+/// On macOS that is the first name server of the first general resolver in
+/// `scutil --dns`; resolvers scoped to one domain, such as a local
+/// development server's, are left out.
+pub fn system_resolvers() -> Vec<IpAddr> {
+    let mut found: Vec<IpAddr> = Vec::new();
+    if cfg!(target_os = "macos")
+        && let Ok(output) = std::process::Command::new("/usr/sbin/scutil")
+            .arg("--dns")
+            .output()
+    {
+        found = general_resolver(&String::from_utf8_lossy(&output.stdout));
+    }
+    if found.is_empty()
+        && let Ok(text) = std::fs::read_to_string("/etc/resolv.conf")
+    {
+        for line in text.lines() {
+            if let Some(rest) = line.trim().strip_prefix("nameserver")
+                && let Ok(address) = rest.trim().parse::<IpAddr>()
+            {
+                found.push(address);
+            }
+        }
+    }
+    found.truncate(1);
+    found
+        .into_iter()
+        .map(|address| match address {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(address),
+            v4 => v4,
+        })
+        .collect()
+}
+
+/// Name servers of the first `resolver #` section that has no `domain`.
+fn general_resolver(scutil: &str) -> Vec<IpAddr> {
+    let mut section: Vec<IpAddr> = Vec::new();
+    let mut scoped = false;
+    let mut inside = false;
+    for line in scutil.lines() {
+        let line = line.trim();
+        if line.starts_with("DNS configuration (for scoped") {
+            break;
+        }
+        if line.starts_with("resolver #") {
+            if inside && !scoped && !section.is_empty() {
+                return section;
+            }
+            inside = true;
+            scoped = false;
+            section.clear();
+            continue;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            let key = key.trim();
+            if key == "domain" {
+                scoped = true;
+            } else if key.starts_with("nameserver[")
+                && let Ok(address) = value.trim().parse::<IpAddr>()
+            {
+                section.push(address);
+            }
+        }
+    }
+    if inside && !scoped {
+        section
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A response for `discord.com` with two A records, the way resolvers
+    /// write them: the answers point back at the question's name.
+    fn response(id: u16) -> Vec<u8> {
+        let mut message = build_query(id, "discord.com").unwrap();
+        message[2] = 0x81;
+        message[3] = 0x80;
+        message[7] = 2;
+        for last in [1u8, 2] {
+            message
+                .extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 162, 159, 128, last]);
+        }
+        message
+    }
+
+    #[test]
+    fn a_query_spells_the_name_in_labels() {
+        let query = build_query(0x1234, "discord.com").unwrap();
+        assert_eq!(&query[..2], &[0x12, 0x34]);
+        assert_eq!(&query[12..25], b"\x07discord\x03com\x00");
+        assert_eq!(&query[25..], &[0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn an_empty_label_is_refused() {
+        assert!(build_query(1, "discord..com").is_err());
+    }
+
+    #[test]
+    fn a_response_gives_its_addresses() {
+        let (rcode, addresses) = parse_response(&response(7)).unwrap();
+        assert_eq!(rcode, 0);
+        assert_eq!(addresses, ["162.159.128.1", "162.159.128.2"]);
+    }
+
+    #[test]
+    fn a_cut_off_response_is_malformed() {
+        let full = response(7);
+        assert!(parse_response(&full[..full.len() - 3]).is_err());
+    }
+
+    #[test]
+    fn asks_a_resolver_and_times_it() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let worker = thread::spawn(move || {
+            let mut buffer = [0u8; 512];
+            let (_, from) = server.recv_from(&mut buffer).unwrap();
+            let id = u16::from_be_bytes([buffer[0], buffer[1]]);
+            server.send_to(&response(id), from).unwrap();
+        });
+        let answer = ask(address, "discord.com", Duration::from_secs(1));
+        worker.join().unwrap();
+        assert!(answer.ms.is_some(), "{answer:?}");
+        assert_eq!(answer.addresses.len(), 2);
+    }
+
+    #[test]
+    fn a_silent_resolver_times_out() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let answer = ask(
+            server.local_addr().unwrap(),
+            "discord.com",
+            Duration::from_millis(100),
+        );
+        assert_eq!(answer.ms, None);
+        assert_eq!(answer.error.as_deref(), Some("No answer in time"));
+    }
+
+    #[test]
+    fn the_general_resolver_is_picked_over_scoped_ones() {
+        let scutil = "DNS configuration\n\nresolver #1\n  domain   : test\n  nameserver[0] : 127.0.0.1\n\nresolver #2\n  nameserver[0] : 192.168.1.1\n  nameserver[1] : 1.0.0.1\n";
+        let found = general_resolver(scutil);
+        assert_eq!(
+            found,
+            [
+                "192.168.1.1".parse::<IpAddr>().unwrap(),
+                "1.0.0.1".parse().unwrap()
+            ]
+        );
+    }
+
+    #[test]
+    fn median_of_even_and_odd_counts() {
+        assert_eq!(median(&[]), None);
+        assert_eq!(median(&[1.0, 5.0, 9.0]), Some(5.0));
+        assert_eq!(median(&[2.0, 4.0]), Some(3.0));
+    }
+}
