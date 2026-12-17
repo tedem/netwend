@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import type { Backend, DohProvider, DohResult, EncryptedDnsState } from "../types";
 
 /**
- * DNS over HTTPS for the whole Mac. Netwend writes a configuration profile
+ * DNS over HTTPS for the whole computer. Netwend writes a configuration profile
  * and opens it; macOS asks the user to install it in System Settings, so the
  * change is always the user's to make, and to undo.
  */
@@ -86,7 +86,7 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
         {installed ? <Lock className="size-4 shrink-0" aria-hidden /> : <LockOpen className="size-4 shrink-0 text-fg-3" aria-hidden />}
         <span className="flex-1">
           {installed
-            ? t("On. This Mac's lookups go to {provider} over HTTPS, where the network can't read or change them.", {
+            ? t("On. This computer's lookups go to {provider} over HTTPS, where the network can't read or change them.", {
                 provider: inUse?.name ?? t("the chosen provider"),
               })
             : state && !state.supported

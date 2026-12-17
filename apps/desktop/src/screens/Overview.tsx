@@ -517,12 +517,12 @@ function ConnectionPath({
     : running.route === "warp"
       ? usesTunnel(snapshot, running)
         ? { label: t("Netwend Tunnel"), icon: Cloud, sub: "Cloudflare WARP" }
-        : { label: "WARP", icon: Cloud, sub: running.mode === "application" ? t("local proxy") : t("whole Mac") }
+        : { label: "WARP", icon: Cloud, sub: running.mode === "application" ? t("local proxy") : t("whole computer") }
       : { label: t("Proxy"), icon: Shuffle, sub: snapshot.engine.state === "running" ? snapshot.engine.proxy : undefined };
   const source =
     running?.mode === "application"
       ? { label: nameList(enabledApps(running)), icon: AppWindow }
-      : { label: t("This Mac"), icon: Laptop };
+      : { label: t("This computer"), icon: Laptop };
 
   const reach = discord ? (discord.ok ? "ok" : "bad") : "unknown";
   const lineColor = phase === "idle" && reach !== "bad" ? "var(--color-line-2)" : reach === "ok" ? palette.ok : reach === "bad" ? palette.bad : "var(--color-line-2)";

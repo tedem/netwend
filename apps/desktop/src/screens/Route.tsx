@@ -72,7 +72,7 @@ export function Route({ backend, route }: { backend: Backend; route: string }) {
 
   return (
     <div className="flex min-h-full flex-col px-6 pt-5 pb-6">
-      <PageHeader title={t("Route")} description={t("The routers between this Mac and a host, and the delay each one adds.")} />
+      <PageHeader title={t("Route")} description={t("The routers between this computer and a host, and the delay each one adds.")} />
 
       <form onSubmit={submit} className="flex items-center gap-2">
         <input
@@ -105,7 +105,7 @@ export function Route({ backend, route }: { backend: Backend; route: string }) {
       {(hops.length > 0 || tracing || report) && (
         <section aria-label={t("Route to {host}", { host: shownHost })} aria-live="polite" className="mt-5">
           <ol className="relative">
-            <Endpoint icon={Laptop} label={t("This Mac")} detail={route === "Direct" ? t("Direct connection") : t("Through {route}", { route: t(route) })} />
+            <Endpoint icon={Laptop} label={t("This computer")} detail={route === "Direct" ? t("Direct connection") : t("Through {route}", { route: t(route) })} />
             <AnimatePresence initial={false}>
               {hops.map((hop) => (
                 <HopRow key={hop.ttl} hop={hop} slowest={slowest} delayStarts={marks.has(hop.ttl)} target={report?.address ?? null} />
@@ -256,7 +256,7 @@ function Verdict({ report, route, delayFound }: { report: TraceReport; route: st
     text =
       route === "Cloudflare WARP"
         ? t(
-            "No router answered for {count} hops in a row, so the trace stopped. WARP carries this Mac's traffic in a tunnel, which hides the routers inside it; turn WARP off to see the route your provider takes.",
+            "No router answered for {count} hops in a row, so the trace stopped. WARP carries this computer's traffic in a tunnel, which hides the routers inside it; turn WARP off to see the route your provider takes.",
             { count: report.gaveUpAfterSilence },
           )
         : t(

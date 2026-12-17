@@ -89,7 +89,7 @@ export function Diagnostics({ snapshot, backend, check, checking, onCheck, onSna
           <Tool
             icon={Search}
             title={t("DNS lookup")}
-            hint={t("Asks this Mac's resolver. A cached answer comes back fast; it shows that the name resolves.")}
+            hint={t("Asks this computer's resolver. A cached answer comes back fast; it shows that the name resolves.")}
             action={t("Look up")}
             run={(host) => backend.lookupDns(host)}
             render={(report) => <DnsResult report={report} />}
@@ -585,7 +585,7 @@ function effects(cache: NetworkCache): { title: string; does: string; after: str
     return {
       title: t("DNS cache"),
       does: isMac
-        ? t("Netwend runs dscacheutil -flushcache and restarts mDNSResponder, the part of macOS that looks up names. Every name this Mac has looked up is forgotten.")
+        ? t("Netwend runs dscacheutil -flushcache and restarts mDNSResponder, the part of macOS that looks up names. Every name this computer has looked up is forgotten.")
         : t("Netwend runs ipconfig /flushdns. Every name this computer has looked up is forgotten."),
       after: [
         t("The next visit to each site asks the DNS server again, so the first page or app connection can take a few milliseconds to a second longer."),

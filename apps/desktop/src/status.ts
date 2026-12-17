@@ -117,7 +117,7 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
         profile.mode === "application"
           ? t("Only these apps take the route. Everything else connects directly.")
           : profile.route === "warp"
-            ? t("All of this Mac's traffic goes through WARP.")
+            ? t("All of this computer's traffic goes through WARP.")
             : profile.route === "tunnel"
               ? t("Browsers and apps that follow the system proxy go through Netwend Tunnel.")
               : t("Apps set to Netwend's proxy go through it."),

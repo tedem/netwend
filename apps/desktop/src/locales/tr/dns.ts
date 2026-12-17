@@ -6,8 +6,8 @@ export const dns: Record<string, string> = {
     "Bu işlem ayarlarınızda hiçbir şeyi değiştirmez; yalnızca sistemin zaman kazanmak için tuttuğu listeleri boşaltır ve bu listeler kendiliğinden yeniden dolar. macOS önce yönetici parolanızı ister.",
   "This changes nothing in your settings: it only empties lists the system keeps to save time, and they fill again on their own. Windows may ask to allow the change first.":
     "Bu işlem ayarlarınızda hiçbir şeyi değiştirmez; yalnızca sistemin zaman kazanmak için tuttuğu listeleri boşaltır ve bu listeler kendiliğinden yeniden dolar. Windows önce değişikliğe izin vermenizi isteyebilir.",
-  "Netwend runs dscacheutil -flushcache and restarts mDNSResponder, the part of macOS that looks up names. Every name this Mac has looked up is forgotten.":
-    "Netwend, dscacheutil -flushcache komutunu çalıştırır ve macOS'ta alan adlarını çözen mDNSResponder hizmetini yeniden başlatır. Bu Mac'in daha önce çözdüğü tüm alan adları unutulur.",
+  "Netwend runs dscacheutil -flushcache and restarts mDNSResponder, the part of macOS that looks up names. Every name this computer has looked up is forgotten.":
+    "Netwend, dscacheutil -flushcache komutunu çalıştırır ve macOS'ta alan adlarını çözen mDNSResponder hizmetini yeniden başlatır. Bu bilgisayarın daha önce çözdüğü tüm alan adları unutulur.",
   "Netwend runs ipconfig /flushdns. Every name this computer has looked up is forgotten.":
     "Netwend, ipconfig /flushdns komutunu çalıştırır. Bu bilgisayarın daha önce çözdüğü tüm alan adları unutulur.",
   "The next visit to each site asks the DNS server again, so the first page or app connection can take a few milliseconds to a second longer.":
@@ -28,9 +28,9 @@ export const dns: Record<string, string> = {
     "Dosyalarınızdan, tarayıcılarınızdan ya da uygulamalarınızdan hiçbir şey silinmez ve geri alınması gereken bir ayar yoktur.",
   // DNS
   "WARP's resolver": "WARP'ın çözümleyicisi",
-  "This Mac's resolver": "Bu Mac'in çözümleyicisi",
-  "Choose the DNS servers this Mac uses, and compare how resolvers answer.":
-    "Bu Mac'in kullandığı DNS sunucularını seçin ve çözümleyicilerin nasıl yanıt verdiğini karşılaştırın.",
+  "This computer's resolver": "Bu bilgisayarın çözümleyicisi",
+  "Choose the DNS servers this computer uses, and compare how resolvers answer.":
+    "Bu bilgisayarın kullandığı DNS sunucularını seçin ve çözümleyicilerin nasıl yanıt verdiğini karşılaştırın.",
   Comparison: "Karşılaştırma",
   Comparing: "Karşılaştırılıyor",
   "Compare again": "Tekrar karşılaştır",
@@ -41,8 +41,8 @@ export const dns: Record<string, string> = {
   "Median answer time": "Medyan yanıt süresi",
   Median: "Medyan",
   Answered: "Yanıtlanan",
-  "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this Mac, so it is always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself are not affected by it.":
-    "Her çözümleyiciye aynı beş ad, UDP 53 numaralı bağlantı noktasından düz DNS ile doğrudan sorulur; açılan satırlar her birini gösterir. Popüler adlar genellikle çözümleyicinin önbelleğinden gelir; tarayıcı da aynısını görür. WARP'ınki gibi yerel bir çözümleyici bu Mac'ten yanıt verir, bu yüzden her zaman en hızlısıdır. Farklı bir DNS sunucusu yalnızca DNS üzerinden çalışan filtrelemeyi aşar; trafiğin kendisini inceleyen engellemeler bundan etkilenmez.",
+  "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this computer, so it is always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself are not affected by it.":
+    "Her çözümleyiciye aynı beş ad, UDP 53 numaralı bağlantı noktasından düz DNS ile doğrudan sorulur; açılan satırlar her birini gösterir. Popüler adlar genellikle çözümleyicinin önbelleğinden gelir; tarayıcı da aynısını görür. WARP'ınki gibi yerel bir çözümleyici bu bilgisayardan yanıt verir, bu yüzden her zaman en hızlısıdır. Farklı bir DNS sunucusu yalnızca DNS üzerinden çalışan filtrelemeyi aşar; trafiğin kendisini inceleyen engellemeler bundan etkilenmez.",
   "Fastest public": "En hızlı genel",
   "In use": "Kullanımda",
   none: "yok",
@@ -68,7 +68,7 @@ export const dns: Record<string, string> = {
   Cancel: "İptal",
   "macOS may ask for your password.": "macOS parolanızı isteyebilir.",
   "DNS cache cleared": "DNS önbelleği temizlendi",
-  "Names this Mac already looked up stay cached.": "Bu Mac'in daha önce sorguladığı adlar önbellekte kalır.",
+  "Names this computer already looked up stay cached.": "Bu bilgisayarın daha önce sorguladığı adlar önbellekte kalır.",
   "Clearing…": "Temizleniyor…",
   "Clear the DNS cache": "DNS önbelleğini temizle",
   "Restore {servers}": "Geri yükle: {servers}",
@@ -85,8 +85,8 @@ export const dns: Record<string, string> = {
   Testing: "Test ediliyor",
   "Test again": "Tekrar test et",
   "Encrypted DNS": "Şifreli DNS",
-  "On. This Mac's lookups go to {provider} over HTTPS, where the network can't read or change them.":
-    "Açık. Bu Mac'in sorguları HTTPS üzerinden {provider} ile çözülüyor; ağ bunları okuyamaz ya da değiştiremez.",
+  "On. This computer's lookups go to {provider} over HTTPS, where the network can't read or change them.":
+    "Açık. Bu bilgisayarın sorguları HTTPS üzerinden {provider} ile çözülüyor; ağ bunları okuyamaz ya da değiştiremez.",
   "the chosen provider": "seçilen sağlayıcı",
   "On Windows 11, set these servers above, then choose DNS over HTTPS in Settings, Network & internet, your connection, DNS server assignment.":
     "Windows 11'de bu sunucuları yukarıdan ayarlayın, ardından Ayarlar > Ağ ve internet > bağlantınız > DNS sunucusu ataması bölümünde HTTPS üzerinden DNS'i seçin.",
@@ -137,8 +137,8 @@ export const dns: Record<string, string> = {
     "443 numaralı bağlantı noktasına beş kez TCP bağlantısı açar ve her birinin süresini ölçer. Bu ping değil, kurulum süresidir.",
   Test: "Test et",
   "DNS lookup": "DNS sorgusu",
-  "Asks this Mac's resolver. A cached answer comes back fast; it shows that the name resolves.":
-    "Bu Mac'in çözümleyicisine sorar. Önbellekteki bir yanıt hızlı gelir; adın çözümlendiğini gösterir.",
+  "Asks this computer's resolver. A cached answer comes back fast; it shows that the name resolves.":
+    "Bu bilgisayarın çözümleyicisine sorar. Önbellekteki bir yanıt hızlı gelir; adın çözümlendiğini gösterir.",
   "Look up": "Sorgula",
   "This installation": "Bu kurulum",
   Version: "Sürüm",
@@ -206,7 +206,7 @@ export const dns: Record<string, string> = {
   Reaches: "Kapsam",
   "Chosen apps": "Seçilen uygulamalar",
   Nothing: "Hiçbiri",
-  "Whole Mac": "Tüm Mac",
+  "Whole computer": "Tüm bilgisayar",
   Voice: "Ses",
   Direct: "Doğrudan",
   Carried: "Taşınıyor",

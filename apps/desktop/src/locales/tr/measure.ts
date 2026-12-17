@@ -17,8 +17,8 @@ export const measure: Record<string, string> = {
   Pause: "Duraklat",
   Resume: "Devam et",
   Start: "Başlat",
-  "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over 2 seconds. Samples take this Mac's own route: through WARP while a whole-Mac WARP profile is on, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.":
-    "Her örnek 443 numaralı porta bir TCP bağlantısı açar: ölçülen, ICMP ping değil bağlantının kurulma süresidir. Kayıp örnek, başarısız olan ya da 2 saniyeden uzun süren bir denemedir. Örnekler bu Mac'in kendi rotasını izler: tüm Mac için bir WARP profili açıkken WARP üzerinden, değilse doğrudan. Özet değerler son bir dakikayı kapsar; uygulamadan çıktığınızda hiçbir şey saklanmaz.",
+  "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over 2 seconds. Samples take this computer's own route: through WARP while a whole-computer WARP profile is on, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.":
+    "Her örnek 443 numaralı porta bir TCP bağlantısı açar: ölçülen, ICMP ping değil bağlantının kurulma süresidir. Kayıp örnek, başarısız olan ya da 2 saniyeden uzun süren bir denemedir. Örnekler bu bilgisayarın kendi rotasını izler: tüm bilgisayar için bir WARP profili açıkken WARP üzerinden, değilse doğrudan. Özet değerler son bir dakikayı kapsar; uygulamadan çıktığınızda hiçbir şey saklanmaz.",
   "{host} over time": "{host} zaman içinde",
   Steady: "Kararlı",
   Uneven: "Dalgalı",
@@ -142,13 +142,13 @@ export const measure: Record<string, string> = {
 
   // Route
   Route: "Rota",
-  "The routers between this Mac and a host, and the delay each one adds.":
-    "Bu Mac ile bir sunucu arasındaki router'lar ve her birinin eklediği gecikme.",
+  "The routers between this computer and a host, and the delay each one adds.":
+    "Bu bilgisayar ile bir sunucu arasındaki router'lar ve her birinin eklediği gecikme.",
   "Host to trace": "Rotası çıkarılacak sunucu",
   Tracing: "İzleniyor",
   Trace: "İzle",
   "Route to {host}": "{host} rotası",
-  "This Mac": "Bu Mac",
+  "This computer": "Bu bilgisayar",
   "Direct connection": "Doğrudan bağlantı",
   "Through {route}": "{route} üzerinden",
   "Trace a host to see each router on the way and where delay builds up. It takes up to a minute.":
@@ -159,8 +159,8 @@ export const measure: Record<string, string> = {
   "Delay starts here": "Gecikme burada başlıyor",
   "1 hop": "1 atlama",
   "{count} hops": "{count} atlama",
-  "No router answered for {count} hops in a row, so the trace stopped. WARP carries this Mac's traffic in a tunnel, which hides the routers inside it; turn WARP off to see the route your provider takes.":
-    "Art arda {count} atlama boyunca hiçbir router yanıt vermediği için izleme durdu. WARP bu Mac'in trafiğini bir tünel içinde taşır ve tünelin içindeki router'ları gizler; sağlayıcınızın izlediği rotayı görmek için WARP'ı kapatın.",
+  "No router answered for {count} hops in a row, so the trace stopped. WARP carries this computer's traffic in a tunnel, which hides the routers inside it; turn WARP off to see the route your provider takes.":
+    "Art arda {count} atlama boyunca hiçbir router yanıt vermediği için izleme durdu. WARP bu bilgisayarın trafiğini bir tünel içinde taşır ve tünelin içindeki router'ları gizler; sağlayıcınızın izlediği rotayı görmek için WARP'ı kapatın.",
   "No router answered for {count} hops in a row, so the trace stopped. Many networks drop these probes while passing ordinary traffic.":
     "Art arda {count} atlama boyunca hiçbir router yanıt vermediği için izleme durdu. Birçok ağ sıradan trafiği iletirken bu yoklamaları düşürür.",
   "Reached {host} through WARP. The tunnel carries traffic to Cloudflare in one step, so the routers of your provider and Cloudflare's network don't show; turn WARP off to see them.":

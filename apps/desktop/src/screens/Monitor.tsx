@@ -56,7 +56,7 @@ export function Monitor({ monitor, route, backend }: { monitor: MonitorState; ro
 
       <p className="mt-auto pt-4 text-[11.5px] leading-relaxed text-fg-3">
         {t(
-          "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over 2 seconds. Samples take this Mac's own route: through WARP while a whole-Mac WARP profile is on, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.",
+          "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over 2 seconds. Samples take this computer's own route: through WARP while a whole-computer WARP profile is on, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.",
         )}
       </p>
     </div>

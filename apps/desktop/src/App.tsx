@@ -155,7 +155,7 @@ export default function App() {
   }, []);
 
   const current = snapshot ? status(snapshot, check, pending) : null;
-  // Netwend's own connections follow this Mac's route: only a whole-Mac WARP profile changes it.
+  // Netwend's own connections follow this computer's route: only a whole-computer WARP profile changes it.
   const running = snapshot ? activeProfile(snapshot) : undefined;
   const measuredRoute = running?.mode === "global" && running.route === "warp" ? "Cloudflare WARP" : "Direct";
   const monitor = useMonitor(snapshot ? backend.current : null, measuredRoute);
