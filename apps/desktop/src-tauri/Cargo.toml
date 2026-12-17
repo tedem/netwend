@@ -1,0 +1,37 @@
+[package]
+name = "netwend-desktop"
+description = "Desktop app for Netwend."
+version.workspace = true
+authors.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# The `_lib` suffix keeps the library name distinct from the binary name,
+# which Windows requires (rust-lang/cargo#8519).
+name = "netwend_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+directories.workspace = true
+netwend-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sys-locale = "0.3.2"
+tauri = { workspace = true, features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+ureq = { version = "3.6.0", features = ["socks-proxy"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

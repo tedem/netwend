@@ -1,0 +1,448 @@
+mod apps;
+mod backend;
+mod check;
+mod release;
+mod settings;
+mod tray;
+
+use backend::{Backend, CommandError, Snapshot, StoredFolder};
+use netwend_core::diag::{self, DnsReport, LatencyOptions, LatencyReport};
+use netwend_core::encrypted_dns::{self, EncryptedDnsState};
+use netwend_core::loaded;
+use netwend_core::netinfo;
+use settings::{OnClose, Settings, SettingsStore};
+use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+/// Passed when the system opens Netwend at login: start in the menu bar or
+/// notification area, without the window.
+const HIDDEN: &str = "--hidden";
+
+type CommandResult = Result<Snapshot, CommandError>;
+
+// Starting or stopping a WARP profile waits for WARP's client, and a
+// snapshot may stop a profile the CLI replaced, so none of these run on the
+// window's thread.
+#[tauri::command(async)]
+fn snapshot(backend: State<'_, Backend>) -> CommandResult {
+    backend.snapshot()
+}
+
+#[tauri::command(async)]
+fn start(backend: State<'_, Backend>, profile: Option<String>) -> CommandResult {
+    backend.start(profile.as_deref())
+}
+
+#[tauri::command(async)]
+fn stop(backend: State<'_, Backend>) -> CommandResult {
+    backend.stop()
+}
+
+#[tauri::command]
+fn use_profile(backend: State<'_, Backend>, name: String) -> CommandResult {
+    backend.use_profile(&name)
+}
+
+#[tauri::command(async)]
+fn stored_data(backend: State<'_, Backend>) -> Vec<StoredFolder> {
+    backend.stored_data()
+}
+
+#[tauri::command(async)]
+fn remove_data(backend: State<'_, Backend>) -> CommandResult {
+    backend.remove_data()
+}
+
+#[tauri::command(async)]
+fn installed_apps(backend: State<'_, Backend>) -> Vec<apps::InstalledApp> {
+    backend.installed_apps()
+}
+
+#[tauri::command]
+fn create_profile(
+    backend: State<'_, Backend>,
+    name: String,
+    route: netwend_core::Route,
+    apps: Vec<String>,
+) -> CommandResult {
+    backend.create_profile(&name, route, &apps)
+}
+
+#[tauri::command]
+fn set_profile_apps(backend: State<'_, Backend>, name: String, apps: Vec<String>) -> CommandResult {
+    backend.set_profile_apps(&name, &apps)
+}
+
+#[tauri::command]
+fn delete_profile(backend: State<'_, Backend>, name: String) -> CommandResult {
+    backend.delete_profile(&name)
+}
+
+// Checks each app's process first.
+#[tauri::command(async)]
+fn launch_apps(backend: State<'_, Backend>) -> Result<Vec<apps::Launched>, CommandError> {
+    backend.launch_apps()
+}
+
+// Real requests can take seconds each.
+#[tauri::command(async)]
+fn check_connection(backend: State<'_, Backend>) -> check::ConnectionCheck {
+    backend.check_connection()
+}
+
+// Network tests block while they wait, so they run off the main thread.
+#[tauri::command(async)]
+fn test_latency(host: String) -> LatencyReport {
+    diag::tcp_latency(host.trim(), &LatencyOptions::default())
+}
+
+#[tauri::command(async)]
+fn dns_settings(
+    backend: State<'_, Backend>,
+) -> Result<netwend_core::dns_settings::DnsState, CommandError> {
+    backend.dns_state()
+}
+
+#[tauri::command(async)]
+fn set_dns(
+    backend: State<'_, Backend>,
+    servers: Vec<String>,
+) -> Result<netwend_core::dns_settings::DnsState, CommandError> {
+    backend.set_dns(&servers)
+}
+
+#[tauri::command(async)]
+fn restore_dns(
+    backend: State<'_, Backend>,
+) -> Result<netwend_core::dns_settings::DnsState, CommandError> {
+    backend.restore_dns()
+}
+
+#[tauri::command(async)]
+fn encrypted_dns(backend: State<'_, Backend>) -> Result<EncryptedDnsState, CommandError> {
+    Ok(backend.encrypted_dns().state()?)
+}
+
+/// Writes the profile for `provider` and opens it in System Settings.
+#[tauri::command(async)]
+fn install_encrypted_dns(
+    backend: State<'_, Backend>,
+    provider: String,
+) -> Result<EncryptedDnsState, CommandError> {
+    let chosen = encrypted_dns::provider(&provider)
+        .ok_or_else(|| CommandError::new(4, format!("unknown provider `{provider}`")))?;
+    Ok(backend.encrypted_dns().download(chosen)?)
+}
+
+#[tauri::command(async)]
+fn remove_encrypted_dns(backend: State<'_, Backend>) -> Result<EncryptedDnsState, CommandError> {
+    Ok(backend.encrypted_dns().remove()?)
+}
+
+#[tauri::command]
+fn doh_providers() -> Vec<encrypted_dns::DohProvider> {
+    encrypted_dns::PROVIDERS.to_vec()
+}
+
+#[tauri::command(async)]
+fn test_doh(name: String) -> Vec<encrypted_dns::DohResult> {
+    encrypted_dns::test_providers(name.trim(), std::time::Duration::from_secs(4))
+}
+
+/// Measures latency under load, sending each sample to the window.
+#[tauri::command(async)]
+fn load_test(on_sample: tauri::ipc::Channel<loaded::Sample>) -> loaded::LoadReport {
+    loaded::run(&loaded::LoadOptions::default(), |sample| {
+        let _ = on_sample.send(sample);
+    })
+}
+
+#[tauri::command]
+fn settings(store: State<'_, SettingsStore>) -> Settings {
+    store.get()
+}
+
+#[tauri::command]
+fn set_settings(
+    app: tauri::AppHandle,
+    store: State<'_, SettingsStore>,
+    settings: Settings,
+) -> Result<Settings, String> {
+    tray::set_language(&app, settings.language.resolve());
+    store.set(settings)
+}
+
+/// The system's language as the app uses it: "tr" or "en".
+#[tauri::command]
+fn system_language() -> &'static str {
+    match settings::Language::System.resolve() {
+        settings::Language::Tr => "tr",
+        _ => "en",
+    }
+}
+
+/// Whether the system opens Netwend when the user logs in.
+#[tauri::command]
+fn autostart(app: tauri::AppHandle) -> Result<bool, String> {
+    app.autolaunch()
+        .is_enabled()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    let launcher = app.autolaunch();
+    let result = if enabled {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    };
+    result.map_err(|error| error.to_string())?;
+    launcher.is_enabled().map_err(|error| error.to_string())
+}
+
+/// Carries out the answer to "close or keep running?".
+/// The maker's website.
+const WEBSITE: &str = "https://tedem.dev";
+
+/// Opens the maker's website in the default browser. The address is fixed
+/// here, so the page cannot open anything else.
+#[tauri::command]
+fn open_website() -> Result<(), String> {
+    open_in_browser(WEBSITE)
+}
+
+/// The installed version and the newest one on GitHub.
+#[tauri::command]
+async fn release_info() -> release::ReleaseInfo {
+    tauri::async_runtime::spawn_blocking(release::check)
+        .await
+        .unwrap_or_else(|_| release::ReleaseInfo {
+            current: release::CURRENT.to_owned(),
+            latest: None,
+            newer: false,
+            url: None,
+        })
+}
+
+/// Opens a release page of Netwend's repository, and nothing else.
+#[tauri::command]
+fn open_release(url: String) -> Result<(), String> {
+    if !release::is_release_page(&url) {
+        return Err("Only Netwend's release pages open".into());
+    }
+    open_in_browser(&url)
+}
+
+fn open_in_browser(url: &str) -> Result<(), String> {
+    let program = if cfg!(windows) { "explorer" } else { "open" };
+    std::process::Command::new(program)
+        .arg(url)
+        .spawn()
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn close_window(app: tauri::AppHandle, quit: bool) {
+    if quit {
+        app.exit(0);
+    } else if let Some(window) = app.get_webview_window("main") {
+        tray::hide(&window);
+    }
+}
+
+/// Shows in the menu bar or notification area whether a connection is up.
+#[tauri::command]
+fn set_tray_state(app: tauri::AppHandle, connected: bool, status: String) {
+    tray::set_state(&app, connected, &status);
+}
+
+/// Clears the chosen network caches; macOS asks for a password once.
+#[tauri::command(async)]
+fn flush_caches(
+    caches: Vec<netwend_core::cache::Cache>,
+) -> Result<Vec<netwend_core::cache::Cache>, CommandError> {
+    Ok(netwend_core::cache::Flusher::default().flush(&caches)?)
+}
+
+#[tauri::command]
+fn dns_presets() -> Vec<netwend_core::dns_settings::Preset> {
+    netwend_core::dns_settings::PRESETS.to_vec()
+}
+
+/// Asks this Mac's resolver and the public ones directly, in parallel.
+#[tauri::command(async)]
+fn compare_resolvers() -> Vec<netwend_core::dns::ResolverReport> {
+    use netwend_core::dns;
+    dns::compare(
+        &dns::system_resolvers(),
+        &dns::NAMES,
+        std::time::Duration::from_secs(2),
+    )
+}
+
+/// The connection this computer uses, with the router's ping times.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NetworkReport {
+    network: netinfo::NetworkInfo,
+    router: Option<netinfo::PingReport>,
+}
+
+#[tauri::command(async)]
+fn network_info() -> NetworkReport {
+    let network = netinfo::network_info();
+    let router = network
+        .gateway
+        .as_deref()
+        .map(|gateway| netinfo::ping(gateway, 5));
+    NetworkReport { network, router }
+}
+
+#[tauri::command(async)]
+fn public_info() -> netinfo::PublicInfo {
+    netinfo::public_info(std::time::Duration::from_secs(5))
+}
+
+#[tauri::command(async)]
+fn path_mtu(host: String) -> netinfo::MtuReport {
+    netinfo::path_mtu(host.trim())
+}
+
+#[tauri::command(async)]
+fn check_ports(host: String, ports: Vec<u16>) -> Result<Vec<netinfo::PortResult>, String> {
+    if ports.is_empty() || ports.len() > 32 {
+        return Err("Choose between 1 and 32 ports.".into());
+    }
+    Ok(netinfo::check_ports(
+        host.trim(),
+        &ports,
+        std::time::Duration::from_secs(3),
+    ))
+}
+
+/// Traces the route to `host`, sending each hop to the window as it comes.
+#[tauri::command(async)]
+fn trace_route(
+    host: String,
+    on_hop: tauri::ipc::Channel<netwend_core::trace::Hop>,
+) -> netwend_core::trace::TraceReport {
+    use netwend_core::trace;
+    trace::trace(host.trim(), &trace::TraceOptions::default(), |hop| {
+        let _ = on_hop.send(hop.clone());
+    })
+}
+
+/// Times one connection to `host` on port 443, for the live monitor.
+#[tauri::command(async)]
+fn probe(host: String) -> diag::Probe {
+    diag::probe(host.trim(), 443, std::time::Duration::from_secs(2))
+}
+
+#[tauri::command(async)]
+fn lookup_dns(host: String) -> DnsReport {
+    diag::dns_lookup(host.trim())
+}
+
+pub fn run() {
+    let backend = Backend::at_default_locations().expect("cannot resolve Netwend's data folders");
+    let preferences = SettingsStore::open(&backend.data_dir());
+    tauri::Builder::default()
+        .manage(backend)
+        .manage(preferences)
+        .invoke_handler(tauri::generate_handler![
+            snapshot,
+            start,
+            stop,
+            use_profile,
+            stored_data,
+            remove_data,
+            check_connection,
+            installed_apps,
+            create_profile,
+            set_profile_apps,
+            delete_profile,
+            launch_apps,
+            test_latency,
+            lookup_dns,
+            probe,
+            compare_resolvers,
+            trace_route,
+            dns_settings,
+            set_dns,
+            restore_dns,
+            dns_presets,
+            flush_caches,
+            set_tray_state,
+            network_info,
+            public_info,
+            path_mtu,
+            check_ports,
+            encrypted_dns,
+            install_encrypted_dns,
+            remove_encrypted_dns,
+            doh_providers,
+            test_doh,
+            load_test,
+            settings,
+            set_settings,
+            system_language,
+            open_website,
+            release_info,
+            open_release,
+            autostart,
+            set_autostart,
+            close_window
+        ])
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![HIDDEN]),
+        ))
+        .setup(|app| {
+            let language = app.state::<SettingsStore>().get().language.resolve();
+            tray::install(app.handle(), language)?;
+            if std::env::args().any(|arg| arg == HIDDEN)
+                && let Some(window) = app.get_webview_window("main")
+            {
+                tray::hide(&window);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            // Closing hides the window to the menu bar or notification area,
+            // quits, or asks which, as the settings say. Quitting is also in
+            // the icon's menu (and ⌘Q on macOS).
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let app = window.app_handle();
+                match app.state::<SettingsStore>().get().on_close {
+                    OnClose::Tray => {
+                        if let Some(window) = app.get_webview_window(window.label()) {
+                            tray::hide(&window);
+                        }
+                    }
+                    OnClose::Quit => app.exit(0),
+                    // The window asks, then calls `close_window`.
+                    OnClose::Ask => {
+                        let _ = window.emit("close-requested", ());
+                    }
+                }
+            }
+            // Full screen is off; should it be entered some other way, leave it.
+            WindowEvent::Resized(_) if window.is_fullscreen().unwrap_or(false) => {
+                let _ = window.set_fullscreen(false);
+            }
+            _ => {}
+        })
+        .build(tauri::generate_context!())
+        .expect("error while starting Netwend")
+        .run(|app, event| match event {
+            RunEvent::Exit => app.state::<Backend>().shut_down(),
+            // A click on the Dock icon, or opening the app again, brings the
+            // window back.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => tray::show(app),
+            _ => {}
+        });
+}

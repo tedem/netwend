@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Desktop app for macOS and Windows, with a menu bar or notification area icon that shows whether a connection is up.
+- Profiles that send chosen apps, or the whole computer, through Cloudflare WARP or a local proxy, and put every setting back when turned off.
+- Monitor: latency, jitter, packet loss and the 95th percentile to several hosts at once, and a latency-under-load (bufferbloat) test with a grade.
+- Network: interface, router ping, DHCP, DNS, MTU, tunnels, the public address and location, the largest packet that passes, and open ports on any host.
+- Route: the routers on the way to a host, and where delay starts.
+- DNS: compare resolvers, switch this Mac's DNS servers and put them back, and turn on encrypted DNS (DNS over HTTPS) with a macOS profile.
+- Diagnostics: connection checks, timing tests, and clearing the DNS and local network caches after a warning that says what each does.
+- Settings: light, dark or system theme; the window texture and its strength; what the close button does; opening at login; English and Turkish, following the system's language.
+- About: the maker, and whether a newer release is out on GitHub.
+- The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.

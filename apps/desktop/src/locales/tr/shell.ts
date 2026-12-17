@@ -1,0 +1,185 @@
+/** Turkish for the shell screens, keyed by the English text. */
+export const shell: Record<string, string> = {
+  About: "Hakkında",
+  Version: "Sürüm",
+  "Get v{version}": "v{version} sürümünü indir",
+  "Checking GitHub for the latest version…": "En son sürüm GitHub'da kontrol ediliyor…",
+  "Installed: v{current}. Latest version unknown.": "Yüklü: v{current}. En son sürüm bilinmiyor.",
+  "Installed: v{current}. A new version is out: v{latest}.": "Yüklü: v{current}. Yeni sürüm var: v{latest}.",
+  "Installed: v{current}. This is the latest version.": "Yüklü: v{current}. En son sürümü kullanıyorsunuz.",
+  "Made by": "Yapımcı",
+  // Sections
+  "Overview": "Genel Bakış",
+  "Monitor": "İzleme",
+  "Network": "Ağ",
+  "Route": "Rota",
+  "DNS": "DNS",
+  "Profiles": "Profiller",
+  "Diagnostics": "Tanılama",
+  "Settings": "Ayarlar",
+  "Sections": "Bölümler",
+  "(measuring)": "(ölçülüyor)",
+
+  // App
+  "Settings weren't saved": "Ayarlar kaydedilemedi",
+  "The connection check didn't run": "Bağlantı kontrolü çalışmadı",
+  "The apps didn't open": "Uygulamalar açılamadı",
+  "That didn't work": "İşlem başarısız oldu",
+  "Disconnecting": "Bağlantı kesiliyor",
+  "Netwend can't read its settings": "Netwend ayarlarını okuyamıyor",
+  "Fix the config file, then check again. Nothing on your system was changed.":
+    "Yapılandırma dosyasını düzeltip yeniden kontrol edin. Sisteminizde hiçbir şey değiştirilmedi.",
+  "Check again": "Yeniden kontrol et",
+  "Loading": "Yükleniyor",
+
+  // Status
+  "Direct": "Doğrudan",
+  "Netwend proxy": "Netwend proxy",
+  "Netwend is off": "Netwend kapalı",
+  "WARP is active for {apps}": "WARP etkin: {apps}",
+  "WARP is active": "WARP etkin",
+  "Proxy is active for {apps}": "Proxy etkin: {apps}",
+  "Proxy is active": "Proxy etkin",
+  "Connecting": "Bağlanıyor",
+  "This takes a few seconds.": "Bu birkaç saniye sürer.",
+  "Checking": "Kontrol ediliyor",
+  "Asking Discord and the wider internet.": "Discord'a ve genel internete soruluyor.",
+  "Interrupted": "Kesildi",
+  "WARP isn't connected": "WARP bağlı değil",
+  'WARP reports "{status}". Open the WARP app, or connect again.':
+    'WARP durumu: "{status}". WARP uygulamasını açın ya da yeniden bağlanın.',
+  "Offline": "Çevrimdışı",
+  "No connection": "Bağlantı yok",
+  "Neither Discord nor the wider internet answered. Check your network.":
+    "Ne Discord ne de genel internet yanıt verdi. Ağınızı kontrol edin.",
+  "Every app connects directly.": "Tüm uygulamalar doğrudan bağlanıyor.",
+  "Every app connects directly, and Discord doesn't answer that way. Connect through WARP.":
+    "Tüm uygulamalar doğrudan bağlanıyor ve Discord bu yolla yanıt vermiyor. WARP üzerinden bağlanın.",
+  "Connected": "Bağlı",
+  "Only these apps take the route. Everything else connects directly.":
+    "Bu rotayı yalnızca bu uygulamalar kullanıyor. Geri kalan her şey doğrudan bağlanıyor.",
+  "All of this Mac's traffic goes through WARP.": "Bu Mac'in tüm trafiği WARP üzerinden geçiyor.",
+  "Apps set to Netwend's proxy go through it.": "Netwend proxy'sini kullanacak şekilde ayarlanan uygulamalar onun üzerinden geçiyor.",
+  "Blocked": "Engellendi",
+  "The internet works, but Discord doesn't answer through WARP.": "İnternet çalışıyor, ancak Discord WARP üzerinden yanıt vermiyor.",
+  "The internet works, but Discord doesn't answer through the proxy. Try WARP.":
+    "İnternet çalışıyor, ancak Discord proxy üzerinden yanıt vermiyor. WARP'ı deneyin.",
+
+  // Profile descriptions
+  "Off": "Kapalı",
+  "WARP, whole computer": "WARP, tüm bilgisayar",
+  "Proxy": "Proxy",
+  "WARP, chosen apps": "WARP, seçili uygulamalar",
+  "Proxy, chosen apps": "Proxy, seçili uygulamalar",
+  "Global": "Genel",
+  "Per app": "Uygulama bazlı",
+  "Rules": "Kurallar",
+  "{first} and {second}": "{first} ve {second}",
+  "{first}, {second} and {count} more": "{first}, {second} ve {count} tane daha",
+  "Needs Cloudflare WARP. Install it from 1.1.1.1, open it once and finish its setup.":
+    "Cloudflare WARP gerekli. 1.1.1.1 adresinden yükleyin, bir kez açıp kurulumunu tamamlayın.",
+  "Every app connects directly. Netwend changes nothing.": "Tüm uygulamalar doğrudan bağlanır. Netwend hiçbir şeyi değiştirmez.",
+  "All of this computer's traffic goes through WARP, voice and video included. Turning off puts your WARP settings back.":
+    "Bu bilgisayarın sesli ve görüntülü görüşmeler dahil tüm trafiği WARP üzerinden geçer. Kapattığınızda WARP ayarlarınız eski haline döner.",
+  "Apps you point at Netwend's proxy go through it. Everything else connects directly. Carries no voice.":
+    "Netwend proxy'sine yönlendirdiğiniz uygulamalar onun üzerinden geçer. Geri kalan her şey doğrudan bağlanır. Ses taşımaz.",
+  "Netwend opens {apps} through WARP. Everything else connects directly. Messages work; voice usually needs the whole-computer WARP.":
+    "Netwend şunları WARP üzerinden açar: {apps}. Geri kalan her şey doğrudan bağlanır. Mesajlar çalışır; ses için genellikle tüm bilgisayarda WARP gerekir.",
+  "Netwend opens {apps} through its proxy. Everything else connects directly. Carries no voice.":
+    "Netwend şunları kendi proxy'si üzerinden açar: {apps}. Geri kalan her şey doğrudan bağlanır. Ses taşımaz.",
+  "Not available yet.": "Henüz kullanılamıyor.",
+
+  // Shared controls
+  "Copied": "Kopyalandı",
+  "Copy": "Kopyala",
+  "Close": "Kapat",
+  "Search apps": "Uygulama ara",
+  "Looking for apps": "Uygulamalar aranıyor",
+  "No app matches.": "Eşleşen uygulama yok.",
+  "Works with Netwend": "Netwend ile çalışır",
+  "May ignore the route": "Rotayı yok sayabilir",
+
+  // Overview
+  "Opening {apps}": "Açılıyor: {apps}",
+  "Connecting to WARP": "WARP'a bağlanılıyor",
+  "Starting the proxy": "Proxy başlatılıyor",
+  "Disconnect": "Bağlantıyı kes",
+  "Choose Proxy, WARP or Apps below": "Aşağıdan Proxy, WARP veya Uygulamalar'ı seçin",
+  "Connect": "Bağlan",
+  "Switch to {name}": "{name} profiline geç",
+  "Open apps": "Uygulamaları aç",
+  "Reachable": "Erişilebilir",
+  "No answer": "Yanıt yok",
+  "Response": "Yanıt süresi",
+  "WARP": "WARP",
+  "Apps": "Uygulamalar",
+  "Netwend stays out of the way. Every app connects as it normally would.":
+    "Netwend devreye girmez. Tüm uygulamalar her zamanki gibi bağlanır.",
+  "A local proxy on this Mac. Only apps set to use it go through it, and it carries TCP only, so no voice.":
+    "Bu Mac'te yerel bir proxy. Yalnızca onu kullanacak şekilde ayarlanan uygulamalar üzerinden geçer; yalnızca TCP taşıdığı için ses taşımaz.",
+  "Cloudflare WARP carries all of this Mac's traffic, voice and video included. Turning it off puts your WARP settings back.":
+    "Cloudflare WARP, sesli ve görüntülü görüşmeler dahil bu Mac'in tüm trafiğini taşır. Kapattığınızda WARP ayarlarınız eski haline döner.",
+  "Only the apps in the profile take the route; Netwend opens them for you. Everything else connects directly.":
+    "Rotayı yalnızca profildeki uygulamalar kullanır; Netwend onları sizin için açar. Geri kalan her şey doğrudan bağlanır.",
+  "(on now)": "(şu an açık)",
+  "App profile": "Uygulama profili",
+  "More about this route": "Bu rota hakkında daha fazla bilgi",
+  "local proxy": "yerel proxy",
+  "whole Mac": "tüm Mac",
+  "This Mac": "Bu Mac",
+  "Connection path": "Bağlantı yolu",
+  "Path": "Yol",
+  "Discord": "Discord",
+  "Internet": "İnternet",
+  "WARP proxy": "WARP proxy",
+  "Not installed": "Yüklü değil",
+  "Listening": "Dinliyor",
+  "Connectivity": "Bağlantı durumu",
+  "just now": "az önce",
+  "{count}s ago": "{count} sn önce",
+  "{count}m ago": "{count} dk önce",
+
+  // Settings
+  "How Netwend looks, and how it starts and closes.": "Netwend'in görünümü, açılışı ve kapanışı.",
+  "Appearance": "Görünüm",
+  "Language": "Dil",
+  "System uses Turkish when your computer is in Turkish, and English otherwise.":
+    "Sistem seçeneği, bilgisayarınız Türkçe ise Türkçe, değilse İngilizce kullanır.",
+  "System": "Sistem",
+  "Theme": "Tema",
+  "System follows your computer's light or dark setting as it changes.":
+    "Sistem seçeneği, bilgisayarınızın açık veya koyu ayarını değiştikçe izler.",
+  "Light": "Açık",
+  "Dark": "Koyu",
+  "Texture": "Doku",
+  "A fine grain, like a matte surface.": "Mat bir yüzeydeki gibi ince bir pürüz.",
+  "Whole window": "Tüm pencere",
+  "Sidebar only": "Yalnızca kenar çubuğu",
+  "Texture strength": "Doku yoğunluğu",
+  "From barely there to clearly grainy.": "Belli belirsizden belirgine.",
+  "Closing the window": "Pencereyi kapatma",
+  "When you close the window": "Pencereyi kapattığınızda",
+  "Ask each time": "Her seferinde sor",
+  "Netwend asks which you want, and can remember it.": "Netwend hangisini istediğinizi sorar ve seçiminizi hatırlayabilir.",
+  "Keep running in the menu bar": "Menü çubuğunda çalışmaya devam et",
+  "Keep running in the notification area": "Bildirim alanında çalışmaya devam et",
+  "A running profile keeps working; the icon opens the window again or quits.":
+    "Çalışan profil çalışmayı sürdürür; simge pencereyi yeniden açar veya uygulamadan çıkar.",
+  "Quit Netwend": "Netwend'den çık",
+  "Stops a running profile and puts your settings back.": "Çalışan profili durdurur ve ayarlarınızı eski haline getirir.",
+  "Startup": "Başlangıç",
+  "Open when you log in": "Oturum açtığınızda başlat",
+  "Open when you sign in": "Oturum açtığınızda başlat",
+  "Starts in the menu bar, without the window.": "Pencere açılmadan menü çubuğunda başlar.",
+  "Starts in the notification area, without the window.": "Pencere açılmadan bildirim alanında başlar.",
+  "Open at login": "Oturum açılışında başlat",
+  "{value} percent": "yüzde {value}",
+  "Keep Netwend running?": "Netwend çalışmaya devam etsin mi?",
+  "In the menu bar, a running profile keeps working and the icon brings the window back. Quitting stops it and puts your settings back.":
+    "Menü çubuğundayken çalışan profil çalışmayı sürdürür ve simge pencereyi geri getirir. Çıkarsanız profil durur ve ayarlarınız eski haline döner.",
+  "In the notification area, a running profile keeps working and the icon brings the window back. Quitting stops it and puts your settings back.":
+    "Bildirim alanındayken çalışan profil çalışmayı sürdürür ve simge pencereyi geri getirir. Çıkarsanız profil durur ve ayarlarınız eski haline döner.",
+  "Remember my choice; change it in Settings": "Seçimimi hatırla; Ayarlar'dan değiştirebilirsiniz",
+  "Quit": "Çık",
+  "Keep running": "Çalışmaya devam et",
+};

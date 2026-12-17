@@ -1,0 +1,353 @@
+// Mirrors the Rust types in src-tauri/src/backend.rs and check.rs.
+
+export type Mode = "direct" | "global" | "application" | "rule-based";
+
+/**
+ * How a global profile carries traffic: Netwend's local proxy ("direct") or
+ * Cloudflare WARP for the whole computer ("warp").
+ */
+export type Route = "direct" | "warp";
+
+export type EngineState =
+  | { state: "stopped" }
+  | { state: "running"; profile: string; mode: Mode; proxy?: string };
+
+export interface AppRule {
+  name: string;
+  executable: string;
+  enabled: boolean;
+}
+
+export interface Profile {
+  name: string;
+  mode: Mode;
+  route: Route;
+  apps: AppRule[];
+}
+
+export interface Snapshot {
+  engine: EngineState;
+  adapter: string;
+  activeProfile: string;
+  profiles: Profile[];
+  /** Whether Cloudflare WARP's client is installed, for WARP profiles. */
+  warpInstalled: boolean;
+  configPath: string;
+  configExists: boolean;
+  statePath: string;
+  version: string;
+}
+
+export interface CommandError {
+  code: number;
+  message: string;
+}
+
+export interface LatencyReport {
+  host: string;
+  port: number;
+  address: string | null;
+  /** One entry per attempt, in order; null is a failed attempt. */
+  samplesMs: (number | null)[];
+  sent: number;
+  connected: number;
+  stats: { minMs: number; avgMs: number; maxMs: number; jitterMs: number } | null;
+  error: string | null;
+}
+
+export interface DnsReport {
+  host: string;
+  elapsedMs: number;
+  addresses: string[];
+  error: string | null;
+}
+
+/** One of Netwend's folders on this computer. */
+export interface StoredFolder {
+  path: string;
+  bytes: number;
+}
+
+export interface WarpStatus {
+  installed: boolean;
+  connected: boolean;
+  /** WARP's own word for its state, such as "Connected". */
+  status: string;
+  mode: string | null;
+  /** Netwend turned WARP on and will put the previous settings back. */
+  turnedOnByNetwend: boolean;
+}
+
+export interface TargetCheck {
+  name: string;
+  host: string;
+  ok: boolean;
+  ms: number | null;
+  error: string | null;
+}
+
+/** Real HTTPS requests, sent the way the running profile carries traffic. */
+export interface ConnectionCheck {
+  path: "direct" | "proxy";
+  targets: TargetCheck[];
+  warp: WarpStatus | null;
+  /** Milliseconds since the Unix epoch. */
+  checkedAt: number;
+}
+
+/** An app on this computer the user can add to a profile. */
+export interface InstalledApp {
+  name: string;
+  path: string;
+  /** Built on Chromium or Electron, so it takes the proxy Netwend gives it. */
+  proxyAware: boolean;
+}
+
+/** What happened when Netwend opened one of a profile's apps. */
+export interface Launched {
+  name: string;
+  ok: boolean;
+  message: string;
+}
+
+/** One timed connection to a host, for the live monitor. */
+export interface Probe {
+  host: string;
+  address: string | null;
+  /** Connection setup time; null when the attempt failed. */
+  ms: number | null;
+  error: string | null;
+  /** The attempt ran out of time rather than being refused. */
+  timedOut: boolean;
+}
+
+/** One router on the way to a host. */
+export interface Hop {
+  ttl: number;
+  /** null when no router answered at this distance. */
+  address: string | null;
+  samplesMs: (number | null)[];
+}
+
+export interface TraceReport {
+  host: string;
+  address: string | null;
+  hops: Hop[];
+  reached: boolean;
+  /** Cut short after this many silent hops in a row. */
+  gaveUpAfterSilence: number | null;
+  error: string | null;
+}
+
+export interface DnsAnswer {
+  name: string;
+  ms: number | null;
+  addresses: string[];
+  /** 0 is success, 3 is "no such name". */
+  rcode: number | null;
+  error: string | null;
+}
+
+/** One resolver, asked directly for the same names as the others. */
+export interface ResolverReport {
+  name: string;
+  address: string;
+  /** The resolver this Mac uses now. */
+  system: boolean;
+  answers: DnsAnswer[];
+  medianMs: number | null;
+  answered: number;
+}
+
+/** A public resolver offered as a one-click choice. */
+export interface DnsPreset {
+  id: string;
+  name: string;
+  servers: [string, string];
+  note: string;
+}
+
+/** What a network service had before Netwend first changed its DNS. */
+export interface SavedDns {
+  service: string;
+  /** Empty: the servers came from the network. */
+  servers: string[];
+}
+
+/** dns: names already looked up. neighbors: local devices' addresses (ARP). */
+export type NetworkCache = "dns" | "neighbors";
+
+export interface DnsState {
+  supported: boolean;
+  /** The network service the default route uses, such as "Wi-Fi". */
+  service: string | null;
+  /** Set by hand; empty when they come from the network. */
+  servers: string[];
+  /** What Restore puts back, while a change of Netwend's is in place. */
+  saved: SavedDns | null;
+}
+
+export interface Backend {
+  snapshot(): Promise<Snapshot>;
+  start(profile: string): Promise<Snapshot>;
+  stop(): Promise<Snapshot>;
+  useProfile(name: string): Promise<Snapshot>;
+  /** Netwend's folders on this computer, with their sizes. */
+  storedData(): Promise<StoredFolder[]>;
+  /** Stops the engine and deletes every folder `storedData` lists. */
+  removeData(): Promise<Snapshot>;
+  checkConnection(): Promise<ConnectionCheck>;
+  installedApps(): Promise<InstalledApp[]>;
+  /** Adds a profile that carries only `apps`, through the proxy or WARP. */
+  createProfile(name: string, route: Route, apps: string[]): Promise<Snapshot>;
+  setProfileApps(name: string, apps: string[]): Promise<Snapshot>;
+  deleteProfile(name: string): Promise<Snapshot>;
+  /** Opens the running profile's apps pointed at its route. */
+  launchApps(): Promise<Launched[]>;
+  testLatency(host: string): Promise<LatencyReport>;
+  lookupDns(host: string): Promise<DnsReport>;
+  /** Times one TCP connection to port 443 of `host`. */
+  probe(host: string): Promise<Probe>;
+  compareResolvers(): Promise<ResolverReport[]>;
+  /** Traces the route to `host`; `onHop` hears each hop as it comes in. */
+  traceRoute(host: string, onHop: (hop: Hop) => void): Promise<TraceReport>;
+  dnsPresets(): Promise<DnsPreset[]>;
+  dnsSettings(): Promise<DnsState>;
+  /** Sets this computer's DNS servers; an empty list means the network's own. */
+  setDns(servers: string[]): Promise<DnsState>;
+  restoreDns(): Promise<DnsState>;
+  /** Clears network caches; returns the ones cleared. macOS asks for a password. */
+  flushCaches(caches: NetworkCache[]): Promise<NetworkCache[]>;
+  /** The connection in use, and the router's ping times. */
+  networkInfo(): Promise<NetworkReport>;
+  /** The address websites see, as Cloudflare reports it. */
+  publicInfo(): Promise<PublicInfo>;
+  /** The largest packet that reaches `host` without being split. */
+  pathMtu(host: string): Promise<MtuReport>;
+  /** Tries a TCP connection to each port of `host`. */
+  checkPorts(host: string, ports: number[]): Promise<PortResult[]>;
+  /** Whether Netwend's encrypted DNS profile is installed (macOS). */
+  encryptedDns(): Promise<EncryptedDnsState>;
+  /** Writes the profile for a provider and opens it for approval in System Settings. */
+  installEncryptedDns(provider: string): Promise<EncryptedDnsState>;
+  /** Removes Netwend's profile; macOS asks for a password. */
+  removeEncryptedDns(): Promise<EncryptedDnsState>;
+  dohProviders(): Promise<DohProvider[]>;
+  /** Asks each provider for `name` over HTTPS. */
+  testDoh(name: string): Promise<DohResult[]>;
+  /** Latency while idle, then while downloading and uploading; `onSample` hears each sample. */
+  loadTest(onSample: (sample: LoadSample) => void): Promise<LoadReport>;
+  /** The app's own preferences. */
+  settings(): Promise<AppSettings>;
+  setSettings(settings: AppSettings): Promise<AppSettings>;
+  /** The installed version and the newest one published on GitHub. */
+  releaseInfo(): Promise<ReleaseInfo>;
+  /** Opens a release page of Netwend's repository. */
+  openRelease(url: string): Promise<void>;
+  /** Opens https://tedem.dev in the default browser. */
+  openWebsite(): Promise<void>;
+  /** The system's language as the app uses it. */
+  systemLanguage(): Promise<"en" | "tr">;
+  /** Whether the system opens Netwend at login. */
+  autostart(): Promise<boolean>;
+  setAutostart(enabled: boolean): Promise<boolean>;
+  /** Answers the close question: quit, or keep running in the menu bar. */
+  closeWindow(quit: boolean): Promise<void>;
+  /** Hears the close button while the settings say to ask. */
+  onCloseRequested(handler: () => void): Promise<() => void>;
+  /** Shows in the menu bar or notification area whether a connection is up. */
+  setTrayState(connected: boolean, status: string): Promise<void>;
+}
+
+export type NetInterface = {
+  name: string;
+  kind: string;
+  mtu: number | null;
+  ipv4: string | null;
+  prefix: number | null;
+  ipv6: boolean;
+};
+
+export type NetworkInfo = {
+  supported: boolean;
+  interface: NetInterface | null;
+  gateway: string | null;
+  dhcp: { server: string | null; leaseSeconds: number | null } | null;
+  dns: string[];
+  internetVia: string | null;
+  tunnels: { name: string; address: string | null; mtu: number | null }[];
+  error: string | null;
+};
+
+export type PingReport = {
+  host: string;
+  sent: number;
+  received: number;
+  stats: { minMs: number; avgMs: number; maxMs: number; jitterMs: number } | null;
+  error: string | null;
+};
+
+export type NetworkReport = { network: NetworkInfo; router: PingReport | null };
+
+export type PublicInfo = {
+  ip: string | null;
+  country: string | null;
+  colo: string | null;
+  warp: boolean | null;
+  error: string | null;
+};
+
+export type MtuReport = { host: string; mtu: number | null; error: string | null };
+
+export type PortResult = { port: number; open: boolean; ms: number | null; error: string | null };
+
+export type DohProvider = { id: string; name: string; url: string; servers: string[]; note: string };
+
+export type EncryptedDnsState = { supported: boolean; installed: string | null; downloaded: string | null };
+
+export type DohResult = { id: string; name: string; url: string; ms: number | null; addresses: string[]; error: string | null };
+
+export type LoadPhase = "idle" | "download" | "upload";
+
+export type LoadSample = { phase: LoadPhase; atMs: number; ms: number | null };
+
+export type LoadPhaseResult = {
+  phase: LoadPhase;
+  medianMs: number | null;
+  p90Ms: number | null;
+  lost: number;
+  samples: number;
+  mbps: number | null;
+};
+
+export type LoadReport = {
+  idle: LoadPhaseResult;
+  download: LoadPhaseResult;
+  upload: LoadPhaseResult;
+  addedMs: number | null;
+  grade: string | null;
+  rpm: number | null;
+  error: string | null;
+};
+
+export type Theme = "system" | "light" | "dark";
+export type Grain = "window" | "sidebar" | "off";
+export type OnClose = "ask" | "tray" | "quit";
+/** What is known about Netwend's releases on GitHub. */
+export type ReleaseInfo = {
+  current: string;
+  /** null when GitHub could not say (no release yet, offline). */
+  latest: string | null;
+  newer: boolean;
+  url: string | null;
+};
+
+export type AppSettings = {
+  /** "system" picks Turkish on a Turkish system and English otherwise. */
+  language: "system" | "en" | "tr";
+  theme: Theme;
+  grain: Grain;
+  /** How strong the grain is, 0 to 100. */
+  grainStrength: number;
+  onClose: OnClose;
+};
