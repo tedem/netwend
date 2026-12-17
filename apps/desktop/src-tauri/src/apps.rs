@@ -47,13 +47,19 @@ pub enum Outcome {
     Failed,
 }
 
-/// The apps in the usual folders, sorted by name. On Windows, the apps that
-/// install themselves for the user through Squirrel, Discord among them.
+/// The apps in the usual folders, sorted by name. On Windows, the programs
+/// in the Start menu, and the apps that install themselves for the user
+/// through Squirrel, Discord among them.
 pub fn installed() -> Vec<InstalledApp> {
-    let paths: Vec<PathBuf> = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA")
+    let mut found: Vec<InstalledApp> = if cfg!(windows) {
+        let mut apps: Vec<InstalledApp> = std::env::var_os("LOCALAPPDATA")
             .map(|local| squirrel_apps(Path::new(&local)))
             .unwrap_or_default()
+            .iter()
+            .map(|path| describe(path))
+            .collect();
+        apps.extend(start_menu_apps());
+        apps
     } else {
         roots()
             .iter()
@@ -61,12 +67,84 @@ pub fn installed() -> Vec<InstalledApp> {
             .flat_map(|entries| entries.flatten())
             .map(|entry| entry.path())
             .filter(|path| is_app_bundle(path))
+            .map(|path| describe(&path))
             .collect()
     };
-    let mut found: Vec<InstalledApp> = paths.iter().map(|path| describe(path)).collect();
+    // The same program can have several shortcuts: the first one stays.
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|app| seen.insert(app.path.to_lowercase()));
     found.sort_by_key(|app| app.name.to_lowercase());
-    found.dedup_by(|a, b| a.path == b.path);
     found
+}
+
+/// Lists the Start menu's shortcuts, the user's and everyone's, with the
+/// programs they open, as `[{"name":"Google Chrome","path":"C:\\...\\chrome.exe"}]`.
+const START_MENU: &str = r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$shell = New-Object -ComObject WScript.Shell
+$folders = @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs")
+$found = @(Get-ChildItem -Path $folders -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
+  [pscustomobject]@{ name = $_.BaseName; path = $shell.CreateShortcut($_.FullName).TargetPath }
+})
+ConvertTo-Json -Compress -InputObject $found"#;
+
+/// The programs the Start menu opens.
+fn start_menu_apps() -> Vec<InstalledApp> {
+    let mut command = Command::new("powershell");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", START_MENU]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // no console window
+    }
+    let Ok(output) = command.output() else {
+        return Vec::new();
+    };
+    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    shortcut_apps(&String::from_utf8_lossy(&output.stdout), &windows)
+        .into_iter()
+        // A Squirrel app's folder: `squirrel_apps` finds its newest copy.
+        .filter(|(_, path)| {
+            path.parent()
+                .is_some_and(|folder| !folder.join("Update.exe").is_file())
+        })
+        .filter(|(_, path)| path.is_file())
+        .map(|(name, path)| InstalledApp {
+            proxy_aware: proxy_aware(&path),
+            path: path.display().to_string(),
+            name,
+        })
+        .collect()
+}
+
+/// The programs in [`START_MENU`]'s list worth offering: shortcuts to an
+/// `.exe`, without uninstallers, Windows' own tools in `windows`, and
+/// Squirrel's updater, which [`squirrel_apps`] finds the apps of.
+fn shortcut_apps(json: &str, windows: &str) -> Vec<(String, PathBuf)> {
+    let windows = format!("{}\\", windows.trim_end_matches(['\\', '/']).to_lowercase());
+    #[derive(serde::Deserialize)]
+    struct Shortcut {
+        name: String,
+        path: Option<String>,
+    }
+    let shortcuts: Vec<Shortcut> = serde_json::from_str(json.trim()).unwrap_or_default();
+    shortcuts
+        .into_iter()
+        .filter_map(|shortcut| {
+            let path = shortcut.path?;
+            // By hand rather than with `Path`, so the tests read Windows
+            // paths the same way on every system.
+            let file = path.rsplit(['\\', '/']).next()?.to_lowercase();
+            let name = shortcut.name.to_lowercase();
+            let wanted = file.ends_with(".exe")
+                && !path.to_lowercase().starts_with(&windows)
+                && file != "update.exe"
+                && !file.starts_with("unins")
+                && !["uninstall", "kaldır"]
+                    .iter()
+                    .any(|word| name.contains(word));
+            wanted.then(|| (shortcut.name, PathBuf::from(path)))
+        })
+        .collect()
 }
 
 fn roots() -> Vec<PathBuf> {
@@ -161,6 +239,22 @@ fn proxy_aware(app: &Path) -> bool {
         .is_some_and(|folder| folder.join("Update.exe").is_file())
     {
         return true;
+    }
+    // On Windows, Chromium and Electron leave these beside the program.
+    if app
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    {
+        let folder = app.parent().unwrap_or(app);
+        return [
+            "v8_context_snapshot.bin",
+            "resources.pak",
+            "chrome_proxy.exe",
+            "msedge_proxy.exe",
+            "chrome_elf.dll",
+        ]
+        .iter()
+        .any(|file| folder.join(file).is_file());
     }
     let Ok(frameworks) = fs::read_dir(app.join("Contents/Frameworks")) else {
         return false;
@@ -541,6 +635,34 @@ mod tests {
         );
         assert_eq!(describe(&found[0]).name, "Discord");
         assert!(describe(&found[0]).proxy_aware);
+    }
+
+    #[test]
+    fn start_menu_shortcuts_offer_programs_only() {
+        let json = r#"[
+            {"name":"Google Chrome","path":"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"},
+            {"name":"Discord","path":"C:\\Users\\a\\AppData\\Local\\Discord\\Update.exe"},
+            {"name":"Uninstall Steam","path":"C:\\Program Files\\Steam\\uninstall.exe"},
+            {"name":"Notepad++ Kaldır","path":"C:\\Program Files\\Notepad++\\notepad++.exe"},
+            {"name":"Read me","path":"C:\\Program Files\\Tool\\readme.txt"},
+            {"name":"Task Manager","path":"C:\\Windows\\system32\\taskmgr.exe"},
+            {"name":"Settings","path":null}
+        ]"#;
+        let found = shortcut_apps(json, r"C:\Windows");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, "Google Chrome");
+        assert!(found[0].1.to_string_lossy().ends_with("chrome.exe"));
+        assert!(shortcut_apps("not json", r"C:\Windows").is_empty());
+    }
+
+    #[test]
+    fn an_electron_program_on_windows_takes_the_proxy_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Slack.exe");
+        fs::write(&app, "").unwrap();
+        assert!(!proxy_aware(&app));
+        fs::write(dir.path().join("v8_context_snapshot.bin"), "").unwrap();
+        assert!(proxy_aware(&app));
     }
 
     #[test]

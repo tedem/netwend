@@ -586,9 +586,20 @@ fn app_rules(paths: &[String]) -> Result<Vec<AppRule>, CommandError> {
     if paths.is_empty() {
         return Err(CommandError::new(4, "Choose at least one app"));
     }
+    // On Windows a program's name comes from its Start menu shortcut, such
+    // as "Google Chrome" for `chrome.exe`.
+    let known = if cfg!(windows) {
+        crate::apps::installed()
+    } else {
+        Vec::new()
+    };
     let mut rules: Vec<AppRule> = Vec::new();
     for path in paths {
-        let app = crate::apps::describe(Path::new(path));
+        let app = known
+            .iter()
+            .find(|app| app.path.eq_ignore_ascii_case(path))
+            .cloned()
+            .unwrap_or_else(|| crate::apps::describe(Path::new(path)));
         if rules.iter().any(|rule| rule.name == app.name) {
             continue;
         }

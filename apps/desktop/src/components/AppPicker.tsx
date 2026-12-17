@@ -103,7 +103,7 @@ export function AppList({
     // Apps already in the profile stay listed even if they moved.
     const missing = chosen
       .filter((path) => !list.some((app) => app.path === path))
-      .map((path) => ({ name: path.split("/").pop()!.replace(/\.app$/, ""), path, proxyAware: true }));
+      .map((path) => ({ name: path.split(/[\\/]/).pop()!.replace(/\.(app|exe)$/i, ""), path, proxyAware: true }));
     return [...missing, ...list].filter((app) => app.name.toLowerCase().includes(needle));
   }, [apps, chosen, query]);
 
