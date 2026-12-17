@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "netwend-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clap",
  "netwend-core",
@@ -1944,7 +1944,7 @@ dependencies = [
 
 [[package]]
 name = "netwend-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "directories",
  "serde",
@@ -1956,7 +1956,7 @@ dependencies = [
 
 [[package]]
 name = "netwend-desktop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "directories",
  "netwend-core",
