@@ -18,7 +18,6 @@
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
@@ -221,7 +220,7 @@ impl SystemProxy {
             applescript_escape(&script),
             applescript_escape(service)
         );
-        let output = Command::new(osascript)
+        let output = crate::process::command(osascript)
             .args(["-e", &script])
             .output()
             .map_err(|error| format!("cannot ask for permission: {error}"))?;
@@ -308,7 +307,7 @@ impl SystemProxy {
     }
 
     fn powershell(&self, script: &str) -> Result<String, String> {
-        let mut command = Command::new(&self.powershell);
+        let mut command = crate::process::command(&self.powershell);
         command.args([
             "-NoProfile",
             "-NonInteractive",
@@ -317,11 +316,6 @@ impl SystemProxy {
             "-Command",
             script,
         ]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000); // no console window
-        }
         let output = command
             .output()
             .map_err(|error| format!("cannot run PowerShell: {error}"))?;
@@ -416,7 +410,7 @@ fn parse_setting(output: &str) -> ProxySetting {
 }
 
 fn run(program: &Path, args: &[String]) -> Result<String, String> {
-    let output = Command::new(program)
+    let output = crate::process::command(program)
         .args(args)
         .output()
         .map_err(|error| format!("cannot run {}: {error}", program.display()))?;

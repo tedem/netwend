@@ -16,6 +16,7 @@ pub mod error;
 pub mod loaded;
 pub mod mode;
 pub mod netinfo;
+pub mod process;
 pub mod proxy;
 pub mod store;
 pub mod strategy;

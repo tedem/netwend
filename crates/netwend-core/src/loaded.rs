@@ -240,7 +240,7 @@ impl Load {
 }
 
 fn curl() -> Command {
-    Command::new(if cfg!(windows) {
+    crate::process::command(if cfg!(windows) {
         "curl.exe"
     } else {
         "/usr/bin/curl"

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Times in the connection check show one decimal place.
 - On Windows, the screens say "this computer" instead of "this Mac".
 - On Windows, choosing apps for a profile lists the programs in the Start menu, by their shortcut names, so profiles for chosen apps can be made there.
+- On Windows, the tools Netwend runs for its tests and settings, such as `ping`, `tracert` and PowerShell, no longer open console windows.
 - Proxy on the Overview works on Windows: it points the current user's proxy settings at Netwend Tunnel and puts them back when you disconnect, instead of failing with "only supported on macOS".
 
 ## [0.2.0] - 2026-12-17

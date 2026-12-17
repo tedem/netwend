@@ -12,7 +12,6 @@
 use std::fs;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
@@ -234,7 +233,7 @@ impl DnsSettings {
             applescript_escape(&command),
             applescript_escape(service)
         );
-        let output = Command::new(osascript)
+        let output = crate::process::command(osascript)
             .args(["-e", &script])
             .output()
             .map_err(|error| Error::Adapter(format!("cannot ask for permission: {error}")))?;
@@ -287,7 +286,7 @@ impl DnsSettings {
 }
 
 fn run(program: &Path, args: &[String]) -> Result<String> {
-    let output = Command::new(program)
+    let output = crate::process::command(program)
         .args(args)
         .output()
         .map_err(|error| Error::Adapter(format!("cannot run {}: {error}", program.display())))?;

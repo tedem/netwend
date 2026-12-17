@@ -129,7 +129,7 @@ impl Builtin {
         let port = free_port()?;
         let log = fs::File::create(&self.log).map_err(|error| error.to_string())?;
         let log_err = log.try_clone().map_err(|error| error.to_string())?;
-        let mut command = Command::new(exe);
+        let mut command = crate::process::command(exe);
         command
             .args(["-c", &self.account.display().to_string()])
             // HTTP/2 over TCP: networks that drop QUIC still let it through.
@@ -286,12 +286,12 @@ fn connect_through(proxy: SocketAddr) -> Result<(), String> {
 /// Whether `pid` is a running usque, so a reused process id is never touched.
 fn is_client(pid: u32) -> bool {
     let output = if cfg!(windows) {
-        let mut command = Command::new("tasklist");
+        let mut command = crate::process::command("tasklist");
         command.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
         hide_console(&mut command);
         command.output()
     } else {
-        Command::new("ps")
+        crate::process::command("ps")
             .args(["-p", &pid.to_string(), "-o", "command="])
             .output()
     };
@@ -304,11 +304,11 @@ fn is_client(pid: u32) -> bool {
 
 fn kill(pid: u32) -> Result<(), String> {
     let mut command = if cfg!(windows) {
-        let mut command = Command::new("taskkill");
+        let mut command = crate::process::command("taskkill");
         command.args(["/PID", &pid.to_string(), "/F"]);
         command
     } else {
-        let mut command = Command::new("kill");
+        let mut command = crate::process::command("kill");
         command.arg(pid.to_string());
         command
     };
@@ -325,18 +325,13 @@ fn kill(pid: u32) -> Result<(), String> {
 }
 
 fn hide_console(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // no console window
-    }
     #[cfg(not(windows))]
     let _ = command;
 }
 
 /// Runs the client to completion and returns what it printed.
 fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
-    let mut command = Command::new(exe);
+    let mut command = crate::process::command(exe);
     command
         .args(args)
         .stdin(Stdio::null())
@@ -450,7 +445,11 @@ esac
 
     #[test]
     fn registers_then_starts_and_stops() {
-        if Command::new("python3").arg("-V").output().is_err() {
+        if crate::process::command("python3")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
             return; // the fake proxy needs python3
         }
         let dir = tempfile::tempdir().unwrap();

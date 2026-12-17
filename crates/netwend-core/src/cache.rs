@@ -7,7 +7,6 @@
 //! for everything chosen.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
@@ -129,7 +128,7 @@ impl Flusher {
             Platform::MacOs => self.flush_as_admin(&commands)?,
             Platform::Windows => {
                 for command in &commands {
-                    let output = Command::new(command[0])
+                    let output = crate::process::command(command[0])
                         .args(&command[1..])
                         .output()
                         .map_err(|error| {
@@ -152,7 +151,7 @@ impl Flusher {
             "do shell script \"{}\" with prompt \"Netwend wants to clear this Mac's network caches.\" with administrator privileges",
             applescript_escape(&shell_line(commands))
         );
-        let output = Command::new(&self.osascript)
+        let output = crate::process::command(&self.osascript)
             .args(["-e", &script])
             .output()
             .map_err(|error| Error::Adapter(format!("cannot ask for permission: {error}")))?;
