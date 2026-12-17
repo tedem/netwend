@@ -275,10 +275,17 @@ Then start `.github/workflows/release.yml` on the tag. It builds the macOS app (
 gh workflow run release.yml --ref v0.2.0
 ```
 
-Check the downloads, then publish the draft:
+When it is done, read its log for errors and warnings, and check the downloads. Then publish the draft:
 
 ```bash
 gh release edit v0.2.0 --draft=false --latest
+```
+
+The run's log is not kept once the release is out and nothing is wrong with it: delete the run, so the Actions page holds only runs still worth reading.
+
+```bash
+gh run list --workflow release.yml --limit 1   # the run's number
+gh run delete <number>
 ```
 
 The desktop app's Settings, About, compares its own version with the latest published release, so a release is offered only once it is published.
