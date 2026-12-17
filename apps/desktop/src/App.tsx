@@ -154,7 +154,30 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const current = snapshot ? status(snapshot, check, pending) : null;
+  // Whether Discord is installed. Netwend offers Discord, and minds whether
+  // it answers, only for people who use it; looked at again when the window
+  // comes forward, in case it was installed meanwhile.
+  const [discordInstalled, setDiscordInstalled] = useState(false);
+  useEffect(() => {
+    const api = backend.current;
+    if (!ready || !api) return;
+    let current = true;
+    const look = () => {
+      api.installedApps().then(
+        (apps) => current && setDiscordInstalled(apps.some((app) => app.name.toLowerCase() === "discord")),
+        () => {},
+      );
+    };
+    look();
+    window.addEventListener("focus", look);
+    return () => {
+      current = false;
+      window.removeEventListener("focus", look);
+    };
+  }, [ready]);
+  const withDiscord = discordInstalled || (snapshot !== null && discordProfile(snapshot) !== undefined);
+
+  const current = snapshot ? status(snapshot, check, pending, withDiscord) : null;
   // Netwend's own connections follow this computer's route: only a whole-computer WARP profile changes it.
   const running = snapshot ? activeProfile(snapshot) : undefined;
   const measuredRoute = running?.mode === "global" && running.route === "warp" ? "Cloudflare WARP" : "Direct";
@@ -426,6 +449,7 @@ export default function App() {
                   history={history}
                   checking={checking}
                   status={current}
+                  withDiscord={withDiscord}
                   pending={pending !== null}
                   onCheck={() => void runCheck()}
                   backend={backend.current}
@@ -464,6 +488,7 @@ export default function App() {
                     backend={backend.current}
                     check={check}
                     checking={checking}
+                    withDiscord={withDiscord}
                     onCheck={() => void runCheck()}
                     onSnapshot={setSnapshot}
                   />

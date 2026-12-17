@@ -124,6 +124,8 @@ export const shell: Record<string, string> = {
   "Path": "Yol",
   "Discord": "Discord",
   "Internet": "İnternet",
+  "Asking the wider internet.": "İnternete soruluyor.",
+  "The wider internet didn't answer. Check your network.": "İnternet yanıt vermedi. Ağınızı kontrol edin.",
   "WARP proxy": "WARP proxy",
   "Not installed": "Yüklü değil",
   "Listening": "Dinliyor",
@@ -205,8 +207,8 @@ export const shell: Record<string, string> = {
     "Sistem proxy'sine uyan tarayıcılar ve uygulamalar Netwend Tüneli üzerinden geçiyor.",
   "The internet works, but Discord doesn't answer through Netwend Tunnel.":
     "İnternet çalışıyor ama Discord, Netwend Tüneli üzerinden yanıt vermiyor.",
-  "Only the apps you choose take the route, the way Discord does; Netwend opens them for you. Everything else connects directly.":
-    "Rotayı yalnızca seçtiğiniz uygulamalar kullanır, tıpkı Discord gibi; Netwend onları sizin için açar. Geri kalan her şey doğrudan bağlanır.",
+  "Only the apps you choose take the route; Netwend opens them for you. Everything else connects directly.":
+    "Rotayı yalnızca seçtiğiniz uygulamalar kullanır; Netwend onları sizin için açar. Geri kalan her şey doğrudan bağlanır.",
   "Apps that take the route": "Rotayı kullanacak uygulamalar",
   "Choose one or more, such as Google Chrome.": "Google Chrome gibi bir ya da daha fazla uygulama seçin.",
   "Choose one or more apps, such as Google Chrome. Only they take the route.":
@@ -215,6 +217,8 @@ export const shell: Record<string, string> = {
   "Change apps": "Uygulamaları değiştir",
   "You can turn this on once Cloudflare WARP is installed. Discord and Apps work without it, through Netwend Tunnel.":
     "Cloudflare WARP kuruluyken bunu açabilirsiniz. Discord ve Uygulamalar onsuz da Netwend Tüneli üzerinden çalışır.",
+  "You can turn this on once Cloudflare WARP is installed. Apps works without it, through Netwend Tunnel.":
+    "Cloudflare WARP kuruluyken bunu açabilirsiniz. Uygulamalar onsuz da Netwend Tüneli üzerinden çalışır.",
   "Only Discord takes the route, and Netwend opens it for you. Everything else, voice included, connects directly.":
     "Yalnızca Discord bu rotayı kullanır ve Netwend onu sizin için açar. Ses dahil geri kalan her şey doğrudan bağlanır.",
   "Cloudflare WARP carries all of this computer's traffic, voice and video included. Turning it off puts your WARP settings back.":
