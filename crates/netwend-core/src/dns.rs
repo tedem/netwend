@@ -262,7 +262,7 @@ fn skip_name(message: &[u8], mut at: usize) -> Option<usize> {
 pub fn system_resolvers() -> Vec<IpAddr> {
     let mut found: Vec<IpAddr> = Vec::new();
     if cfg!(target_os = "macos")
-        && let Ok(output) = std::process::Command::new("/usr/sbin/scutil")
+        && let Ok(output) = crate::process::command("/usr/sbin/scutil")
             .arg("--dns")
             .output()
     {

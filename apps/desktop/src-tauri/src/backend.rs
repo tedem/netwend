@@ -655,7 +655,7 @@ fn discord_window_open(profile_dir: &Path) -> bool {
             .next()
             .and_then(|pid| pid.parse::<u32>().ok());
         pid.is_some_and(|pid| {
-            std::process::Command::new("kill")
+            netwend_core::process::command("kill")
                 .args(["-0", &pid.to_string()])
                 .stderr(std::process::Stdio::null())
                 .status()

@@ -120,7 +120,7 @@ pub fn trace(host: &str, options: &TraceOptions, mut on_hop: impl FnMut(&Hop)) -
 
 fn tool(address: IpAddr, options: &TraceOptions) -> Command {
     if cfg!(windows) {
-        let mut command = Command::new("tracert");
+        let mut command = crate::process::command("tracert");
         command.args([
             "-d".to_owned(),
             "-h".to_owned(),
@@ -136,7 +136,7 @@ fn tool(address: IpAddr, options: &TraceOptions) -> Command {
         } else {
             "traceroute"
         };
-        let mut command = Command::new(program);
+        let mut command = crate::process::command(program);
         // ICMP echo, as Windows' tracert sends: the default UDP probes go
         // unanswered through tunnels such as WARP and through many
         // firewalls, which made every hop look silent. macOS's traceroute
