@@ -1960,6 +1960,7 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "netwend-core",
+ "plist",
  "serde",
  "serde_json",
  "sys-locale",
