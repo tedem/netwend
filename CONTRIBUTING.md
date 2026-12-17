@@ -263,10 +263,22 @@ git push origin v0.2.0
 
 ### GitHub release
 
-Pushing the tag starts `.github/workflows/release.yml`, which builds the macOS app (Apple silicon and Intel) and the Windows installers and attaches them to a draft release named after the tag (`v0.2.0`), with nothing before or after it. Its notes are the version's section of `CHANGELOG.md` without the heading. Check the downloads, then publish the draft:
+The release is made by hand, so it shows who made it: a draft named after the tag (`v0.2.0`), with nothing before or after it, on `main`, so the page counts the commits made since. Its notes are the version's section of `CHANGELOG.md` without the heading. Make it once the tag is pushed:
 
 ```bash
-gh release edit v0.2.0 --draft=false --notes-file dist/release-notes-0.2.0.md
+gh release create v0.2.0 --draft --verify-tag --target main --title v0.2.0 --notes-file dist/release-notes-0.2.0.md
+```
+
+Then start `.github/workflows/release.yml` on the tag. It builds the macOS app (Apple silicon and Intel) and the Windows installers and attaches them to that draft; without the draft it stops with an error.
+
+```bash
+gh workflow run release.yml --ref v0.2.0
+```
+
+Check the downloads, then publish the draft:
+
+```bash
+gh release edit v0.2.0 --draft=false --latest
 ```
 
 The desktop app's Settings, About, compares its own version with the latest published release, so a release is offered only once it is published.
