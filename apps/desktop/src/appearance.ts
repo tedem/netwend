@@ -26,7 +26,7 @@ export function useAppearance(settings: AppSettings | null): "light" | "dark" {
     const root = document.documentElement;
     root.dataset.theme = resolved;
     root.dataset.grain = settings?.grain ?? "window";
-    root.style.setProperty("--grain", String((settings?.grainStrength ?? 50) / 100));
+    root.style.setProperty("--grain", String((settings?.grainStrength ?? 20) / 100));
   }, [resolved, settings?.grain, settings?.grainStrength]);
 
   // The window itself: its title bar buttons and the colour behind the page.
