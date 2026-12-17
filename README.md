@@ -40,7 +40,7 @@ so under **About**.
 | DNS comparison and encrypted DNS test | Yes | Yes |
 | Clearing network caches | Yes | Yes |
 | WARP and proxy for the whole computer | Yes | Yes |
-| Profiles for chosen apps | Yes | Not yet: the app list is macOS only |
+| Profiles for chosen apps | Yes | Yes |
 | Changing DNS servers | Yes | Not yet |
 | Installing encrypted DNS | Yes, as a profile | Use **Settings → Network & internet** |
 | Menu bar or notification area icon, open at login | Yes | Yes |
@@ -162,6 +162,9 @@ QUIC. It needs no administrator password.
 
 A profile can carry only the apps you pick. In the app, **Profiles → New
 profile**: give it a name, choose WARP or Proxy and tick one or more apps.
+The list shows the apps in Applications on macOS, and on Windows the programs
+in the Start menu by their shortcut names, along with apps that install
+themselves for you, such as Discord. Windows' own tools are left out.
 Starting the profile opens those apps pointed at the route; everything else
 connects directly. **Open apps** on the Overview opens them again. An app
 that is already open without the route is not touched: Netwend offers to
@@ -201,6 +204,13 @@ name = "Discord"
 executable = "/Applications/Discord.app"
 ```
 
+On Windows, `executable` is the program, such as
+`C:\Users\you\AppData\Local\Discord\app-1.0.9175\Discord.exe`. Discord
+and other apps that update through Squirrel keep each version in its own
+`app-<version>` folder; Netwend starts the newest one, so a profile keeps
+working after an update. Discord does the same on macOS, in
+`~/Library/Application Support/discord`.
+
 - With `route = "warp"`, Netwend switches WARP to its proxy mode, which serves
   SOCKS5 on `127.0.0.1:40000`, and opens the apps through it. Stopping the
   profile puts WARP's previous mode back. Without the WARP app, Netwend
@@ -210,8 +220,9 @@ executable = "/Applications/Discord.app"
 - Apps are opened with the proxy in their environment and, for Electron and
   Chromium apps such as Discord, Slack or Chrome, with `--proxy-server`. Other
   apps may ignore it; the app list marks them.
-- An app that is already open only comes forward, without the proxy: quit it
-  first.
+- An app that is already open without the route is not started a second
+  time: Netwend offers to restart it, which quits it and opens it again
+  through the route.
 
 ## Measuring the network
 
@@ -265,11 +276,13 @@ local network cache needs Netwend run as administrator.
 ## Removing Netwend's files
 
 Netwend writes only to its own folders: on macOS
-`~/Library/Application Support/Netwend` (config, state, Netwend Tunnel's WARP registration, WARP's and DNS's undo records)
+`~/Library/Application Support/Netwend` (config, state, Netwend Tunnel's WARP registration, the undo records of WARP, DNS and the proxy settings)
 and, from earlier versions that opened Discord in a browser window,
-`~/Library/Caches/Netwend`. It does not change system network or proxy
-settings unless you change DNS servers, which it records and puts back; the
-WARP profile changes WARP's own settings and puts them back.
+`~/Library/Caches/Netwend`; on Windows `%APPDATA%\Netwend\config` and
+`%LOCALAPPDATA%\Netwend\data`. It changes system settings only when you ask:
+the DNS servers, and the proxy settings while the Proxy route is on, each
+recorded and put back. The WARP profile changes WARP's own settings and puts
+them back.
 
 **Diagnostics → Remove Netwend's files** lists those folders with their sizes
 and deletes them after you confirm. It stops the running profile first, and
