@@ -170,8 +170,9 @@ restart it so its connections take the route.
 The Overview offers five routes:
 
 - **Off**: Netwend changes nothing.
-- **Discord**: Discord's own profile. On macOS, Netwend adds it when Discord
-  is installed and no profile opens it yet, on WARP or Netwend Tunnel.
+- **Discord**: Discord's own profile. Netwend adds it when Discord is
+  installed and no profile opens it yet, on WARP or Netwend Tunnel. Without
+  Discord, the route isn't offered.
 - **Apps**: the apps you choose there, one or more, such as Google Chrome.
   They take the same route as Discord.
 - **Proxy**: the whole internet through Netwend Tunnel, with no apps to
