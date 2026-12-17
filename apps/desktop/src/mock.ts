@@ -2,11 +2,12 @@
 // (`npm run dev` without Tauri, and UI tests). Nothing here ships in the app's
 // behavior: inside Tauri the real backend is always used.
 
-import type { AppSettings, Backend, DohProvider, EncryptedDnsState, LoadSample, CommandError, DnsState, EngineState, InstalledApp, Profile, Snapshot } from "./types";
+import type { AppSettings, Backend, DohProvider, EncryptedDnsState, LoadSample, CommandError, DnsState, EngineState, InstalledApp, Launched, Profile, Snapshot } from "./types";
 
 let profiles: Profile[] = [
   { name: "default", mode: "direct", route: "direct", apps: [] },
   { name: "proxy", mode: "global", route: "direct", apps: [] },
+  { name: "tunnel", mode: "global", route: "tunnel", apps: [] },
   { name: "warp", mode: "global", route: "warp", apps: [] },
   {
     name: "discord-warp",
@@ -43,6 +44,9 @@ function rules(paths: string[]) {
 let engine: EngineState = { state: "stopped" };
 let stored = true;
 let activeProfile = "default";
+let warpRegistered = false;
+/** The proxy the mock's Discord was last opened through; it starts open without one. */
+let openedThrough: string | null | undefined = "none";
 
 function snapshot(): Snapshot {
   return {
@@ -51,6 +55,8 @@ function snapshot(): Snapshot {
     activeProfile,
     profiles,
     warpInstalled: true,
+    warpBuiltin: true,
+    warpRegistered,
     configPath: "~/Library/Application Support/netwend/config.toml",
     configExists: true,
     statePath: "~/Library/Application Support/netwend/state.json",
@@ -93,9 +99,11 @@ export const mockBackend: Backend = {
       const error: CommandError = { code: 8, message: "rule-based mode is not available yet" };
       throw error;
     }
-    if (profile.route === "warp") await pause(1200);
+    if (profile.route !== "direct") await pause(1200);
     const proxy =
-      profile.mode === "application" && profile.route === "warp"
+      profile.route === "tunnel"
+        ? "127.0.0.1:52100"
+        : profile.mode === "application" && profile.route === "warp"
         ? "127.0.0.1:40000"
         : profile.mode !== "direct" && profile.route !== "warp"
           ? "127.0.0.1:8480"
@@ -152,14 +160,20 @@ export const mockBackend: Backend = {
     if (activeProfile === name) activeProfile = "default";
     return snapshot();
   },
-  launchApps: async () => {
+  launchApps: async (restart = false) => {
     await pause(400);
     if (engine.state !== "running") return [];
-    return find(engine.profile).apps.map((app, index) =>
-      index === 1
-        ? { name: app.name, ok: false, message: `${app.name} is already open. Quit it, then open the profile's apps again` }
-        : { name: app.name, ok: true, message: `${app.name} opened` },
-    );
+    const proxy = engine.proxy;
+    // In the mock, Discord starts out open without the route.
+    return find(engine.profile).apps.map((app): Launched => {
+      if (app.name !== "Discord" || openedThrough === proxy) {
+        if (app.name === "Discord") openedThrough = proxy;
+        return { name: app.name, ok: true, outcome: app.name === "Discord" ? "already-routed" : "opened", message: "" };
+      }
+      if (!restart) return { name: app.name, ok: false, outcome: "open-elsewhere", message: "" };
+      openedThrough = proxy;
+      return { name: app.name, ok: true, outcome: "restarted", message: "" };
+    });
   },
   checkConnection: async () => {
     await pause(900);
@@ -251,6 +265,12 @@ export const mockBackend: Backend = {
   },
   openRelease: async (url) => void window.open(url, "_blank", "noopener"),
   openWebsite: async () => void window.open("https://tedem.dev", "_blank", "noopener"),
+  registerWarp: async () => {
+    await pause(800);
+    warpRegistered = true;
+    return snapshot();
+  },
+  openWarpTerms: async () => void window.open("https://www.cloudflare.com/application/terms/", "_blank", "noopener"),
   systemLanguage: async () => (navigator.language.toLowerCase().startsWith("tr") ? "tr" : "en"),
   autostart: async () => localStorage.getItem("netwend-autostart") === "1",
   setAutostart: async (enabled) => {

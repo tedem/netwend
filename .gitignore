@@ -2,6 +2,7 @@
 node_modules
 dist
 /apps/desktop/src-tauri/gen/schemas
+/apps/desktop/src-tauri/binaries
 *.tsbuildinfo
 /apps/desktop/vite.config.js
 /apps/desktop/vite.config.d.ts

@@ -139,6 +139,19 @@ impl NetworkAdapter for ProxyAdapter {
             }
         }
 
+        if policy.tunnel {
+            let warp = self
+                .warp
+                .as_ref()
+                .ok_or_else(|| Error::Unsupported("Netwend Tunnel is not available here".into()))?;
+            let address = warp.turn_on_tunnel().map_err(Error::Adapter)?;
+            self.warp_proxy = Some(address);
+            if let Some(listening) = self.running.take() {
+                listening.shut_down();
+            }
+            return Ok(());
+        }
+
         if policy.warp {
             let warp = self
                 .warp
@@ -437,6 +450,7 @@ mod tests {
             strategy,
             proxy_listen: "127.0.0.1:0".parse().unwrap(),
             warp: false,
+            tunnel: false,
         }
     }
 

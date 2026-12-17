@@ -265,3 +265,18 @@ input[type="range"].strength:focus-visible {
 input[type="range"].strength:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px rgb(139 157 255 / 0.5);
 }
+
+/* Notifications: the text keeps its width and the action button sits under
+   it when they don't fit on one line, instead of squeezing the text. */
+[data-sonner-toast] {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+[data-sonner-toast] [data-content] {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+[data-sonner-toast] [data-button] {
+  margin-left: auto;
+  white-space: nowrap;
+}
