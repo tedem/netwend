@@ -204,7 +204,7 @@ function Detail({
 
   const facts: [string, string][] = [
     [t("Route"), profile.mode === "direct" ? t("None") : viaName(snapshot, profile)],
-    [t("Reaches"), profile.mode === "application" ? t("Chosen apps") : profile.mode === "direct" ? t("Nothing") : t("Whole Mac")],
+    [t("Reaches"), profile.mode === "application" ? t("Chosen apps") : profile.mode === "direct" ? t("Nothing") : t("Whole computer")],
     [
       t("Voice"),
       profile.mode === "direct"

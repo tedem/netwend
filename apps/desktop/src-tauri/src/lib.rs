@@ -289,7 +289,7 @@ fn dns_presets() -> Vec<netwend_core::dns_settings::Preset> {
     netwend_core::dns_settings::PRESETS.to_vec()
 }
 
-/// Asks this Mac's resolver and the public ones directly, in parallel.
+/// Asks this computer's resolver and the public ones directly, in parallel.
 #[tauri::command(async)]
 fn compare_resolvers() -> Vec<netwend_core::dns::ResolverReport> {
     use netwend_core::dns;

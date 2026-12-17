@@ -63,7 +63,7 @@ pub struct Answer {
 pub struct ResolverReport {
     pub name: String,
     pub address: String,
-    /// The resolver this Mac uses now, rather than a public one.
+    /// The resolver this computer uses now, rather than a public one.
     pub system: bool,
     pub answers: Vec<Answer>,
     /// Median time over the answered queries.
@@ -75,7 +75,7 @@ pub struct ResolverReport {
 pub fn compare(system: &[IpAddr], names: &[&str], timeout: Duration) -> Vec<ResolverReport> {
     let mut targets: Vec<(String, IpAddr, bool)> = system
         .iter()
-        .map(|address| ("This Mac's resolver".to_owned(), *address, true))
+        .map(|address| ("This computer's resolver".to_owned(), *address, true))
         .collect();
     targets.extend(PROVIDERS.iter().map(|provider| {
         (

@@ -8,16 +8,16 @@ import { EncryptedDns } from "./EncryptedDns";
 import { t } from "../i18n";
 import type { Backend, DnsPreset, DnsState, ResolverReport } from "../types";
 
-/** WARP answers this Mac's lookups from 127.0.2.2 and 127.0.2.3. */
+/** WARP answers this computer's lookups from 127.0.2.2 and 127.0.2.3. */
 const isWarp = (address: string) => address.startsWith("127.0.2.");
 
 function label(report: ResolverReport): string {
   if (!report.system) return report.name;
-  return isWarp(report.address) ? t("WARP's resolver") : t("This Mac's resolver");
+  return isWarp(report.address) ? t("WARP's resolver") : t("This computer's resolver");
 }
 
 /**
- * Whether this Mac's resolver points the first name somewhere none of the
+ * Whether this computer's resolver points the first name somewhere none of the
  * public resolvers do. Big services answer from many addresses, so only a
  * complete miss counts.
  */
@@ -68,7 +68,7 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
     <div className="flex min-h-full flex-col px-6 pt-5 pb-6">
       <PageHeader
         title="DNS"
-        description={t("Choose the DNS servers this Mac uses, and compare how resolvers answer.")}
+        description={t("Choose the DNS servers this computer uses, and compare how resolvers answer.")}
       />
 
       <Servers backend={backend} warpOn={warpOn} reports={reports} onChanged={() => void compare()} />
@@ -131,7 +131,7 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
 
       <p className="mt-auto pt-6 text-[11.5px] leading-relaxed text-fg-3">
         {t(
-          "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this Mac, so it is always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself are not affected by it.",
+          "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this computer, so it is always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself are not affected by it.",
         )}
       </p>
     </div>
@@ -227,7 +227,7 @@ function serversOf(choice: Choice): string[] | null {
   return valid ? list : null;
 }
 
-/** Which DNS servers this Mac uses, a choice of others, and the way back. */
+/** Which DNS servers this computer uses, a choice of others, and the way back. */
 function Servers({
   backend,
   warpOn,
@@ -409,7 +409,7 @@ function Servers({
             <span className="text-ok">{t("DNS cache cleared")}</span>
           ) : flushed ? (
             <>
-              {t("Names this Mac already looked up stay cached.")}{" "}
+              {t("Names this computer already looked up stay cached.")}{" "}
               <button
                 className="text-fg-2 underline decoration-line-2 underline-offset-2 hover:text-fg disabled:opacity-60"
                 disabled={flushed === "busy"}

@@ -407,7 +407,7 @@ export const mockBackend: Backend = {
       answered: times.length,
     });
     return [
-      resolver("This Mac's resolver", "192.0.2.1", true, [4.1, 3.8, 2.9, 3.3, 5.2], ["198.51.100.9"]),
+      resolver("This computer's resolver", "192.0.2.1", true, [4.1, 3.8, 2.9, 3.3, 5.2], ["198.51.100.9"]),
       resolver("Cloudflare", "1.1.1.1", false, [21.4, 19.8, 22.1, 18.9, 20.5]),
       resolver("Google", "8.8.8.8", false, [34.2, 31.1, 29.8, 33.0, 36.4]),
       resolver("Quad9", "9.9.9.9", false, [41.7, 44.2, 39.9, 40.3, 45.1]),
