@@ -15,7 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The Overview offers five routes: Off, Discord, Apps, Proxy and WARP. Discord gets a profile of its own on macOS; Apps opens the apps you choose there, such as Google Chrome. Without the WARP app, WARP says what it needs instead of being greyed out.
+- The Overview offers five routes: Off, Discord, Apps, Proxy and WARP. Discord gets a profile of its own on macOS; Apps opens the apps you choose there, such as Google Chrome. Without the WARP app, WARP says what it needs instead of being grayed out.
+- Profiles comes second in the sidebar, after the Overview; the shortcuts follow the new order.
+- Profiles and routes say that voice connects directly instead of saying it is not carried.
+
+### Fixed
+
+- The grain texture shows in the light theme too; it barely showed on light surfaces.
 
 ## [0.1.1] - 2026-12-17
 
