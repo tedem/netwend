@@ -34,6 +34,8 @@ interface Props {
   history: History;
   checking: boolean;
   status: Status;
+  /** Discord is installed, or has a profile: only then is it offered and checked. */
+  withDiscord: boolean;
   pending: boolean;
   onCheck(): void;
   /** `current` is the snapshot to judge the profile by, when it has just changed. */
@@ -63,7 +65,7 @@ const choices: { choice: Choice; label: string; icon: LucideIcon; hint: string }
     choice: "apps",
     label: "Apps",
     icon: AppWindow,
-    hint: "Only the apps you choose take the route, the way Discord does; Netwend opens them for you. Everything else connects directly.",
+    hint: "Only the apps you choose take the route; Netwend opens them for you. Everything else connects directly.",
   },
   {
     choice: "proxy",
@@ -123,13 +125,17 @@ export function Overview(props: Props) {
   const live = choiceOf(running, targets);
   const [picking, setPicking] = useState<{ startAfter: boolean } | null>(null);
 
+  // Not everyone uses Discord: it is offered only where it is there.
+  const { withDiscord } = props;
+  const offered = withDiscord ? choices : choices.filter((item) => item.choice !== "discord");
+
   // The route follows the running profile whenever that changes. With
-  // nothing on, Discord is offered: it is what Netwend is for.
-  const suggested = (): Choice => (live && live !== "off" ? live : "discord");
+  // nothing on, Discord is offered when it is there, Apps otherwise.
+  const suggested = (): Choice => (live && live !== "off" ? live : withDiscord ? "discord" : "apps");
   const [choice, setChoice] = useState<Choice>(suggested);
-  const [seen, setSeen] = useState(running?.name);
-  if (running?.name !== seen) {
-    setSeen(running?.name);
+  const [seen, setSeen] = useState({ running: running?.name, withDiscord });
+  if (running?.name !== seen.running || withDiscord !== seen.withDiscord) {
+    setSeen({ running: running?.name, withDiscord });
     setChoice(suggested());
   }
 
@@ -159,14 +165,23 @@ export function Overview(props: Props) {
       />
       <RouteSelector
         snapshot={snapshot}
+        offered={offered}
+        withDiscord={withDiscord}
         choice={choice}
         live={live}
         targets={targets}
         onChoose={setChoice}
         onChooseApps={() => setPicking({ startAfter: false })}
       />
-      <ConnectionPath snapshot={snapshot} running={running} check={props.check} checking={props.checking} phase={props.status.phase} />
-      <Checks snapshot={snapshot} check={props.check} history={props.history} checking={props.checking} />
+      <ConnectionPath
+        snapshot={snapshot}
+        running={running}
+        check={props.check}
+        checking={props.checking}
+        phase={props.status.phase}
+        withDiscord={withDiscord}
+      />
+      <Checks snapshot={snapshot} check={props.check} history={props.history} checking={props.checking} withDiscord={withDiscord} />
       {backend && (
         <AppsDialog
           backend={backend}
@@ -251,6 +266,7 @@ function Hero({
   onStop,
   onOpenApps,
   onChooseApps,
+  withDiscord,
 }: Props & {
   running: Profile | undefined;
   choice: Choice;
@@ -362,7 +378,7 @@ function Hero({
         <dl className="flex min-w-0 items-center gap-6 overflow-hidden">
           <Metric hideNarrow term={t("Route")} value={running ? viaName(snapshot, running) : t("Direct")} />
           <Metric
-            term="Discord"
+            term={withDiscord ? "Discord" : t("Internet")}
             value={service ? (service.ok ? t("Reachable") : t("No answer")) : "—"}
             tone={service ? (service.ok ? "ok" : "bad") : undefined}
           />
@@ -408,6 +424,8 @@ function Metric({
 
 function RouteSelector({
   snapshot,
+  offered,
+  withDiscord,
   choice,
   live,
   targets,
@@ -415,18 +433,22 @@ function RouteSelector({
   onChooseApps,
 }: {
   snapshot: Snapshot;
+  offered: typeof choices;
+  withDiscord: boolean;
   choice: Choice;
   live: Choice | undefined;
   targets: Targets;
   onChoose(choice: Choice): void;
   onChooseApps(): void;
 }) {
-  const hint = choices.find((item) => item.choice === choice)?.hint;
+  const hint = offered.find((item) => item.choice === choice)?.hint;
   const profile = choice === "off" ? undefined : targets[choice];
   let summary: string;
   if (choice === "off") summary = t("Every app connects directly. Netwend changes nothing.");
   else if (choice === "warp" && !snapshot.warpInstalled)
-    summary = t("You can turn this on once Cloudflare WARP is installed. Discord and Apps work without it, through Netwend Tunnel.");
+    summary = withDiscord
+      ? t("You can turn this on once Cloudflare WARP is installed. Discord and Apps work without it, through Netwend Tunnel.")
+      : t("You can turn this on once Cloudflare WARP is installed. Apps works without it, through Netwend Tunnel.");
   else if (profile) summary = profileSummary(profile, snapshot);
   else if (choice === "discord") summary = t("Netwend adds a profile for Discord and opens Discord through it.");
   else if (choice === "apps") summary = t("Choose one or more apps, such as Google Chrome. Only they take the route.");
@@ -438,7 +460,7 @@ function RouteSelector({
         <span id="route-label">{t("Route")}</span>
       </SectionLabel>
       <div role="radiogroup" aria-labelledby="route-label" className="flex gap-1 rounded-lg bg-bg-1 p-1 shadow-[inset_0_0_0_1px_var(--color-line)]">
-        {choices.map(({ choice: item, label, icon: Icon }, index) => {
+        {offered.map(({ choice: item, label, icon: Icon }, index) => {
           const on = choice === item;
           return (
             <button
@@ -450,8 +472,8 @@ function RouteSelector({
                 const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
                 if (!step) return;
                 event.preventDefault();
-                const next = (index + step + choices.length) % choices.length;
-                onChoose(choices[next].choice);
+                const next = (index + step + offered.length) % offered.length;
+                onChoose(offered[next].choice);
                 event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
               }}
               tabIndex={on ? 0 : -1}
@@ -504,14 +526,20 @@ function ConnectionPath({
   check,
   checking,
   phase,
+  withDiscord,
 }: {
   snapshot: Snapshot;
   running: Profile | undefined;
   check: ConnectionCheck | null;
   checking: boolean;
   phase: Status["phase"];
+  withDiscord: boolean;
 }) {
-  const discord = check?.targets.find((target) => target.name === "Discord");
+  // Where the path ends: Discord, or the wider internet for those without it.
+  const end = withDiscord
+    ? { name: "Discord", label: "Discord", icon: MessagesSquare }
+    : { name: "Internet", label: t("Internet"), icon: Globe };
+  const discord = check?.targets.find((target) => target.name === end.name);
   const middle: { label: string; icon: LucideIcon; sub?: string } | null = !running
     ? null
     : running.route === "warp"
@@ -549,7 +577,7 @@ function ConnectionPath({
             />
           </>
         )}
-        <PathNode icon={MessagesSquare} label="Discord" sub={discord?.host} state={reach} />
+        <PathNode icon={end.icon} label={end.label} sub={discord?.host} state={reach} />
       </div>
     </section>
   );
@@ -644,18 +672,20 @@ function Checks({
   check,
   history,
   checking,
+  withDiscord,
 }: {
   snapshot: Snapshot;
   check: ConnectionCheck | null;
   history: History;
   checking: boolean;
+  withDiscord: boolean;
 }) {
   const { engine } = snapshot;
   const running = activeProfile(snapshot);
   const rows: Row[] = [];
 
   if (check) {
-    for (const target of check.targets) {
+    for (const target of check.targets.filter((target) => withDiscord || target.name !== "Discord")) {
       rows.push({
         icon: serviceIcons[target.name] ?? Globe,
         name: target.name,
@@ -666,10 +696,8 @@ function Checks({
       });
     }
   } else {
-    rows.push(
-      { icon: MessagesSquare, name: "Discord", host: "discord.com", state: "wait", value: t("Checking") },
-      { icon: Globe, name: "Internet", host: "www.cloudflare.com", state: "wait", value: t("Checking") },
-    );
+    if (withDiscord) rows.push({ icon: MessagesSquare, name: "Discord", host: "discord.com", state: "wait", value: t("Checking") });
+    rows.push({ icon: Globe, name: "Internet", host: "www.cloudflare.com", state: "wait", value: t("Checking") });
   }
   const tunnel = check?.warp?.mode === "built-in";
   if (check?.warp) {

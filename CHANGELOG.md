@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Discord is offered and checked only when it is installed or has a profile: without it, the Overview has no Discord route, and the status, path and checks follow the wider internet instead of reporting that Discord doesn't answer.
+
 ### Fixed
+
 - On Windows, Discord is found, so the Discord route and the app picker work, and Netwend starts its newest version after it updates.
 - A check answered by a server with another site's certificate says so plainly, instead of showing the raw certificate error.
 - Times in the connection check show one decimal place.
