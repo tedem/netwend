@@ -7,6 +7,8 @@ export const backend: Record<string, string> = {
   "Name not found": "Ad bulunamadı",
   "Could not connect": "Bağlanılamadı",
   "Connection was cut": "Bağlantı kesildi",
+  "The server that answered isn't this site; DNS may send its name elsewhere":
+    "Yanıt veren sunucu bu site değil; DNS bu adı başka bir yere yönlendiriyor olabilir",
   "No reply": "Yanıt yok",
   "Its name doesn't resolve on this network": "Adı bu ağda çözümlenmiyor",
   "The connection was refused": "Bağlantı reddedildi",

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - On Windows, Discord is found, so the Discord route and the app picker work, and Netwend starts its newest version after it updates.
+- A check answered by a server with another site's certificate says so plainly, instead of showing the raw certificate error.
 
 ## [0.2.0] - 2026-12-17
 
