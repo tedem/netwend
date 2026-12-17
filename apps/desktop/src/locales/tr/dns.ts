@@ -210,7 +210,6 @@ export const dns: Record<string, string> = {
   Voice: "Ses",
   Direct: "Doğrudan",
   Carried: "Taşınıyor",
-  "Not carried": "Taşınmıyor",
   Apps: "Uygulamalar",
   "Edit apps": "Uygulamaları düzenle",
   Disconnect: "Bağlantıyı kes",

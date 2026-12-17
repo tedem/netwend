@@ -33,6 +33,10 @@ pub enum Route {
     /// Not through Netwend at all: Cloudflare WARP carries all of this
     /// computer's traffic, UDP included, while the profile runs.
     Warp,
+    /// Through Netwend Tunnel, which uses Cloudflare's WARP network without
+    /// the WARP app: this computer's proxy settings point at it while the
+    /// profile runs. Global mode only; TCP only.
+    Tunnel,
 }
 
 impl Route {
@@ -87,6 +91,19 @@ fn enabled_by_default() -> bool {
 /// The name of the built-in WARP profile.
 pub const WARP_PROFILE: &str = "warp";
 
+/// The name of the built-in profile that sends the whole internet through
+/// Netwend Tunnel.
+pub const TUNNEL_PROFILE: &str = "tunnel";
+
+/// The built-in Netwend Tunnel profile.
+pub fn tunnel_profile() -> Profile {
+    Profile {
+        mode: Mode::Global,
+        route: Route::Tunnel,
+        ..Profile::default()
+    }
+}
+
 /// The built-in WARP profile.
 pub fn warp_profile() -> Profile {
     Profile {
@@ -113,6 +130,7 @@ impl Default for Config {
                 (DEFAULT_PROFILE.to_owned(), Profile::default()),
                 ("proxy".to_owned(), proxy),
                 (WARP_PROFILE.to_owned(), warp_profile()),
+                (TUNNEL_PROFILE.to_owned(), tunnel_profile()),
             ]),
         }
     }
@@ -202,6 +220,12 @@ impl Profile {
         }
         if self.route == Route::Warp && !matches!(self.mode, Mode::Global | Mode::Application) {
             return Err("route = \"warp\" needs mode = \"global\" or \"application\"".into());
+        }
+        if self.route == Route::Tunnel && self.mode != Mode::Global {
+            return Err(
+                "route = \"tunnel\" needs mode = \"global\"; for chosen apps use route = \"warp\""
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -337,8 +361,18 @@ executable = "/Applications/Discord.app"
         let config = Config::default();
         config.save(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
-        assert_eq!(text.matches("route").count(), 1, "{text}");
+        // `warp` and `tunnel` write theirs; `default` and `proxy` do not.
+        assert_eq!(text.matches("route").count(), 2, "{text}");
+        assert!(text.contains("route = \"tunnel\""), "{text}");
         assert_eq!(Config::load_or_default(&path).unwrap(), config);
+    }
+
+    #[test]
+    fn a_tunnel_route_is_for_global_mode_only() {
+        let mut profile = tunnel_profile();
+        assert!(profile.validate().is_ok());
+        profile.mode = Mode::Application;
+        assert!(profile.validate().is_err());
     }
 
     #[test]

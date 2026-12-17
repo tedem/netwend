@@ -67,6 +67,8 @@ netwend status [--json]
 netwend start [--profile NAME]   # runs the proxy until stopped
 netwend stop                     # from another terminal, or Ctrl-C in the first
 netwend profile list | show NAME | use NAME
+netwend warp [status]            # the WARP app and Netwend Tunnel
+netwend warp register --accept-terms
 netwend diagnose
 netwend diagnose latency [HOST] [--port N] [-n COUNT] [--json]
 netwend diagnose dns [HOST] [--json]
@@ -131,12 +133,61 @@ Netwend exits without stopping the profile, so `netwend stop` (or Stop in the
 app) can still undo it later. Netwend never accepts WARP's terms or registers
 the client for you: do that once in the WARP app.
 
+## Netwend Tunnel: WARP without the WARP app
+
+When Cloudflare WARP is not installed, a profile for chosen apps with
+`route = "warp"` still works: Netwend runs Netwend Tunnel instead. Netwend
+Tunnel uses Cloudflare's WARP network and servers; what Netwend adds is the
+client and running it for you. The client is [usque](https://github.com/Diniboy1123/usque) (MIT), an open source
+client for WARP's MASQUE protocol, bundled next to the app and started as a
+separate process that serves an HTTP proxy on `127.0.0.1` for the profile's
+apps, which app updaters such as Discord's can use too. It
+connects to Cloudflare over HTTP/2, which gets through networks that drop
+QUIC. It needs no administrator password.
+
+- It carries chosen apps only, TCP only, like WARP's own proxy. The
+  whole-computer `warp` profile still needs the WARP app.
+- It needs a WARP registration of its own, which accepts
+  [Cloudflare's terms](https://www.cloudflare.com/application/terms/). The
+  first time such a profile starts, the app asks; nothing is sent before you
+  agree. From the CLI: `netwend warp register --accept-terms`. The
+  registration is an anonymous device kept in Netwend's data folder
+  (`warp-account.json`).
+- Stopping the profile, or quitting the app, stops the client. When the WARP
+  app is installed, Netwend uses it as before.
+- It talks to the same service as Cloudflare's own app but is not made by
+  Cloudflare, which can stop serving it at any time.
+
 ## Profiles for chosen apps
 
 A profile can carry only the apps you pick. In the app, **Profiles → New
 profile**: give it a name, choose WARP or Proxy and tick one or more apps.
 Starting the profile opens those apps pointed at the route; everything else
-connects directly. **Open apps** on the Overview opens them again.
+connects directly. **Open apps** on the Overview opens them again. An app
+that is already open without the route is not touched: Netwend offers to
+restart it so its connections take the route.
+
+The Overview offers five routes:
+
+- **Off**: Netwend changes nothing.
+- **Discord**: Discord's own profile. On macOS, Netwend adds it when Discord
+  is installed and no profile opens it yet, on WARP or Netwend Tunnel.
+- **Apps**: the apps you choose there, one or more, such as Google Chrome.
+  They take the same route as Discord.
+- **Proxy**: the whole internet through Netwend Tunnel, with no apps to
+  choose. Netwend points the macOS proxy settings of the active network
+  service (web and secure web) at the tunnel, so browsers and apps that
+  follow them go out through Cloudflare's WARP network. Voice keeps
+  connecting directly. What the service had is kept in `system-proxy-restore.json` and
+  goes back when you disconnect, quit, or after a crash the next time
+  Netwend opens. macOS may ask for an administrator password. macOS only
+  so far. Netwend's own local proxy (the `proxy` profile) stays on
+  **Profiles**.
+- **WARP**: Cloudflare WARP for the whole computer. It needs the WARP app;
+  without it the Overview says so, and Discord and Apps still work through
+  Netwend Tunnel.
+
+Other profiles start from **Profiles**.
 
 ```toml
 [profiles.discord-warp]
@@ -150,7 +201,8 @@ executable = "/Applications/Discord.app"
 
 - With `route = "warp"`, Netwend switches WARP to its proxy mode, which serves
   SOCKS5 on `127.0.0.1:40000`, and opens the apps through it. Stopping the
-  profile puts WARP's previous mode back. WARP's proxy carries TCP only, so
+  profile puts WARP's previous mode back. Without the WARP app, Netwend
+  Tunnel serves the proxy instead ([Netwend Tunnel](#netwend-tunnel-warp-without-the-warp-app)). WARP's proxy carries TCP only, so
   Discord messages work but voice usually needs the whole-computer `warp`
   profile.
 - Apps are opened with the proxy in their environment and, for Electron and
@@ -211,7 +263,7 @@ local network cache needs Netwend run as administrator.
 ## Removing Netwend's files
 
 Netwend writes only to its own folders: on macOS
-`~/Library/Application Support/Netwend` (config, state, WARP's and DNS's undo records)
+`~/Library/Application Support/Netwend` (config, state, Netwend Tunnel's WARP registration, WARP's and DNS's undo records)
 and, from earlier versions that opened Discord in a browser window,
 `~/Library/Caches/Netwend`. It does not change system network or proxy
 settings unless you change DNS servers, which it records and puts back; the
@@ -261,10 +313,12 @@ for the engine, which is handy for working on layout.
 
 You need Rust (stable), Node.js 22 or newer, and the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your
-system.
+system. For Netwend Tunnel you also need [Go](https://go.dev) and
+Git; without it the app builds and runs, with WARP profiles needing the WARP app.
 
 ```sh
 npm --prefix apps/desktop install
+scripts/build-usque.sh                  # Netwend Tunnel's client, for this computer
 cd apps/desktop && npx tauri build      # the app, in target/release/bundle
 cargo build --release -p netwend-cli    # the `netwend` command line
 ```

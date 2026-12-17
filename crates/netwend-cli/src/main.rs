@@ -14,7 +14,9 @@ use netwend_core::netinfo;
 use netwend_core::store::{Paths, live_state, load_state, save_state};
 use netwend_core::trace::{self, Hop, TraceOptions};
 use netwend_core::warp::Warp;
-use netwend_core::{Config, Engine, EngineState, NetworkAdapter, ProxyAdapter, Result, Route};
+use netwend_core::{
+    Config, Engine, EngineState, Mode, NetworkAdapter, ProxyAdapter, Result, Route,
+};
 
 #[derive(Parser)]
 #[command(
@@ -77,6 +79,23 @@ enum Command {
     Diagnose {
         #[command(subcommand)]
         test: Option<DiagnoseCommand>,
+    },
+    /// Show Cloudflare WARP's state, or register Netwend's built-in WARP client
+    Warp {
+        #[command(subcommand)]
+        command: Option<WarpCommand>,
+    },
+}
+
+#[derive(Subcommand)]
+enum WarpCommand {
+    /// Show whether the WARP app is installed and whether the built-in client is ready
+    Status,
+    /// Register the built-in client with Cloudflare, for profiles with chosen apps
+    Register {
+        /// Agree to Cloudflare's terms, which registering accepts
+        #[arg(long)]
+        accept_terms: bool,
     },
 }
 
@@ -241,9 +260,35 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             };
             println!("Started profile `{profile}` in {mode} mode.");
             let route = config.profile(profile)?.route;
+            if route == Route::Tunnel {
+                println!(
+                    "Netwend Tunnel (Cloudflare's WARP network) is on for the whole internet: this computer's proxy settings point at it."
+                );
+                println!(
+                    "Apps that follow the system proxy go through it, TCP only. `netwend stop` puts the proxy settings back."
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
             if route == Route::Warp {
-                println!("Cloudflare WARP is on: all of this computer's traffic goes through it.");
-                println!("`netwend stop` turns it off and puts your WARP settings back.");
+                let warp = Warp::new(data_dir);
+                if warp.builtin().holds() {
+                    let proxy = proxy.as_deref().unwrap_or_default();
+                    println!(
+                        "Netwend Tunnel (Cloudflare's WARP network) is on. Point the profile's apps at http://{proxy}."
+                    );
+                    println!("It keeps running after this command; `netwend stop` stops it.");
+                } else if *mode == Mode::Application {
+                    let proxy = proxy.as_deref().unwrap_or_default();
+                    println!(
+                        "Cloudflare WARP is on as a proxy at socks5://{proxy} for the profile's apps."
+                    );
+                    println!("`netwend stop` turns it off and puts your WARP settings back.");
+                } else {
+                    println!(
+                        "Cloudflare WARP is on: all of this computer's traffic goes through it."
+                    );
+                    println!("`netwend stop` turns it off and puts your WARP settings back.");
+                }
                 return Ok(ExitCode::SUCCESS);
             }
             let Some(proxy) = proxy else {
@@ -273,10 +318,67 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             // A WARP profile has no process to stop; undo its change here.
             let warp = Warp::new(data_dir);
             if warp.has_pending_restore() {
+                let builtin = warp.builtin().holds();
+                let everything = warp.tunnels_everything();
                 warp.turn_off().map_err(netwend_core::Error::Adapter)?;
-                println!("Cloudflare WARP is back as it was before Netwend turned it on.");
+                if everything {
+                    println!("Netwend Tunnel has stopped and the proxy settings are back.");
+                } else if builtin {
+                    println!("Netwend Tunnel has stopped.");
+                } else {
+                    println!("Cloudflare WARP is back as it was before Netwend turned it on.");
+                }
             }
             println!("Stopped. Connections are direct.");
+        }
+        Command::Warp { command } => {
+            let warp = Warp::new(data_dir);
+            let builtin = warp.builtin();
+            match command {
+                None | Some(WarpCommand::Status) => {
+                    let yes_no = |value: bool| if value { "yes" } else { "no" };
+                    println!("WARP app installed     {}", yes_no(warp.installed()));
+                    println!("Netwend Tunnel         {}", yes_no(builtin.available()));
+                    println!("Registered             {}", yes_no(builtin.registered()));
+                    match builtin.running() {
+                        Some(address) => println!("Running                http://{address}"),
+                        None => println!("Running                no"),
+                    }
+                    if !warp.installed() && builtin.available() && !builtin.registered() {
+                        println!();
+                        println!(
+                            "Profiles with chosen apps can use Netwend Tunnel, which uses Cloudflare's WARP network, once it is registered:"
+                        );
+                        println!("  netwend warp register --accept-terms");
+                    }
+                }
+                Some(WarpCommand::Register { accept_terms }) => {
+                    if !builtin.available() {
+                        return Err(netwend_core::Error::Unsupported(
+                            "this build has no Netwend Tunnel. Set NETWEND_USQUE to a usque executable".into(),
+                        ));
+                    }
+                    if builtin.registered() {
+                        println!("Netwend Tunnel is already registered.");
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    if !accept_terms {
+                        println!(
+                            "Registering creates an anonymous WARP device with Cloudflare and accepts"
+                        );
+                        println!(
+                            "Cloudflare's terms: {}",
+                            netwend_core::warp_builtin::TERMS_URL
+                        );
+                        println!("Read them, then run `netwend warp register --accept-terms`.");
+                        return Ok(ExitCode::from(2));
+                    }
+                    builtin.register().map_err(netwend_core::Error::Adapter)?;
+                    println!(
+                        "Registered. Profiles with chosen apps and route = \"warp\" now use Netwend Tunnel when the WARP app isn't installed."
+                    );
+                }
+            }
         }
         Command::Profile { command } => {
             let mut config = Config::load_or_default(&paths.config)?;

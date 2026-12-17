@@ -1,0 +1,488 @@
+//! Netwend's built-in WARP client, for when Cloudflare's WARP app is not
+//! installed. It runs usque (github.com/Diniboy1123/usque, MIT), an open
+//! source client for WARP's MASQUE protocol, as a separate process that serves
+//! an HTTP proxy on 127.0.0.1. Apps of a profile are pointed at it, as they are
+//! at WARP's own proxy. HTTP rather than SOCKS5, because app updaters (Discord's
+//! among them) read the proxy from `HTTPS_PROXY` and speak only HTTP to it. It
+//! carries TCP only, so it serves chosen apps, never the whole computer.
+//!
+//! It needs a WARP registration of its own, which accepts Cloudflare's terms.
+//! Netwend only makes one when the user asks for it, and keeps it in its data
+//! folder. A record of the running process is kept there too, so a restart or
+//! the CLI can still stop it.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// Points Netwend at a usque executable, for development.
+pub const EXE_ENV: &str = "NETWEND_USQUE";
+/// Cloudflare's terms, which a registration accepts.
+pub const TERMS_URL: &str = "https://www.cloudflare.com/application/terms/";
+
+const REGISTER_TIMEOUT: Duration = Duration::from_secs(30);
+const LISTEN_WAIT: Duration = Duration::from_secs(10);
+const CONNECT_WAIT: Duration = Duration::from_secs(20);
+/// Where a test connection goes to see that the tunnel works.
+const PROBE: &str = "www.cloudflare.com:443";
+
+#[derive(Debug)]
+pub struct Builtin {
+    exe: Option<PathBuf>,
+    /// usque's registration: keys and the access token.
+    account: PathBuf,
+    /// The running process, while there is one.
+    run_file: PathBuf,
+    log: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct Run {
+    pid: u32,
+    port: u16,
+    /// The proxy speaks HTTP. Records without it are from a build that ran
+    /// a SOCKS5 proxy, which is stopped and started again.
+    #[serde(default)]
+    http: bool,
+}
+
+impl Builtin {
+    pub fn new(data_dir: &Path) -> Self {
+        Self::with_exe(find_exe(), data_dir)
+    }
+
+    pub(crate) fn with_exe(exe: Option<PathBuf>, data_dir: &Path) -> Self {
+        Builtin {
+            exe,
+            account: data_dir.join("warp-account.json"),
+            run_file: data_dir.join("warp-builtin.json"),
+            log: data_dir.join("warp-builtin.log"),
+        }
+    }
+
+    /// Whether this build carries the client.
+    pub fn available(&self) -> bool {
+        self.exe.is_some()
+    }
+
+    /// Whether the user has registered it with Cloudflare.
+    pub fn registered(&self) -> bool {
+        self.account.is_file()
+    }
+
+    /// Whether Netwend has started the client and not stopped it yet. True
+    /// even if the process has since died, so a stop still cleans up.
+    pub fn holds(&self) -> bool {
+        self.run_file.exists()
+    }
+
+    /// Registers a new, anonymous WARP device with Cloudflare, accepting
+    /// Cloudflare's terms. Only call this once the user has agreed to them.
+    pub fn register(&self) -> Result<(), String> {
+        let exe = self.exe.as_ref().ok_or(NOT_AVAILABLE)?;
+        if self.registered() {
+            return Ok(());
+        }
+        if let Some(dir) = self.account.parent() {
+            fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+        }
+        let account = self.account.display().to_string();
+        let result = run(
+            exe,
+            &["-c", &account, "register", "--accept-tos", "-n", "Netwend"],
+            REGISTER_TIMEOUT,
+        );
+        if result.is_err() || !self.registered() {
+            let _ = fs::remove_file(&self.account);
+        }
+        result.map(|_| ())
+    }
+
+    /// Where its proxy listens, if it is running.
+    pub fn running(&self) -> Option<SocketAddr> {
+        let run = self.read_run()?;
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, run.port));
+        (run.http
+            && is_client(run.pid)
+            && TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok())
+        .then_some(address)
+    }
+
+    /// Starts the client, or finds it running, and waits until a connection
+    /// goes through. Returns where its HTTP proxy listens.
+    pub fn start(&self) -> Result<SocketAddr, String> {
+        let exe = self.exe.as_ref().ok_or(NOT_AVAILABLE)?;
+        if !self.registered() {
+            return Err(NOT_REGISTERED.into());
+        }
+        if let Some(address) = self.running() {
+            return Ok(address);
+        }
+        self.stop()?;
+
+        let port = free_port()?;
+        let log = fs::File::create(&self.log).map_err(|error| error.to_string())?;
+        let log_err = log.try_clone().map_err(|error| error.to_string())?;
+        let mut command = Command::new(exe);
+        command
+            .args(["-c", &self.account.display().to_string()])
+            // HTTP/2 over TCP: networks that drop QUIC still let it through.
+            .args([
+                "http-proxy",
+                "--http2",
+                "-b",
+                "127.0.0.1",
+                "-p",
+                &port.to_string(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log_err);
+        hide_console(&mut command);
+        let child = command
+            .spawn()
+            .map_err(|error| format!("cannot run Netwend Tunnel: {error}"))?;
+        let run = Run {
+            pid: child.id(),
+            port,
+            http: true,
+        };
+        let text = serde_json::to_vec(&run).map_err(|error| error.to_string())?;
+        crate::config::write_atomic(&self.run_file, &text).map_err(|error| error.to_string())?;
+
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        if let Err(error) = wait_until_listening(address).and_then(|()| probe(address)) {
+            let said = self.log_tail();
+            let _ = self.stop();
+            return Err(if said.is_empty() {
+                error
+            } else {
+                format!("{error}. It said: {said}")
+            });
+        }
+        Ok(address)
+    }
+
+    /// Stops the client if Netwend started it.
+    pub fn stop(&self) -> Result<(), String> {
+        if let Some(run) = self.read_run()
+            && is_client(run.pid)
+        {
+            kill(run.pid)?;
+        }
+        match fs::remove_file(&self.run_file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    fn read_run(&self) -> Option<Run> {
+        serde_json::from_slice(&fs::read(&self.run_file).ok()?).ok()
+    }
+
+    /// The last line the client wrote, without its timestamp.
+    fn log_tail(&self) -> String {
+        let text = fs::read_to_string(&self.log).unwrap_or_default();
+        let line = text.lines().rev().find(|line| !line.trim().is_empty());
+        line.map(|line| {
+            // usque writes `2026/12/17 15:08:28 +03 message`.
+            line.splitn(4, ' ').nth(3).unwrap_or(line).trim().to_owned()
+        })
+        .unwrap_or_default()
+    }
+}
+
+pub(crate) const NOT_AVAILABLE: &str = "This build of Netwend has no Netwend Tunnel";
+pub(crate) const NOT_REGISTERED: &str = "Netwend Tunnel needs a WARP registration first. \
+     Registering accepts Cloudflare's terms (https://www.cloudflare.com/application/terms/): \
+     use Register in the app, or `netwend warp register --accept-terms`";
+
+/// The usque next to Netwend's own executable, where the app bundle puts it,
+/// or the one `NETWEND_USQUE` names. An empty file is a stand-in left by a
+/// build without it, and does not count.
+fn find_exe() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "usque.exe" } else { "usque" };
+    let candidates = std::env::var_os(EXE_ENV)
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(|dir| dir.join(name))),
+        );
+    candidates
+        .into_iter()
+        .find(|path| fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
+}
+
+fn free_port() -> Result<u16, String> {
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| error.to_string())?;
+    listener
+        .local_addr()
+        .map(|address| address.port())
+        .map_err(|error| error.to_string())
+}
+
+fn wait_until_listening(address: SocketAddr) -> Result<(), String> {
+    let started = Instant::now();
+    while TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_err() {
+        if started.elapsed() >= LISTEN_WAIT {
+            return Err("Netwend Tunnel did not start".into());
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    Ok(())
+}
+
+/// Opens a connection through the proxy, which only succeeds once the tunnel
+/// to Cloudflare is up. The client connects the tunnel when the first request
+/// comes, so the first answers can be errors: tries again until it is up.
+fn probe(proxy: SocketAddr) -> Result<(), String> {
+    let started = Instant::now();
+    loop {
+        let error = match connect_through(proxy) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        if started.elapsed() >= CONNECT_WAIT {
+            return Err(format!(
+                "Netwend Tunnel could not reach Cloudflare: {error}"
+            ));
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// One `CONNECT` through the proxy; `Ok` when it answers 200.
+fn connect_through(proxy: SocketAddr) -> Result<(), String> {
+    let mut stream = TcpStream::connect_timeout(&proxy, CONNECT_WAIT).map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(CONNECT_WAIT))
+        .map_err(|e| e.to_string())?;
+    write!(stream, "CONNECT {PROBE} HTTP/1.1\r\nHost: {PROBE}\r\n\r\n")
+        .map_err(|e| e.to_string())?;
+    let mut answer = [0; 64];
+    let read = stream
+        .read(&mut answer)
+        .map_err(|_| "no answer in time".to_owned())?;
+    let line = String::from_utf8_lossy(&answer[..read]);
+    let status = line.lines().next().unwrap_or_default().trim().to_owned();
+    if status.split(' ').nth(1) == Some("200") {
+        Ok(())
+    } else if status.is_empty() {
+        Err("the proxy closed the connection".into())
+    } else {
+        Err(format!("the proxy answered {status}"))
+    }
+}
+
+/// Whether `pid` is a running usque, so a reused process id is never touched.
+fn is_client(pid: u32) -> bool {
+    let output = if cfg!(windows) {
+        let mut command = Command::new("tasklist");
+        command.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
+        hide_console(&mut command);
+        command.output()
+    } else {
+        Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "command="])
+            .output()
+    };
+    output.is_ok_and(|output| {
+        String::from_utf8_lossy(&output.stdout)
+            .to_lowercase()
+            .contains("usque")
+    })
+}
+
+fn kill(pid: u32) -> Result<(), String> {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("taskkill");
+        command.args(["/PID", &pid.to_string(), "/F"]);
+        command
+    } else {
+        let mut command = Command::new("kill");
+        command.arg(pid.to_string());
+        command
+    };
+    hide_console(&mut command);
+    let status = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| format!("cannot stop Netwend Tunnel: {error}"))?;
+    if !status.success() && is_client(pid) {
+        return Err("Netwend Tunnel did not stop".into());
+    }
+    Ok(())
+}
+
+fn hide_console(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // no console window
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+/// Runs the client to completion and returns what it printed.
+fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
+    let mut command = Command::new(exe);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("cannot run Netwend Tunnel: {error}"))?;
+    let (mut stdout, mut stderr) = (child.stdout.take(), child.stderr.take());
+    let read = |pipe: Option<&mut dyn Read>| {
+        let mut text = String::new();
+        if let Some(pipe) = pipe {
+            let _ = pipe.read_to_string(&mut text);
+        }
+        text
+    };
+    let out = thread::spawn(move || read(stdout.as_mut().map(|pipe| pipe as &mut dyn Read)));
+    let err = thread::spawn(move || read(stderr.as_mut().map(|pipe| pipe as &mut dyn Read)));
+
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            break status;
+        }
+        if started.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Cloudflare did not answer the registration in time".into());
+        }
+        thread::sleep(Duration::from_millis(100));
+    };
+    let said = [
+        out.join().unwrap_or_default(),
+        err.join().unwrap_or_default(),
+    ]
+    .join("\n");
+    if status.success() {
+        return Ok(said);
+    }
+    let last = said
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.splitn(4, ' ').nth(3).unwrap_or(line).trim().to_owned())
+        .unwrap_or_default();
+    Err(format!("The WARP registration failed: {last}"))
+}
+
+#[cfg(all(test, unix))]
+pub(crate) mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A stand-in for usque named `usque`, so `ps` reports it as the client.
+    /// Stopping it stops the proxy it started.
+    /// `register` writes an account; `http-proxy` serves a proxy that
+    /// answers every request with 200.
+    pub(crate) fn fake_usque(dir: &Path) -> PathBuf {
+        let bin = dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let script = bin.join("usque");
+        fs::write(
+            &script,
+            r#"#!/bin/sh
+config="$2"
+case "$3" in
+  register) echo '{"id":"x"}' > "$config"; echo "2026/12/17 15:08:31 +03 Config saved" ;;
+  http-proxy)
+    port="$8"
+    python3 -c '
+import socket, sys, threading
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen()
+def serve(c):
+    try:
+        c.recv(4096); c.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+    except Exception: pass
+while True:
+    c, _ = s.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+' "$port" &
+    child=$!
+    trap 'kill $child; exit 0' TERM
+    wait $child ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    #[test]
+    fn without_the_client_nothing_is_available() {
+        let dir = tempfile::tempdir().unwrap();
+        let builtin = Builtin::with_exe(None, dir.path());
+        assert!(!builtin.available());
+        assert_eq!(builtin.register().unwrap_err(), NOT_AVAILABLE);
+        assert_eq!(builtin.start().unwrap_err(), NOT_AVAILABLE);
+        builtin.stop().unwrap();
+    }
+
+    #[test]
+    fn starting_needs_a_registration() {
+        let dir = tempfile::tempdir().unwrap();
+        let builtin = Builtin::with_exe(Some(fake_usque(dir.path())), dir.path());
+        assert!(!builtin.registered());
+        assert_eq!(builtin.start().unwrap_err(), NOT_REGISTERED);
+        assert!(!builtin.holds());
+    }
+
+    #[test]
+    fn registers_then_starts_and_stops() {
+        if Command::new("python3").arg("-V").output().is_err() {
+            return; // the fake proxy needs python3
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let builtin = Builtin::with_exe(Some(fake_usque(dir.path())), dir.path());
+        builtin.register().unwrap();
+        assert!(builtin.registered());
+
+        let address = builtin.start().unwrap();
+        assert!(builtin.holds());
+        assert_eq!(builtin.running(), Some(address));
+        // Starting again finds the running one.
+        assert_eq!(builtin.start().unwrap(), address);
+
+        builtin.stop().unwrap();
+        assert!(!builtin.holds());
+        assert_eq!(builtin.running(), None);
+    }
+
+    #[test]
+    fn a_stale_record_is_cleared_without_touching_other_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let builtin = Builtin::with_exe(None, dir.path());
+        // This test's own process is not usque, so it must survive.
+        let run = Run {
+            pid: std::process::id(),
+            port: 1,
+            http: true,
+        };
+        fs::write(&builtin.run_file, serde_json::to_vec(&run).unwrap()).unwrap();
+        assert!(builtin.holds());
+        assert_eq!(builtin.running(), None);
+        builtin.stop().unwrap();
+        assert!(!builtin.holds());
+    }
+}

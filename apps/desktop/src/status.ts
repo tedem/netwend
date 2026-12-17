@@ -39,15 +39,28 @@ export function activeProfile(snapshot: Snapshot): Profile | undefined {
   return profile && profile.mode !== "direct" ? profile : undefined;
 }
 
-export function routeName(profile: Profile | undefined): string {
+/** Whether `profile` runs through Netwend Tunnel: WARP's network without the WARP app. */
+export function usesTunnel(snapshot: Snapshot, profile: Profile): boolean {
+  return profile.route === "tunnel" || (profile.route === "warp" && profile.mode === "application" && !snapshot.warpInstalled);
+}
+
+/** What carries `profile`'s traffic, in plain words. */
+export function viaName(snapshot: Snapshot, profile: Profile): string {
+  if (profile.route === "direct") return t("Netwend proxy");
+  return usesTunnel(snapshot, profile) ? t("Netwend Tunnel (WARP)") : "Cloudflare WARP";
+}
+
+export function routeName(snapshot: Snapshot, profile: Profile | undefined): string {
   if (!profile) return t("Direct");
-  const via = profile.route === "warp" ? "Cloudflare WARP" : t("Netwend proxy");
+  const via = viaName(snapshot, profile);
   return profile.mode === "application" ? `${via}, ${nameList(enabledApps(profile))}` : via;
 }
 
-function onTitle(profile: Profile | undefined): string {
+function onTitle(snapshot: Snapshot, profile: Profile | undefined): string {
   if (!profile) return t("Netwend is off");
   const apps = nameList(enabledApps(profile));
+  if (profile.route === "tunnel") return t("Netwend Tunnel is active");
+  if (usesTunnel(snapshot, profile)) return t("Netwend Tunnel is active for {apps}", { apps });
   if (profile.route === "warp") return profile.mode === "application" ? t("WARP is active for {apps}", { apps }) : t("WARP is active");
   return profile.mode === "application" ? t("Proxy is active for {apps}", { apps }) : t("Proxy is active");
 }
@@ -55,10 +68,10 @@ function onTitle(profile: Profile | undefined): string {
 /** Reads the latest check against what runs. `pending` is set while a start or stop runs. */
 export function status(snapshot: Snapshot, check: ConnectionCheck | null, pending: string | null): Status {
   const profile = activeProfile(snapshot);
-  const route = routeName(profile);
+  const route = routeName(snapshot, profile);
   const service = check?.targets.find((target) => target.name === "Discord") ?? null;
   const internet = check?.targets.find((target) => target.name === "Internet");
-  const base = { route, service, title: onTitle(profile) };
+  const base = { route, service, title: onTitle(snapshot, profile) };
 
   if (pending) {
     return { ...base, phase: "connecting", label: t("Connecting"), title: pending, detail: t("This takes a few seconds.") };
@@ -92,7 +105,7 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
       label: t("Direct"),
       detail: service?.ok
         ? t("Every app connects directly.")
-        : t("Every app connects directly, and Discord doesn't answer that way. Connect through WARP."),
+        : t("Every app connects directly, and Discord doesn't answer that way. Choose Discord below and connect."),
     };
   }
   if (service?.ok) {
@@ -105,7 +118,9 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
           ? t("Only these apps take the route. Everything else connects directly.")
           : profile.route === "warp"
             ? t("All of this Mac's traffic goes through WARP.")
-            : t("Apps set to Netwend's proxy go through it."),
+            : profile.route === "tunnel"
+              ? t("Browsers and apps that follow the system proxy go through Netwend Tunnel.")
+              : t("Apps set to Netwend's proxy go through it."),
     };
   }
   return {
@@ -113,7 +128,9 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
     phase: "error",
     label: t("Blocked"),
     detail:
-      profile.route === "warp"
+      profile.route === "tunnel"
+        ? t("The internet works, but Discord doesn't answer through Netwend Tunnel.")
+        : profile.route === "warp"
         ? t("The internet works, but Discord doesn't answer through WARP.")
         : t("The internet works, but Discord doesn't answer through the proxy. Try WARP."),
   };

@@ -37,6 +37,8 @@
     "homepage": "https://tedem.dev",
     "license": "MIT",
     "licenseFile": "../../../LICENSE",
+    "externalBin": ["binaries/usque"],
+    "resources": { "licenses/usque.txt": "licenses/usque.txt" },
     "targets": "all",
     "icon": [
       "icons/32x32.png",

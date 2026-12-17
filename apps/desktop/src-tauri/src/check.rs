@@ -67,7 +67,7 @@ pub fn run(proxy: Option<&str>, warp: &Warp) -> ConnectionCheck {
             .map(|handle| handle.join().expect("a check panicked"))
             .collect()
     });
-    let warp = warp.installed().then(|| warp.status().ok()).flatten();
+    let warp = warp.status().ok().filter(|status| status.installed);
     ConnectionCheck {
         path,
         targets,

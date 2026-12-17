@@ -9,6 +9,8 @@ import { enabledApps, nameList, profileKind, profileSummary } from "../describe"
 import type { Backend, Profile, Route, Snapshot } from "../types";
 import { palette } from "../palette";
 import { t } from "../i18n";
+import { warpAvailable } from "../components/WarpTermsDialog";
+import { viaName } from "../status";
 
 interface Props {
   snapshot: Snapshot;
@@ -194,13 +196,14 @@ function Detail({
   const on = isRunning(snapshot, profile);
   const custom = profile.mode === "application";
   const isDefault = profile.name === snapshot.activeProfile;
-  const needsWarp = profile.route === "warp" && !snapshot.warpInstalled;
+  const needsWarp =
+    (profile.route === "warp" && !warpAvailable(snapshot, profile.mode)) || (profile.route === "tunnel" && !snapshot.warpBuiltin);
   const startable = profile.mode !== "rule-based" && !needsWarp;
   const someRunning = snapshot.engine.state === "running";
   const [confirming, setConfirming] = useState(false);
 
   const facts: [string, string][] = [
-    [t("Route"), profile.mode === "direct" ? t("None") : profile.route === "warp" ? "Cloudflare WARP" : t("Netwend proxy")],
+    [t("Route"), profile.mode === "direct" ? t("None") : viaName(snapshot, profile)],
     [t("Reaches"), profile.mode === "application" ? t("Chosen apps") : profile.mode === "direct" ? t("Nothing") : t("Whole Mac")],
     [
       t("Voice"),
@@ -208,7 +211,7 @@ function Detail({
         ? t("Direct")
         : profile.route === "warp" && profile.mode === "global"
           ? t("Carried")
-          : t("Not carried"),
+          : t("Direct"),
     ],
   ];
 
@@ -349,7 +352,7 @@ function NewProfile({
   onCreated(snapshot: Snapshot, name: string): void;
 }) {
   const [name, setName] = useState("");
-  const [route, setRoute] = useState<Route>(snapshot.warpInstalled ? "warp" : "direct");
+  const [route, setRoute] = useState<Route>(warpAvailable(snapshot, "application") ? "warp" : "direct");
   const [apps, setApps] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -387,7 +390,7 @@ function NewProfile({
           {routes.map((option) => {
             const on = route === option.route;
             const Icon = option.icon;
-            const unavailable = option.route === "warp" && !snapshot.warpInstalled;
+            const unavailable = option.route === "warp" && !warpAvailable(snapshot, "application");
             return (
               <button
                 key={option.route}

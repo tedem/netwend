@@ -80,8 +80,11 @@ fn delete_profile(backend: State<'_, Backend>, name: String) -> CommandResult {
 
 // Checks each app's process first.
 #[tauri::command(async)]
-fn launch_apps(backend: State<'_, Backend>) -> Result<Vec<apps::Launched>, CommandError> {
-    backend.launch_apps()
+fn launch_apps(
+    backend: State<'_, Backend>,
+    restart: Option<bool>,
+) -> Result<Vec<apps::Launched>, CommandError> {
+    backend.launch_apps(restart.unwrap_or(false))
 }
 
 // Real requests can take seconds each.
@@ -223,6 +226,21 @@ async fn release_info() -> release::ReleaseInfo {
             newer: false,
             url: None,
         })
+}
+
+/// Registers Netwend's built-in WARP client with Cloudflare. The window only
+/// calls this after the user has agreed to Cloudflare's terms.
+#[tauri::command]
+async fn register_warp(app: tauri::AppHandle) -> CommandResult {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Backend>().register_warp())
+        .await
+        .map_err(|error| backend::CommandError::new(6, error.to_string()))?
+}
+
+/// Opens Cloudflare's terms, which registering the built-in WARP accepts.
+#[tauri::command]
+fn open_warp_terms() -> Result<(), String> {
+    open_in_browser(netwend_core::warp_builtin::TERMS_URL)
 }
 
 /// Opens a release page of Netwend's repository, and nothing else.
@@ -391,6 +409,8 @@ pub fn run() {
             open_website,
             release_info,
             open_release,
+            register_warp,
+            open_warp_terms,
             autostart,
             set_autostart,
             close_window

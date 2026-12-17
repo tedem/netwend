@@ -6,7 +6,7 @@ export type Mode = "direct" | "global" | "application" | "rule-based";
  * How a global profile carries traffic: Netwend's local proxy ("direct") or
  * Cloudflare WARP for the whole computer ("warp").
  */
-export type Route = "direct" | "warp";
+export type Route = "direct" | "warp" | "tunnel";
 
 export type EngineState =
   | { state: "stopped" }
@@ -32,6 +32,10 @@ export interface Snapshot {
   profiles: Profile[];
   /** Whether Cloudflare WARP's client is installed, for WARP profiles. */
   warpInstalled: boolean;
+  /** Whether Netwend's built-in WARP client is here: it carries profiles with chosen apps when the WARP app isn't installed. */
+  warpBuiltin: boolean;
+  /** Whether the built-in client has a WARP registration. */
+  warpRegistered: boolean;
   configPath: string;
   configExists: boolean;
   statePath: string;
@@ -107,6 +111,8 @@ export interface InstalledApp {
 export interface Launched {
   name: string;
   ok: boolean;
+  outcome: "opened" | "restarted" | "already-routed" | "open-elsewhere" | "missing" | "failed";
+  /** The error, for `failed`. */
   message: string;
 }
 
@@ -203,7 +209,8 @@ export interface Backend {
   setProfileApps(name: string, apps: string[]): Promise<Snapshot>;
   deleteProfile(name: string): Promise<Snapshot>;
   /** Opens the running profile's apps pointed at its route. */
-  launchApps(): Promise<Launched[]>;
+  /** Opens the running profile's apps through its route; with `restart`, one open some other way is quit and opened again. */
+  launchApps(restart?: boolean): Promise<Launched[]>;
   testLatency(host: string): Promise<LatencyReport>;
   lookupDns(host: string): Promise<DnsReport>;
   /** Times one TCP connection to port 443 of `host`. */
@@ -246,6 +253,10 @@ export interface Backend {
   openRelease(url: string): Promise<void>;
   /** Opens https://tedem.dev in the default browser. */
   openWebsite(): Promise<void>;
+  /** Registers the built-in WARP client with Cloudflare. Call only after the user agreed to Cloudflare's terms. */
+  registerWarp(): Promise<Snapshot>;
+  /** Opens Cloudflare's terms, which registering accepts. */
+  openWarpTerms(): Promise<void>;
   /** The system's language as the app uses it. */
   systemLanguage(): Promise<"en" | "tr">;
   /** Whether the system opens Netwend at login. */
