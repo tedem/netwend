@@ -118,6 +118,26 @@ function choiceOf(running: Profile | undefined, targets: Targets): Choice | unde
   return named;
 }
 
+/** Where Overview's last chosen route is kept, so the window opens on it. */
+const CHOICE_KEY = "netwend-route";
+
+function lastChoice(): Choice | undefined {
+  try {
+    const saved = localStorage.getItem(CHOICE_KEY);
+    return choices.find((item) => item.choice === saved)?.choice;
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberChoice(choice: Choice) {
+  try {
+    localStorage.setItem(CHOICE_KEY, choice);
+  } catch {
+    // Without storage the window opens on Off next time, which is fine.
+  }
+}
+
 export function Overview(props: Props) {
   const { snapshot, backend } = props;
   const running = activeProfile(snapshot);
@@ -130,14 +150,22 @@ export function Overview(props: Props) {
   const offered = withDiscord ? choices : choices.filter((item) => item.choice !== "discord");
 
   // The route follows the running profile whenever that changes. With
-  // nothing on, Discord is offered when it is there, Apps otherwise.
-  const suggested = (): Choice => (live && live !== "off" ? live : withDiscord ? "discord" : "apps");
+  // nothing on, it is the route last chosen here, or Off the first time.
+  const suggested = (): Choice => {
+    if (live && live !== "off") return live;
+    const last = lastChoice();
+    return last && offered.some((item) => item.choice === last) ? last : "off";
+  };
   const [choice, setChoice] = useState<Choice>(suggested);
   const [seen, setSeen] = useState({ running: running?.name, withDiscord });
   if (running?.name !== seen.running || withDiscord !== seen.withDiscord) {
     setSeen({ running: running?.name, withDiscord });
     setChoice(suggested());
   }
+  const choose = (next: Choice) => {
+    rememberChoice(next);
+    setChoice(next);
+  };
 
   async function saveApps(paths: string[]) {
     if (!backend) return;
@@ -170,7 +198,7 @@ export function Overview(props: Props) {
         choice={choice}
         live={live}
         targets={targets}
-        onChoose={setChoice}
+        onChoose={choose}
         onChooseApps={() => setPicking({ startAfter: false })}
       />
       <ConnectionPath
@@ -179,7 +207,7 @@ export function Overview(props: Props) {
         check={props.check}
         checking={props.checking}
         phase={props.status.phase}
-        withDiscord={withDiscord}
+        toDiscord={withDiscord && choice === "discord"}
       />
       <Checks snapshot={snapshot} check={props.check} history={props.history} checking={props.checking} withDiscord={withDiscord} />
       {backend && (
@@ -266,7 +294,6 @@ function Hero({
   onStop,
   onOpenApps,
   onChooseApps,
-  withDiscord,
 }: Props & {
   running: Profile | undefined;
   choice: Choice;
@@ -378,7 +405,7 @@ function Hero({
         <dl className="flex min-w-0 items-center gap-6 overflow-hidden">
           <Metric hideNarrow term={t("Route")} value={running ? viaName(snapshot, running) : t("Direct")} />
           <Metric
-            term={withDiscord ? "Discord" : t("Internet")}
+            term={status.focus === "Discord" ? "Discord" : t("Internet")}
             value={service ? (service.ok ? t("Reachable") : t("No answer")) : "—"}
             tone={service ? (service.ok ? "ok" : "bad") : undefined}
           />
@@ -526,20 +553,21 @@ function ConnectionPath({
   check,
   checking,
   phase,
-  withDiscord,
+  toDiscord,
 }: {
   snapshot: Snapshot;
   running: Profile | undefined;
   check: ConnectionCheck | null;
   checking: boolean;
   phase: Status["phase"];
-  withDiscord: boolean;
+  /** The Discord route is chosen: the path ends at Discord, not the wider internet. */
+  toDiscord: boolean;
 }) {
-  // Where the path ends: Discord, or the wider internet for those without it.
-  const end = withDiscord
+  // Where the path ends: Discord on its own route, the wider internet otherwise.
+  const end = toDiscord
     ? { name: "Discord", label: "Discord", icon: MessagesSquare }
     : { name: "Internet", label: t("Internet"), icon: Globe };
-  const discord = check?.targets.find((target) => target.name === end.name);
+  const target = check?.targets.find((item) => item.name === end.name);
   const middle: { label: string; icon: LucideIcon; sub?: string } | null = !running
     ? null
     : running.route === "warp"
@@ -552,7 +580,7 @@ function ConnectionPath({
       ? { label: nameList(enabledApps(running)), icon: AppWindow }
       : { label: t("This computer"), icon: Laptop };
 
-  const reach = discord ? (discord.ok ? "ok" : "bad") : "unknown";
+  const reach = target ? (target.ok ? "ok" : "bad") : "unknown";
   const lineColor = phase === "idle" && reach !== "bad" ? "var(--color-line-2)" : reach === "ok" ? palette.ok : reach === "bad" ? palette.bad : "var(--color-line-2)";
 
   return (
@@ -577,7 +605,7 @@ function ConnectionPath({
             />
           </>
         )}
-        <PathNode icon={end.icon} label={end.label} sub={discord?.host} state={reach} />
+        <PathNode icon={end.icon} label={end.label} sub={target?.host} state={reach} />
       </div>
     </section>
   );
@@ -685,7 +713,11 @@ function Checks({
   const rows: Row[] = [];
 
   if (check) {
-    for (const target of check.targets.filter((target) => withDiscord || target.name !== "Discord")) {
+    // The wider internet first: Netwend is about the whole connection, Discord is one service.
+    const targets = check.targets
+      .filter((target) => withDiscord || target.name !== "Discord")
+      .sort((a, b) => Number(b.name === "Internet") - Number(a.name === "Internet"));
+    for (const target of targets) {
       rows.push({
         icon: serviceIcons[target.name] ?? Globe,
         name: target.name,
@@ -696,8 +728,8 @@ function Checks({
       });
     }
   } else {
-    if (withDiscord) rows.push({ icon: MessagesSquare, name: "Discord", host: "discord.com", state: "wait", value: t("Checking") });
     rows.push({ icon: Globe, name: "Internet", host: "www.cloudflare.com", state: "wait", value: t("Checking") });
+    if (withDiscord) rows.push({ icon: MessagesSquare, name: "Discord", host: "discord.com", state: "wait", value: t("Checking") });
   }
   const tunnel = check?.warp?.mode === "built-in";
   if (check?.warp) {

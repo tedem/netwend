@@ -43,7 +43,7 @@ export const shell: Record<string, string> = {
   "Connecting": "Bağlanıyor",
   "This takes a few seconds.": "Bu birkaç saniye sürer.",
   "Checking": "Kontrol ediliyor",
-  "Asking Discord and the wider internet.": "Discord'a ve genel internete soruluyor.",
+  "Asking the wider internet and Discord.": "Genel internete ve Discord'a soruluyor.",
   "Interrupted": "Kesildi",
   "Connect again": "Yeniden bağlan",
   "WARP isn't connected": "WARP bağlı değil",
@@ -51,8 +51,8 @@ export const shell: Record<string, string> = {
     'WARP durumu: "{status}". WARP uygulamasını açın ya da yeniden bağlanın.',
   "Offline": "Çevrimdışı",
   "No connection": "Bağlantı yok",
-  "Neither Discord nor the wider internet answered. Check your network.":
-    "Ne Discord ne de genel internet yanıt verdi. Ağınızı kontrol edin.",
+  "Neither the wider internet nor Discord answered. Check your network.":
+    "Ne genel internet ne de Discord yanıt verdi. Ağınızı kontrol edin.",
   "Every app connects directly.": "Tüm uygulamalar doğrudan bağlanıyor.",
   "Every app connects directly, and Discord doesn't answer that way. Choose Discord below and connect.":
     "Tüm uygulamalar doğrudan bağlanıyor ve Discord bu yolla yanıt vermiyor. Aşağıdan Discord'u seçip bağlanın.",

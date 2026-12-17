@@ -1,12 +1,13 @@
 import { enabledApps, nameList, runningProfile } from "./describe";
+import { discordProfile } from "./discord";
 import { t } from "./i18n";
 import type { ConnectionCheck, Profile, Snapshot, TargetCheck } from "./types";
 import { palette } from "./palette";
 
 /**
  * What the window shows at a glance. The route (what Netwend is doing) and
- * the service (whether Discord answers, or the wider internet where Discord
- * is not used) are kept apart on purpose.
+ * the service (whether the wider internet answers, or Discord while
+ * Discord's own profile runs) are kept apart on purpose.
  */
 export type Phase = "connected" | "connecting" | "idle" | "error" | "checking";
 
@@ -18,7 +19,9 @@ export interface Status {
   title: string;
   /** The route in plain words, such as "Cloudflare WARP". */
   route: string;
-  /** Discord's latest answer, or the wider internet's without Discord, when there is one. */
+  /** What the status is about: Discord while its profile runs, the wider internet otherwise. */
+  focus: "Discord" | "Internet";
+  /** The focus's latest answer, when there is one. */
   service: TargetCheck | null;
   /** One sentence on what to know or do next. */
   detail: string;
@@ -68,15 +71,18 @@ function onTitle(snapshot: Snapshot, profile: Profile | undefined): string {
 
 /**
  * Reads the latest check against what runs. `pending` is set while a start or
- * stop runs. Without Discord (`withDiscord` false), only the wider internet
- * counts: Discord not answering is nobody's concern then.
+ * stop runs. Netwend is about the whole connection, so the wider internet is
+ * what counts, except while Discord's own profile runs. Without Discord
+ * (`withDiscord` false), Discord is not mentioned at all.
  */
 export function status(snapshot: Snapshot, check: ConnectionCheck | null, pending: string | null, withDiscord = true): Status {
   const profile = activeProfile(snapshot);
   const route = routeName(snapshot, profile);
   const internet = check?.targets.find((target) => target.name === "Internet");
-  const service = (withDiscord ? check?.targets.find((target) => target.name === "Discord") : internet) ?? null;
-  const base = { route, service, title: onTitle(snapshot, profile) };
+  const discord = withDiscord ? check?.targets.find((target) => target.name === "Discord") : undefined;
+  const focus: Status["focus"] = withDiscord && profile !== undefined && profile.name === discordProfile(snapshot)?.name ? "Discord" : "Internet";
+  const service = (focus === "Discord" ? discord : internet) ?? null;
+  const base = { route, focus, service, title: onTitle(snapshot, profile) };
 
   if (pending) {
     return { ...base, phase: "connecting", label: t("Connecting"), title: pending, detail: t("This takes a few seconds.") };
@@ -86,7 +92,7 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
       ...base,
       phase: "checking",
       label: t("Checking"),
-      detail: withDiscord ? t("Asking Discord and the wider internet.") : t("Asking the wider internet."),
+      detail: withDiscord ? t("Asking the wider internet and Discord.") : t("Asking the wider internet."),
     };
   }
   if (profile?.route === "warp" && check.warp && !check.warp.connected) {
@@ -106,7 +112,7 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
       label: t("Offline"),
       title: t("No connection"),
       detail: withDiscord
-        ? t("Neither Discord nor the wider internet answered. Check your network.")
+        ? t("Neither the wider internet nor Discord answered. Check your network.")
         : t("The wider internet didn't answer. Check your network."),
     };
   }
@@ -115,9 +121,10 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
       ...base,
       phase: "idle",
       label: t("Direct"),
-      detail: service?.ok
-        ? t("Every app connects directly.")
-        : t("Every app connects directly, and Discord doesn't answer that way. Choose Discord below and connect."),
+      detail:
+        discord && !discord.ok
+          ? t("Every app connects directly, and Discord doesn't answer that way. Choose Discord below and connect.")
+          : t("Every app connects directly."),
     };
   }
   if (service?.ok) {
