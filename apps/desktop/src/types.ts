@@ -158,7 +158,7 @@ export interface DnsAnswer {
 export interface ResolverReport {
   name: string;
   address: string;
-  /** The resolver this Mac uses now. */
+  /** The resolver this computer uses now. */
   system: boolean;
   answers: DnsAnswer[];
   medianMs: number | null;

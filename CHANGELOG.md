@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, Discord is found, so the Discord route and the app picker work, and Netwend starts its newest version after it updates.
 - A check answered by a server with another site's certificate says so plainly, instead of showing the raw certificate error.
 - Times in the connection check show one decimal place.
+- On Windows, the screens say "this computer" instead of "this Mac".
 
 ## [0.2.0] - 2026-12-17
 
