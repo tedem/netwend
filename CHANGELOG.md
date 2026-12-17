@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Discord in a profile for chosen apps goes through the profile's route again: it no longer restarts itself without it after checking for updates.
 - A WARP profile that something else turned off no longer shows as on with no way to connect, and **Connect again** appears when WARP drops.
 
 ## [0.1.0] - 2026-12-17
