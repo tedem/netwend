@@ -10,6 +10,23 @@ export const modeNames: Record<Mode, string> = {
   "rule-based": "Rules",
 };
 
+/** Where Netwend Tunnel goes out, in a word or two. */
+export function tunnelExit(snapshot: Snapshot): string {
+  switch (snapshot.tunnelProvider) {
+    case "proxy":
+      return t("your own proxy");
+    case "wireguard":
+      return t("your WireGuard server");
+    default:
+      return "Cloudflare WARP";
+  }
+}
+
+/** Whether Netwend Tunnel can start here: on WARP it needs the built-in client. */
+export function tunnelAvailable(snapshot: Snapshot): boolean {
+  return snapshot.tunnelProvider !== "warp" || snapshot.warpBuiltin;
+}
+
 /** What kind of profile this is, in a word or two. */
 export function profileKind(profile: Profile): string {
   switch (profile.mode) {
@@ -38,6 +55,9 @@ export function enabledApps(profile: Profile | undefined): string[] {
 /** One sentence on what starting this profile does. */
 export function profileSummary(profile: Profile, snapshot: Snapshot): string {
   if (profile.route === "tunnel") {
+    if (snapshot.tunnelProvider !== "warp") {
+      return t("Netwend points this computer's proxy settings at Netwend Tunnel, which goes out through {exit}. Browsers and apps that follow them go through it; voice keeps connecting directly. Turning off puts the settings back.", { exit: tunnelExit(snapshot) });
+    }
     return snapshot.warpBuiltin
       ? t("Netwend points this computer's proxy settings at Netwend Tunnel, which uses Cloudflare's WARP network. Browsers and apps that follow them go through it; voice keeps connecting directly. Turning off puts the settings back.")
       : t("This build of Netwend has no Netwend Tunnel.");
@@ -54,6 +74,9 @@ export function profileSummary(profile: Profile, snapshot: Snapshot): string {
         : t("Apps you point at Netwend's proxy go through it. Everything else, voice included, connects directly.");
     case "application": {
       const apps = nameList(enabledApps(profile));
+      if (profile.route === "warp" && snapshot.tunnelProvider !== "warp") {
+        return t("Netwend opens {apps} through Netwend Tunnel, which goes out through {exit}. Everything else, voice included, connects directly.", { apps, exit: tunnelExit(snapshot) });
+      }
       if (profile.route === "warp" && !snapshot.warpInstalled) {
         return t("Netwend opens {apps} through Netwend Tunnel, which uses Cloudflare's WARP network. Everything else, voice included, connects directly.", { apps });
       }

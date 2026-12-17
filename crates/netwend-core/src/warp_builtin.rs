@@ -220,7 +220,7 @@ fn find_exe() -> Option<PathBuf> {
         .find(|path| fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
 }
 
-fn free_port() -> Result<u16, String> {
+pub(crate) fn free_port() -> Result<u16, String> {
     let listener =
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| error.to_string())?;
     listener
@@ -229,7 +229,7 @@ fn free_port() -> Result<u16, String> {
         .map_err(|error| error.to_string())
 }
 
-fn wait_until_listening(address: SocketAddr) -> Result<(), String> {
+pub(crate) fn wait_until_listening(address: SocketAddr) -> Result<(), String> {
     let started = Instant::now();
     while TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_err() {
         if started.elapsed() >= LISTEN_WAIT {
