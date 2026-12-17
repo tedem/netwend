@@ -2,13 +2,14 @@
 
 - `../logo.svg`: the app icon, the same as `apps/desktop/src-tauri/icons/netwend.svg`.
 - `banner.html`: the source of `../banner.jpg` (2560x1280, the README banner) and `../social-preview.png` (1280x640, GitHub → Settings → Social preview).
-- `screenshot.png`: the app's Overview, taken by `screenshot.mjs` from the UI running against its in-memory stand-in for the engine, so no real network is shown.
+- `screenshot-light.png` and `screenshot-dark.png`: the app's Overview in each theme, taken by `screenshot.mjs` from the UI running against its in-memory stand-in for the engine, so no real network is shown. The banner splits the window between them.
 - `fonts/`: Instrument Sans and IBM Plex Mono, the app's own fonts (OFL-1.1, see `fonts/LICENSE.txt`).
 
-Take the screenshot again after changing the UI, with `npm run dev` running in `apps/desktop`:
+Take the screenshots again after changing the UI, with `npm run dev` running in `apps/desktop`:
 
 ```bash
-node screenshot.mjs screenshot.png
+node screenshot.mjs screenshot-light.png Overview yes light
+node screenshot.mjs screenshot-dark.png Overview yes dark
 ```
 
 Render the images again after editing, from this folder:
