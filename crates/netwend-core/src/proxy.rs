@@ -189,11 +189,14 @@ impl NetworkAdapter for ProxyAdapter {
     }
 
     fn clear(&mut self) -> Result<()> {
+        // WARP first: when it cannot be put back, the proxy keeps running,
+        // so what the engine reports as running still is.
+        self.release_warp()?;
         if let Some(listening) = self.running.take() {
             listening.shut_down();
         }
         self.warp_proxy = None;
-        self.release_warp()
+        Ok(())
     }
 
     /// Netwend's proxy, or WARP's while it runs for chosen apps.
@@ -612,6 +615,34 @@ mod tests {
             std::fs::read_to_string(dir.path().join("state")).unwrap(),
             "Disconnected"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_that_cannot_put_warp_back_keeps_the_proxy() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = crate::warp::tests::fake_cli(dir.path(), "dot");
+        let mut adapter = ProxyAdapter::with_warp(Warp::with_cli(cli.clone(), dir.path()));
+        adapter
+            .apply(&policy(Mode::Global, Strategy::TlsRecordSplit))
+            .unwrap();
+        let proxy = adapter.listening().unwrap();
+        // A change of WARP's still to undo, and a WARP that does not answer.
+        let record = dir.path().join("warp-restore.json");
+        std::fs::write(&record, r#"{"mode":"dot"}"#).unwrap();
+        let script = std::fs::read(&cli).unwrap();
+        std::fs::write(&cli, "#!/bin/sh\nexit 1\n").unwrap();
+
+        assert!(matches!(adapter.clear(), Err(Error::Adapter(_))));
+        assert_eq!(adapter.listening(), Some(proxy));
+        assert!(TcpStream::connect(proxy).is_ok());
+        assert!(record.exists());
+
+        // Once WARP answers again, the same stop finishes.
+        std::fs::write(&cli, script).unwrap();
+        adapter.clear().unwrap();
+        assert_eq!(adapter.listening(), None);
+        assert!(!record.exists());
     }
 
     #[cfg(unix)]
