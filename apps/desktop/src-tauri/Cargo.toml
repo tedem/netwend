@@ -29,6 +29,7 @@ sys-locale = "0.3.2"
 tauri = { workspace = true, features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 ureq = { version = "3.6.0", features = ["socks-proxy"] }
+tauri-plugin-updater = "2"
 
 [dev-dependencies]
 serde_json.workspace = true

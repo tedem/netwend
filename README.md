@@ -41,11 +41,17 @@ The builds are not signed yet, so the system warns the first time:
   Get-ChildItem "$env:USERPROFILE\Downloads\Netwend_*" | Unblock-File
   ```
 
-Each new version is downloaded again, so the warning, and the step, come back
-with it.
+### Updates
 
-Netwend checks GitHub for a newer release when you open **Settings**, and says
-so under **About**.
+From 0.5.0 on, Netwend updates itself. It asks GitHub for a newer release when
+it opens and every six hours, says so in the window, and installs it once you
+agree: it downloads the new version, checks that it was signed with Netwend's
+key, closes and opens again. A route that is on is turned off first. These
+updates don't bring the warning above back on macOS. The request to GitHub
+carries only Netwend's version, nothing about you or your computer; turn it off
+under **Settings**, **About**.
+
+A version before 0.5.0 can't do this: download 0.5.0 or later once by hand.
 
 ## Platform support
 
