@@ -144,7 +144,7 @@ impl Builtin {
             .stdin(Stdio::null())
             .stdout(log)
             .stderr(log_err);
-        let child = command
+        let mut child = command
             .spawn()
             .map_err(|error| format!("cannot run Netwend Tunnel: {error}"))?;
         let run = Run {
@@ -153,7 +153,12 @@ impl Builtin {
             http: true,
         };
         let text = serde_json::to_vec(&run).map_err(|error| error.to_string())?;
-        crate::config::write_atomic(&self.run_file, &text).map_err(|error| error.to_string())?;
+        if let Err(error) = crate::config::write_atomic(&self.run_file, &text) {
+            // Without the record nothing could stop the client later.
+            let _ = kill(child.id());
+            let _ = child.wait();
+            return Err(error.to_string());
+        }
 
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         if let Err(error) = wait_until_listening(address).and_then(|()| probe(address)) {
@@ -457,6 +462,33 @@ esac
         builtin.stop().unwrap();
         assert!(!builtin.holds());
         assert_eq!(builtin.running(), None);
+    }
+
+    #[test]
+    fn a_client_whose_record_cannot_be_written_is_stopped() {
+        if crate::process::command("python3")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
+            return; // the fake proxy needs python3
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let exe = fake_usque(dir.path());
+        let builtin = Builtin::with_exe(Some(exe.clone()), dir.path());
+        builtin.register().unwrap();
+        // A folder where the record is first written keeps it from being
+        // written.
+        fs::create_dir(dir.path().join("warp-builtin.json.tmp")).unwrap();
+
+        assert!(builtin.start().is_err());
+        assert!(!builtin.holds());
+        let processes = crate::process::command("ps")
+            .args(["-axo", "command="])
+            .output()
+            .unwrap();
+        let processes = String::from_utf8_lossy(&processes.stdout).into_owned();
+        assert!(!processes.contains(&exe.display().to_string()));
     }
 
     #[test]

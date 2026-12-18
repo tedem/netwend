@@ -290,6 +290,12 @@ impl OwnTunnel {
         };
         let text = serde_json::to_vec(&Run { wireproxy }).map_err(|error| error.to_string())?;
         if let Err(error) = crate::config::write_atomic(&self.run_file, &text) {
+            // Without the record `stop` does not know of wireproxy.
+            if let Some(pid) = wireproxy
+                && is_wireproxy(pid)
+            {
+                let _ = kill(pid);
+            }
             let _ = self.stop();
             return Err(error.to_string());
         }
