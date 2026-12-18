@@ -13,7 +13,7 @@ import { Monitor } from "./screens/Monitor";
 import { Network } from "./screens/Network";
 import { Overview } from "./screens/Overview";
 import { Profiles } from "./screens/Profiles";
-import { CloseDialog, Settings } from "./screens/Settings";
+import { CloseDialog, QuitDialog, Settings } from "./screens/Settings";
 import { WarpTermsDialog, needsWarpTerms } from "./components/WarpTermsDialog";
 import { appRoute, discordProfile, freeDiscordName } from "./discord";
 import { useAppearance } from "./appearance";
@@ -56,6 +56,8 @@ export default function App() {
   const lastPhase = useRef<Phase | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [askClose, setAskClose] = useState(false);
+  const [askQuit, setAskQuit] = useState<string[] | null>(null);
+  const [quitting, setQuitting] = useState(false);
   /** A start waiting for the user to agree to Cloudflare's terms. */
   const [warpTerms, setWarpTerms] = useState<{ profile: string; label: string } | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -84,10 +86,13 @@ export default function App() {
         }),
       )
       .then((unlisten) => (gone ? unlisten() : (stopNetwork = unlisten)));
+    let stopQuit: (() => void) | undefined;
+    void app.onQuitRequested(setAskQuit).then((unlisten) => (gone ? unlisten() : (stopQuit = unlisten)));
     return () => {
       gone = true;
       stop?.();
       stopNetwork?.();
+      stopQuit?.();
     };
   }, [ready]);
 
@@ -105,6 +110,20 @@ export default function App() {
     setAskClose(false);
     if (remember && settings) changeSettings({ ...settings, onClose: quit ? "quit" : "tray" });
     void backend.current?.closeWindow(quit);
+  }
+
+  function cancelQuit() {
+    setAskQuit(null);
+    void backend.current?.cancelQuit();
+  }
+
+  function answerQuit(restart: boolean) {
+    setQuitting(true);
+    // The app is gone once this is done; it only comes back on a failure.
+    void backend.current?.quit(restart).finally(() => {
+      setQuitting(false);
+      setAskQuit(null);
+    });
   }
 
   const refresh = useCallback(async () => {
@@ -542,6 +561,7 @@ export default function App() {
       </main>
 
       <CloseDialog open={askClose} onAnswer={answerClose} onCancel={() => setAskClose(false)} />
+      <QuitDialog apps={askQuit} busy={quitting} onAnswer={answerQuit} onCancel={cancelQuit} />
       <WarpTermsDialog
         open={warpTerms !== null}
         busy={registering}

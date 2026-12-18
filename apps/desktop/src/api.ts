@@ -85,6 +85,9 @@ const tauriBackend: Backend = {
   setAutostart: (enabled) => invoke<boolean>("set_autostart", { enabled }),
   closeWindow: (quit) => invoke<void>("close_window", { quit }),
   onCloseRequested: (handler) => listen("close-requested", handler),
+  onQuitRequested: (handler) => listen<string[]>("quit-requested", (event) => handler(event.payload)),
+  quit: (restart) => invoke<void>("quit", { restart }),
+  cancelQuit: () => invoke<void>("cancel_quit"),
   onNetworkNotFollowed: (handler) => listen("network-not-followed", handler),
   setTrayState: (connected, status) => invoke<void>("set_tray_state", { connected, status }),
 };
