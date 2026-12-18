@@ -308,6 +308,53 @@ fn open_in_browser(url: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Set once the window has answered what to do with the apps that are open
+/// through the route, so the quit that follows is not asked again.
+static QUIT_ANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set while the window is asking. A second quit meanwhile goes ahead, so a
+/// window that cannot ask never keeps Netwend from quitting.
+static QUIT_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The question was dismissed: the next quit asks again.
+#[tauri::command]
+fn cancel_quit() {
+    QUIT_ASKED.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+// Waits for each app to quit.
+#[tauri::command(async)]
+fn quit(app: tauri::AppHandle, backend: State<'_, Backend>, restart: bool) {
+    if restart {
+        // Stopping first notes which apps the route leaves behind.
+        let _ = backend.stop();
+        backend.restart_apps_directly();
+    }
+    QUIT_ANSWERED.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// Whether a quit goes ahead. With apps open through the running route it
+/// waits: the window comes forward and asks about them first, since they
+/// cannot connect once Netwend is gone.
+fn may_quit(app: &tauri::AppHandle) -> bool {
+    if QUIT_ANSWERED.load(std::sync::atomic::Ordering::SeqCst) {
+        return true;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return true;
+    };
+    let names = app.state::<Backend>().apps_on_route_names();
+    if names.is_empty() {
+        return true;
+    }
+    if QUIT_ASKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return true;
+    }
+    tray::show(app);
+    window.emit("quit-requested", names).is_err()
+}
+
 #[tauri::command]
 fn close_window(app: tauri::AppHandle, quit: bool) {
     if quit {
@@ -465,7 +512,9 @@ pub fn run() {
             remove_wireguard,
             autostart,
             set_autostart,
-            close_window
+            close_window,
+            quit,
+            cancel_quit
         ])
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -525,6 +574,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while starting Netwend")
         .run(|app, event| match event {
+            RunEvent::ExitRequested { code, api, .. }
+                if code != Some(tauri::RESTART_EXIT_CODE) && !may_quit(app) =>
+            {
+                api.prevent_exit();
+            }
             RunEvent::Exit => app.state::<Backend>().shut_down(),
             // A click on the Dock icon, or opening the app again, brings the
             // window back.

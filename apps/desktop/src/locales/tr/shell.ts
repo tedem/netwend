@@ -243,6 +243,10 @@ export const shell: Record<string, string> = {
   "The route it was opened through is off.": "Açıldığı rota kapalı.",
   "{name} restarted without Netwend": "{name}, Netwend olmadan yeniden başlatıldı",
   "{name} didn't restart": "{name} yeniden başlatılamadı",
+  "Restart {apps} before quitting?": "Çıkmadan önce {apps} yeniden başlatılsın mı?",
+  "It is open through Netwend, and can't connect once Netwend quits. Restarting closes it and opens it again without Netwend.": "Netwend üzerinden açık ve Netwend kapanınca bağlanamaz. Yeniden başlatmak onu kapatır ve Netwend olmadan yeniden açar.",
+  "Quit without restarting": "Yeniden başlatmadan çık",
+  "Restart and quit": "Yeniden başlat ve çık",
   "This network isn't going through Netwend": "Bu ağ Netwend üzerinden geçmiyor",
   "macOS didn't let Netwend change its proxy. Disconnect and connect again to turn the route on here.": "macOS, Netwend'in bu ağın proxy ayarını değiştirmesine izin vermedi. Rotayı burada açmak için bağlantıyı kesip yeniden bağlanın.",
 
