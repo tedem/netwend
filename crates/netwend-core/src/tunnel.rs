@@ -358,7 +358,7 @@ impl OwnTunnel {
         )?;
         let log = fs::File::create(&self.log).map_err(|error| error.to_string())?;
         let log_err = log.try_clone().map_err(|error| error.to_string())?;
-        let child = crate::process::command(exe)
+        let mut child = crate::process::command(exe)
             .arg("-c")
             .arg(&self.wireproxy_config)
             .stdin(Stdio::null())
@@ -368,7 +368,7 @@ impl OwnTunnel {
             .map_err(|error| format!("cannot run wireproxy: {error}"))?;
         let pid = child.id();
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        if let Err(error) = wait_until_listening(address) {
+        if let Err(error) = wait_until_listening(address, &mut child) {
             let said = self.log_tail();
             if is_wireproxy(pid) {
                 let _ = kill(pid);
