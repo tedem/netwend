@@ -21,6 +21,8 @@ const HEAD_LIMIT: usize = 16 * 1024;
 const HELLO_LIMIT: usize = 5 + 16 * 1024;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a tunnel one side has closed may stay silent.
+const HALF_CLOSED_IDLE: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 pub struct ProxyAdapter {
@@ -481,17 +483,66 @@ pub(crate) fn respond(client: &mut TcpStream, status: &str) -> io::Result<()> {
 
 /// Relays bytes both ways until both directions have closed. Returns the
 /// bytes relayed to the server and to the client.
-pub(crate) fn tunnel(mut client: TcpStream, mut upstream: TcpStream) -> io::Result<(u64, u64)> {
-    let (mut client_reader, mut upstream_writer) = (client.try_clone()?, upstream.try_clone()?);
-    let outbound = thread::spawn(move || {
-        let sent = io::copy(&mut client_reader, &mut upstream_writer).unwrap_or(0);
-        let _ = upstream_writer.shutdown(Shutdown::Write);
-        sent
+pub(crate) fn tunnel(client: TcpStream, upstream: TcpStream) -> io::Result<(u64, u64)> {
+    tunnel_with(client, upstream, HALF_CLOSED_IDLE)
+}
+
+/// [`tunnel`], with how long a half-closed tunnel may stay silent.
+///
+/// A side that closes cleanly only ends its own direction: the other may
+/// still have bytes to send. It then has `idle` of silence, at least, and
+/// twice that at most, before the tunnel closes, so a peer that never closes
+/// its end cannot hold a thread for good. A direction that fails closes the
+/// whole tunnel at once. While both sides are open, silence never ends it.
+fn tunnel_with(client: TcpStream, upstream: TcpStream, idle: Duration) -> io::Result<(u64, u64)> {
+    client.set_read_timeout(Some(idle))?;
+    upstream.set_read_timeout(Some(idle))?;
+    let (client_reader, upstream_writer) = (client.try_clone()?, upstream.try_clone()?);
+    // Set once one direction has ended.
+    let half_closed = Arc::new(AtomicBool::new(false));
+    let outbound = thread::spawn({
+        let half_closed = Arc::clone(&half_closed);
+        move || relay_one_way(client_reader, upstream_writer, &half_closed)
     });
-    let received = io::copy(&mut upstream, &mut client).unwrap_or(0);
-    let _ = client.shutdown(Shutdown::Write);
+    let received = relay_one_way(upstream, client, &half_closed);
     let sent = outbound.join().unwrap_or(0);
     Ok((sent, received))
+}
+
+/// Copies `from` to `to` until `from` closes, fails, or stays silent for a
+/// whole read timeout after the other direction has ended. Returns the bytes
+/// copied.
+fn relay_one_way(mut from: TcpStream, mut to: TcpStream, half_closed: &AtomicBool) -> u64 {
+    let mut buffer = [0; 16 * 1024];
+    let mut copied = 0;
+    let clean = loop {
+        match from.read(&mut buffer) {
+            Ok(0) => break true,
+            Ok(read) => {
+                if to.write_all(&buffer[..read]).is_err() {
+                    break false;
+                }
+                copied += read as u64;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) && !half_closed.load(Ordering::SeqCst) => {}
+            Err(_) => break false,
+        }
+    };
+    half_closed.store(true, Ordering::SeqCst);
+    if clean {
+        let _ = to.shutdown(Shutdown::Write);
+    } else {
+        // Nothing more can cross: wake the other direction instead of
+        // leaving it to wait for a peer that may never close.
+        let _ = from.shutdown(Shutdown::Both);
+        let _ = to.shutdown(Shutdown::Both);
+    }
+    copied
 }
 
 #[cfg(test)]
@@ -656,6 +707,58 @@ mod tests {
             std::fs::read_to_string(dir.path().join("state")).unwrap(),
             "Disconnected"
         );
+    }
+
+    /// Two connected sockets.
+    fn pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let near = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        (near, listener.accept().unwrap().0)
+    }
+
+    #[test]
+    fn a_client_that_never_closes_does_not_hold_a_closed_tunnel() {
+        let (mut app, client) = pair();
+        let (upstream, server) = pair();
+        let idle = Duration::from_millis(100);
+        let relayed = thread::spawn(move || tunnel_with(client, upstream, idle));
+
+        // Silence alone ends nothing while both sides are open.
+        thread::sleep(idle * 3);
+        app.write_all(b"ping").unwrap();
+        let mut server = server;
+        let mut ping = [0; 4];
+        server.read_exact(&mut ping).unwrap();
+        assert_eq!(&ping, b"ping");
+
+        // The server closes; the app keeps its end open and says nothing.
+        drop(server);
+        let started = Instant::now();
+        assert_eq!(relayed.join().unwrap().unwrap(), (4, 0));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        app.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        assert_eq!(app.read(&mut ping).unwrap(), 0, "the app sees the close");
+    }
+
+    #[test]
+    fn a_half_closed_tunnel_still_carries_the_answer() {
+        let (mut app, client) = pair();
+        let (upstream, mut server) = pair();
+        let relayed = thread::spawn(move || tunnel_with(client, upstream, Duration::from_secs(5)));
+
+        // The app sends its request and closes its sending side.
+        app.write_all(b"request").unwrap();
+        app.shutdown(Shutdown::Write).unwrap();
+        let mut request = Vec::new();
+        server.read_to_end(&mut request).unwrap();
+        assert_eq!(request, b"request");
+        server.write_all(b"answer").unwrap();
+        drop(server);
+
+        let mut answer = Vec::new();
+        app.read_to_end(&mut answer).unwrap();
+        assert_eq!(answer, b"answer");
+        assert_eq!(relayed.join().unwrap().unwrap(), (7, 6));
     }
 
     #[test]
