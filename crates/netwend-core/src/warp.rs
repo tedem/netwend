@@ -301,7 +301,17 @@ impl Warp {
         let Ok(text) = fs::read(&self.restore_file) else {
             return Ok(());
         };
-        let cli = self.cli.as_ref().ok_or(NOT_INSTALLED)?;
+        let Some(cli) = self.cli.as_ref() else {
+            // The built-in client was asked for by name: the WARP app may
+            // well be there, so its record stays.
+            if builtin_forced() {
+                return Err(NOT_INSTALLED.into());
+            }
+            // The WARP app is gone, and its settings with it: nothing is
+            // left to put back, and a record that stayed would keep every
+            // stop from finishing.
+            return fs::remove_file(&self.restore_file).map_err(|error| error.to_string());
+        };
         let restore: Restore = serde_json::from_slice(&text).unwrap_or(Restore {
             mode: None,
             was_connected: false,
@@ -433,8 +443,12 @@ fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
 /// WARP app is installed, for trying it out.
 pub const WARP_ENV: &str = "NETWEND_WARP";
 
+fn builtin_forced() -> bool {
+    std::env::var_os(WARP_ENV).is_some_and(|value| value == "builtin")
+}
+
 fn find_cli() -> Option<PathBuf> {
-    if std::env::var_os(WARP_ENV).is_some_and(|value| value == "builtin") {
+    if builtin_forced() {
         return None;
     }
     let candidates: Vec<PathBuf> = if cfg!(target_os = "macos") {
@@ -643,6 +657,21 @@ esac
         assert!(!warp.status().unwrap().installed);
         assert!(warp.turn_on().unwrap_err().contains("not installed"));
         assert!(!warp.available_for(Scope::Apps));
+    }
+
+    #[test]
+    fn a_record_left_by_an_uninstalled_warp_does_not_block_turning_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp {
+            cli: None,
+            restore_file: dir.path().join("warp-restore.json"),
+            builtin: Builtin::with_exe(None, dir.path()),
+            system_proxy: SystemProxy::new(dir.path()),
+            own: OwnTunnel::with_exe(None, dir.path()),
+        };
+        fs::write(&warp.restore_file, r#"{"mode":"dot"}"#).unwrap();
+        assert!(!warp.turn_off().unwrap().installed);
+        assert!(!warp.has_pending_restore());
     }
 
     fn with_builtin(dir: &Path) -> Warp {
