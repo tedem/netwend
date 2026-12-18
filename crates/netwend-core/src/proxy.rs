@@ -232,16 +232,35 @@ impl Listening {
 }
 
 fn accept(listener: &TcpListener, shared: &Arc<Shared>) {
-    for client in listener.incoming() {
-        if shared.stop.load(Ordering::SeqCst) {
-            break;
-        }
-        let Ok(client) = client else { continue };
+    accept_each(listener, &shared.stop, |client| {
         let shared = Arc::clone(shared);
-        thread::spawn(move || {
+        move || {
             // A failed connection only concerns that one client.
             let _ = serve(client, &shared);
-        });
+        }
+    });
+}
+
+/// How long accepting rests when the system has no room for a connection.
+const NO_ROOM_REST: Duration = Duration::from_millis(100);
+
+/// Gives each connection to `listener` a thread that runs what `serve`
+/// makes of it, until `stop` is set. When the system is out of file
+/// descriptors or threads, the connection is dropped and accepting rests,
+/// so it neither spins nor ends: it carries on once there is room again.
+pub(crate) fn accept_each<F, S>(listener: &TcpListener, stop: &AtomicBool, serve: F)
+where
+    F: Fn(TcpStream) -> S,
+    S: FnOnce() + Send + 'static,
+{
+    for client in listener.incoming() {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let started = client.and_then(|client| thread::Builder::new().spawn(serve(client)));
+        if started.is_err() {
+            thread::sleep(NO_ROOM_REST);
+        }
     }
 }
 

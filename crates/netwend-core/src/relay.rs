@@ -53,15 +53,13 @@ impl Relay {
             let stop = Arc::clone(&stop);
             let upstream = upstream.clone();
             move || {
-                for client in listener.incoming() {
-                    if stop.load(Ordering::SeqCst) {
-                        break;
-                    }
-                    let Ok(client) = client else { continue };
+                crate::proxy::accept_each(&listener, &stop, |client| {
                     let upstream = upstream.clone();
                     // A failed connection only concerns that one client.
-                    thread::spawn(move || serve(client, &upstream));
-                }
+                    move || {
+                        let _ = serve(client, &upstream);
+                    }
+                });
             }
         });
         Ok(Relay {
