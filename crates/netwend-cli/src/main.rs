@@ -344,9 +344,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             // `netwend stop`, or another start, rewrites the state file.
             let mut now = load_state(&paths.state);
+            // Proxy settings belong to a network on macOS, so the whole
+            // internet's route follows the computer from one to the next.
+            let tunnel = (route == Route::Tunnel)
+                .then(|| proxy.as_deref()?.parse().ok())
+                .flatten();
+            let mut rounds = 0u32;
             while now == state && !interrupted() {
                 thread::sleep(Duration::from_millis(200));
                 now = load_state(&paths.state);
+                rounds = rounds.wrapping_add(1);
+                if rounds.is_multiple_of(25)
+                    && let Some(tunnel) = tunnel
+                {
+                    // Refused: the next round tries again.
+                    let _ = Warp::new(data_dir).follow_network(tunnel);
+                }
             }
             if now == state {
                 // Interrupted: stop what this command started.

@@ -49,6 +49,12 @@ pub struct SavedProxy {
     pub secure: ProxySetting,
 }
 
+/// The record once Netwend has changed more than one service.
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedServices {
+    services: Vec<SavedProxy>,
+}
+
 #[derive(Debug, Clone)]
 pub struct SystemProxy {
     networksetup: PathBuf,
@@ -91,12 +97,21 @@ impl SystemProxy {
         self.restore_path.exists()
     }
 
-    pub fn saved(&self) -> Option<SavedProxy> {
-        let text = fs::read_to_string(&self.restore_path).ok()?;
-        serde_json::from_str(&text).ok()
+    /// The services Netwend changed, each with what it had before.
+    pub fn saved(&self) -> Vec<SavedProxy> {
+        let Ok(text) = fs::read_to_string(&self.restore_path) else {
+            return Vec::new();
+        };
+        // One service is kept as versions that knew only one wrote it.
+        serde_json::from_str::<SavedServices>(&text)
+            .map(|saved| saved.services)
+            .or_else(|_| serde_json::from_str::<SavedProxy>(&text).map(|saved| vec![saved]))
+            .unwrap_or_default()
     }
 
-    /// Points the active service's web and secure web proxies at `proxy`.
+    /// Points the active service's web and secure web proxies at `proxy`,
+    /// and with it every service Netwend changed before and has not put
+    /// back.
     pub fn set(&self, proxy: SocketAddr) -> Result<(), String> {
         if cfg!(windows) {
             return self.set_windows(proxy);
@@ -106,20 +121,79 @@ impl SystemProxy {
         }
         // A change already in place keeps the original record: that is what
         // goes back.
-        let (saved, fresh) = match self.saved() {
-            Some(saved) => (saved, false),
-            None => {
-                let service = self.active_service()?;
-                let saved = SavedProxy {
-                    web: self.read(&service, "-getwebproxy")?,
-                    secure: self.read(&service, "-getsecurewebproxy")?,
-                    service,
-                };
-                self.write_saved(&saved)?;
-                (saved, true)
-            }
+        let mut saved = self.saved();
+        let fresh = saved.is_empty();
+        let active = match self.active_service() {
+            Ok(service) => Some(service),
+            Err(error) if fresh => return Err(error),
+            // No network right now: the services changed before still count.
+            Err(_) => None,
         };
-        let service = saved.service.clone();
+        if let Some(service) = &active
+            && !saved.iter().any(|saved| saved.service == *service)
+        {
+            saved.push(self.read_service(service)?);
+            self.write_saved(&saved)?;
+        }
+        // The tunnel may listen somewhere new. Only the active service has
+        // to follow: another may be gone, or may need an administrator.
+        for other in &saved {
+            if Some(&other.service) != active.as_ref() {
+                let _ = self.point(&other.service, proxy, false);
+            }
+        }
+        let Some(service) = active else {
+            return Ok(());
+        };
+        let result = self.point(&service, proxy, true);
+        // The record goes only when this call wrote it and the service still
+        // has what it says. An earlier change's record, or one of the two
+        // proxies having taken, still needs it to go back.
+        if result.is_err() && fresh && self.unchanged(&saved[0]) {
+            let _ = fs::remove_file(&self.restore_path);
+        }
+        result
+    }
+
+    /// Points the service the default route uses now at `proxy`, when
+    /// Netwend's change is in place and that service is not part of it yet:
+    /// the computer moved to another network, such as from Wi-Fi to a cable.
+    /// Never asks for an administrator. Returns whether a service was added.
+    pub fn follow(&self, proxy: SocketAddr) -> Result<bool, String> {
+        if cfg!(windows) || !self.pending() {
+            return Ok(false);
+        }
+        let mut saved = self.saved();
+        let Ok(service) = self.active_service() else {
+            return Ok(false);
+        };
+        if saved.is_empty() || saved.iter().any(|saved| saved.service == service) {
+            return Ok(false);
+        }
+        saved.push(self.read_service(&service)?);
+        self.write_saved(&saved)?;
+        let result = self.point(&service, proxy, false);
+        if result.is_err()
+            && let Some(added) = saved.pop()
+            && self.unchanged(&added)
+        {
+            // Nothing changed, so the next call tries again.
+            self.write_saved(&saved)?;
+        }
+        result.map(|()| true)
+    }
+
+    /// What `service` has now.
+    fn read_service(&self, service: &str) -> Result<SavedProxy, String> {
+        Ok(SavedProxy {
+            web: self.read(service, "-getwebproxy")?,
+            secure: self.read(service, "-getsecurewebproxy")?,
+            service: service.to_owned(),
+        })
+    }
+
+    /// Points `service`'s web and secure web proxies at `proxy`.
+    fn point(&self, service: &str, proxy: SocketAddr, ask: bool) -> Result<(), String> {
         let host = proxy.ip().to_string();
         let port = proxy.port().to_string();
         let wanted = ProxySetting {
@@ -130,20 +204,13 @@ impl SystemProxy {
         let commands = vec![
             vec![
                 "-setwebproxy".into(),
-                service.clone(),
+                service.to_owned(),
                 host.clone(),
                 port.clone(),
             ],
-            vec!["-setsecurewebproxy".into(), service.clone(), host, port],
+            vec!["-setsecurewebproxy".into(), service.to_owned(), host, port],
         ];
-        let result = self.apply(&service, &commands, &wanted, &wanted);
-        // The record goes only when this call wrote it and the service still
-        // has what it says. An earlier change's record, or one of the two
-        // proxies having taken, still needs it to go back.
-        if result.is_err() && fresh && self.unchanged(&saved) {
-            let _ = fs::remove_file(&self.restore_path);
-        }
-        result
+        self.apply(service, &commands, &wanted, &wanted, ask)
     }
 
     /// Whether the service has exactly what `saved` recorded.
@@ -155,16 +222,54 @@ impl SystemProxy {
         matches("-getwebproxy", &saved.web) && matches("-getsecurewebproxy", &saved.secure)
     }
 
-    /// Puts back what the service had before Netwend changed it. Does
-    /// nothing when there is no change of Netwend's.
+    /// Whether this computer still has a network service named `service`.
+    /// When that cannot be told, it counts as there.
+    fn exists(&self, service: &str) -> bool {
+        run(&self.networksetup, &["-listnetworkserviceorder".into()]).is_ok_and(|order| {
+            order.trim().is_empty()
+                || order.lines().any(|line| {
+                    line.trim()
+                        .split_once(") ")
+                        .is_some_and(|(_, name)| name == service)
+                })
+        })
+    }
+
+    /// Puts back what every changed service had before Netwend changed it.
+    /// Does nothing when there is no change of Netwend's. A service that
+    /// could not be put back stays in the record, for the next call.
     pub fn restore(&self) -> Result<(), String> {
         if cfg!(windows) {
             return self.restore_windows();
         }
-        let Some(saved) = self.saved() else {
-            let _ = fs::remove_file(&self.restore_path);
-            return Ok(());
-        };
+        let mut left = Vec::new();
+        let mut failure = None;
+        for saved in self.saved() {
+            // A service that is gone, such as an adapter taken out, has
+            // nothing to put back.
+            if !self.exists(&saved.service) {
+                continue;
+            }
+            if let Err(error) = self.restore_service(&saved) {
+                failure.get_or_insert(error);
+                left.push(saved);
+            }
+        }
+        match failure {
+            Some(error) => {
+                self.write_saved(&left)?;
+                Err(error)
+            }
+            None => match fs::remove_file(&self.restore_path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(error.to_string())
+                }
+                _ => Ok(()),
+            },
+        }
+    }
+
+    fn restore_service(&self, saved: &SavedProxy) -> Result<(), String> {
         let service = &saved.service;
         let mut commands = Vec::new();
         for (setting, set, state) in [
@@ -190,18 +295,18 @@ impl SystemProxy {
                 if setting.enabled { "on" } else { "off" }.to_owned(),
             ]);
         }
-        self.apply(service, &commands, &saved.web, &saved.secure)?;
-        fs::remove_file(&self.restore_path).map_err(|error| error.to_string())
+        self.apply(service, &commands, &saved.web, &saved.secure, true)
     }
 
     /// Runs `commands` and reads the result back. When that didn't take,
-    /// asks for an administrator and runs them once more.
+    /// and `ask` allows, asks for an administrator and runs them once more.
     fn apply(
         &self,
         service: &str,
         commands: &[Vec<String>],
         web: &ProxySetting,
         secure: &ProxySetting,
+        ask: bool,
     ) -> Result<(), String> {
         let took = || -> Result<bool, String> {
             Ok(same(&self.read(service, "-getwebproxy")?, web)
@@ -213,7 +318,7 @@ impl SystemProxy {
         if took()? {
             return Ok(());
         }
-        let Some(osascript) = &self.osascript else {
+        let Some(osascript) = self.osascript.as_ref().filter(|_| ask) else {
             return Err(format!("the proxy settings of {service} did not change"));
         };
         let script = commands
@@ -256,11 +361,18 @@ impl SystemProxy {
         Ok(parse_setting(&output))
     }
 
-    fn write_saved(&self, saved: &SavedProxy) -> Result<(), String> {
+    fn write_saved(&self, saved: &[SavedProxy]) -> Result<(), String> {
         if let Some(parent) = self.restore_path.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        let text = serde_json::to_string(saved).expect("saved proxy serializes");
+        // One service is written as versions that knew only one read it.
+        let text = match saved {
+            [only] => serde_json::to_string(only),
+            _ => serde_json::to_string(&SavedServices {
+                services: saved.to_vec(),
+            }),
+        }
+        .expect("saved proxy serializes");
         fs::write(&self.restore_path, text).map_err(|error| error.to_string())
     }
 
@@ -510,14 +622,17 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let state = dir.join("state");
         fs::create_dir_all(&state).unwrap();
-        for which in ["web", "secure"] {
-            fs::write(state.join(which), "No\n\n0\n").unwrap();
+        for service in ["Wi-Fi", "Ethernet"] {
+            for which in ["web", "secure"] {
+                fs::write(state.join(format!("{service}.{which}")), "No\n\n0\n").unwrap();
+            }
         }
+        fs::write(state.join("device"), "en0").unwrap();
         if refuse {
             fs::write(state.join("refuse"), "").unwrap();
         }
         // `refuse` in the state folder refuses every change, `refuse-secure`
-        // only those to the secure web proxy.
+        // only those to the secure web proxy. `gone` takes Ethernet away.
         let refuse = r#"[ -e "$s/refuse" ] && exit 0"#;
         let refuse_secure = r#"{ [ -e "$s/refuse" ] || [ -e "$s/refuse-secure" ]; } && exit 0"#;
         let networksetup = dir.join("networksetup");
@@ -526,15 +641,19 @@ mod tests {
             format!(
                 r#"#!/bin/sh
 s="{state}"
-show() {{ set -- $(cat "$s/$1"); printf 'Enabled: %s\nServer: %s\nPort: %s\n' "$1" "$2" "$3"; }}
+f="$s/$2"
+show() {{ set -- $(cat "$1"); printf 'Enabled: %s\nServer: %s\nPort: %s\n' "$1" "$2" "$3"; }}
+state() {{ set -- "$2" $(cat "$1"); [ "$1" = on ] && v=Yes || v=No; echo "$v $3 $4"; }}
 case "$1" in
-  -listnetworkserviceorder) printf '(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n' ;;
-  -getwebproxy) show web ;;
-  -getsecurewebproxy) show secure ;;
-  -setwebproxy) {refuse}; echo "Yes $3 $4" > "$s/web" ;;
-  -setsecurewebproxy) {refuse_secure}; echo "Yes $3 $4" > "$s/secure" ;;
-  -setwebproxystate) {refuse}; set -- "$3" $(cat "$s/web"); [ "$1" = on ] && v=Yes || v=No; echo "$v $3 $4" > "$s/web" ;;
-  -setsecurewebproxystate) {refuse_secure}; set -- "$3" $(cat "$s/secure"); [ "$1" = on ] && v=Yes || v=No; echo "$v $3 $4" > "$s/secure" ;;
+  -listnetworkserviceorder)
+    printf '(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n'
+    [ -e "$s/gone" ] || printf '(2) Ethernet\n(Hardware Port: Ethernet, Device: en5)\n' ;;
+  -getwebproxy) show "$f.web" ;;
+  -getsecurewebproxy) show "$f.secure" ;;
+  -setwebproxy) {refuse}; echo "Yes $3 $4" > "$f.web" ;;
+  -setsecurewebproxy) {refuse_secure}; echo "Yes $3 $4" > "$f.secure" ;;
+  -setwebproxystate) {refuse}; v=$(state "$f.web" "$3"); echo "$v" > "$f.web" ;;
+  -setsecurewebproxystate) {refuse_secure}; v=$(state "$f.secure" "$3"); echo "$v" > "$f.secure" ;;
 esac
 "#,
                 state = state.display()
@@ -542,7 +661,14 @@ esac
         )
         .unwrap();
         let route = dir.join("route");
-        fs::write(&route, "#!/bin/sh\necho '   interface: en0'\n").unwrap();
+        fs::write(
+            &route,
+            format!(
+                "#!/bin/sh\necho \"   interface: $(cat '{}/device')\"\n",
+                state.display()
+            ),
+        )
+        .unwrap();
         for tool in [&networksetup, &route] {
             fs::set_permissions(tool, fs::Permissions::from_mode(0o755)).unwrap();
         }
@@ -564,7 +690,7 @@ esac
 
         // A second change keeps the first record.
         proxy.set("127.0.0.1:41235".parse().unwrap()).unwrap();
-        assert!(!proxy.saved().unwrap().web.enabled);
+        assert!(!proxy.saved()[0].web.enabled);
 
         proxy.restore().unwrap();
         assert!(!proxy.pending());
@@ -572,6 +698,96 @@ esac
         assert!(!proxy.read("Wi-Fi", "-getsecurewebproxy").unwrap().enabled);
         // Restoring again changes nothing.
         proxy.restore().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_change_follows_the_computer_to_another_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        let tunnel: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        // Nothing of Netwend's in place: nothing to follow.
+        assert_eq!(proxy.follow(tunnel), Ok(false));
+        proxy.set(tunnel).unwrap();
+        assert_eq!(proxy.follow(tunnel), Ok(false), "still on Wi-Fi");
+
+        // From Wi-Fi to a cable.
+        fs::write(dir.path().join("state/device"), "en5").unwrap();
+        assert_eq!(proxy.follow(tunnel), Ok(true));
+        assert_eq!(proxy.read("Ethernet", "-getwebproxy").unwrap().port, 41234);
+        assert!(
+            proxy
+                .read("Ethernet", "-getsecurewebproxy")
+                .unwrap()
+                .enabled
+        );
+        assert_eq!(proxy.follow(tunnel), Ok(false), "already there");
+
+        // A tunnel that listens somewhere new moves both.
+        proxy.set("127.0.0.1:41235".parse().unwrap()).unwrap();
+        assert_eq!(proxy.read("Wi-Fi", "-getwebproxy").unwrap().port, 41235);
+        assert_eq!(proxy.read("Ethernet", "-getwebproxy").unwrap().port, 41235);
+
+        proxy.restore().unwrap();
+        assert!(!proxy.pending());
+        for service in ["Wi-Fi", "Ethernet"] {
+            assert!(!proxy.read(service, "-getwebproxy").unwrap().enabled);
+            assert!(!proxy.read(service, "-getsecurewebproxy").unwrap().enabled);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_follow_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        let tunnel: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        proxy.set(tunnel).unwrap();
+        fs::write(dir.path().join("state/device"), "en5").unwrap();
+
+        fs::write(dir.path().join("state/refuse"), "").unwrap();
+        assert!(proxy.follow(tunnel).is_err());
+        assert_eq!(proxy.saved().len(), 1, "Ethernet did not change");
+
+        fs::remove_file(dir.path().join("state/refuse")).unwrap();
+        assert_eq!(proxy.follow(tunnel), Ok(true));
+        assert_eq!(proxy.saved().len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_service_that_is_gone_does_not_block_restoring() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        let tunnel: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        proxy.set(tunnel).unwrap();
+        fs::write(dir.path().join("state/device"), "en5").unwrap();
+        proxy.follow(tunnel).unwrap();
+
+        // The adapter is taken out; the computer is back on Wi-Fi.
+        fs::write(dir.path().join("state/device"), "en0").unwrap();
+        fs::write(dir.path().join("state/gone"), "").unwrap();
+        fs::write(dir.path().join("state/refuse-secure"), "").unwrap();
+        assert!(proxy.restore().is_err(), "Wi-Fi could not go back yet");
+        assert_eq!(proxy.saved().len(), 1);
+        assert_eq!(proxy.saved()[0].service, "Wi-Fi");
+
+        fs::remove_file(dir.path().join("state/refuse-secure")).unwrap();
+        proxy.restore().unwrap();
+        assert!(!proxy.pending());
+        assert!(!proxy.read("Wi-Fi", "-getsecurewebproxy").unwrap().enabled);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_of_one_service_reads_as_older_versions_wrote_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
+        let text = fs::read_to_string(dir.path().join(RESTORE_FILE)).unwrap();
+        let old: SavedProxy = serde_json::from_str(&text).unwrap();
+        assert_eq!(old.service, "Wi-Fi");
+        assert_eq!(proxy.saved(), [old]);
     }
 
     #[cfg(unix)]

@@ -285,6 +285,35 @@ impl Backend {
         }
     }
 
+    /// Called every few seconds: while the whole internet goes through
+    /// Netwend Tunnel, points the network this computer has moved to at it
+    /// too. Holds the engine, so it never crosses a start or a stop.
+    pub fn follow_network(&self) {
+        let engine = self.engine.lock().unwrap();
+        let EngineState::Running {
+            profile,
+            proxy: Some(address),
+            ..
+        } = engine.state()
+        else {
+            return;
+        };
+        let warp = self.warp();
+        if !warp.tunnels_everything() {
+            return;
+        }
+        let on_tunnel = Config::load_or_default(&self.paths.config).is_ok_and(|config| {
+            config
+                .profile(profile)
+                .is_ok_and(|p| p.route == Route::Tunnel)
+        });
+        if on_tunnel && let Ok(address) = address.parse() {
+            // Refused, such as for want of an administrator: the next call
+            // tries again.
+            let _ = warp.follow_network(address);
+        }
+    }
+
     pub fn use_profile(&self, name: &str) -> CommandResult {
         let mut config = Config::load_or_default(&self.paths.config)?;
         config.profile(name)?;
