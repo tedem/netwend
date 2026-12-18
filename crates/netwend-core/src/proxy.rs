@@ -434,16 +434,26 @@ impl Request {
         // One request per connection keeps this proxy from having to follow
         // a client that reuses the connection for another host.
         let mut forwarded_head = format!("{method} {path} {version}\r\n");
+        // A request to change protocol, as `ws://` makes, says so in
+        // `Connection`: the server refuses it without that.
+        let (mut asks_upgrade, mut names_protocol) = (false, false);
         for line in lines.filter(|line| !line.is_empty()) {
-            let name = line.split(':').next().unwrap_or_default();
-            if !name.eq_ignore_ascii_case("proxy-connection")
-                && !name.eq_ignore_ascii_case("connection")
-            {
+            let (name, value) = line.split_once(':').unwrap_or((line, ""));
+            if name.eq_ignore_ascii_case("connection") {
+                asks_upgrade |= value
+                    .split(',')
+                    .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
+            } else if !name.eq_ignore_ascii_case("proxy-connection") {
+                names_protocol |= name.eq_ignore_ascii_case("upgrade");
                 forwarded_head.push_str(line);
                 forwarded_head.push_str("\r\n");
             }
         }
-        forwarded_head.push_str("Connection: close\r\n\r\n");
+        forwarded_head.push_str(if asks_upgrade && names_protocol {
+            "Connection: Upgrade\r\n\r\n"
+        } else {
+            "Connection: close\r\n\r\n"
+        });
         Some(Request {
             host,
             port,
@@ -662,6 +672,57 @@ mod tests {
         assert!(head.starts_with("GET /page?x=1 HTTP/1.1\r\n"), "{head}");
         assert!(head.contains("Connection: close\r\n"), "{head}");
         assert!(!head.to_lowercase().contains("proxy-connection"), "{head}");
+    }
+
+    #[test]
+    fn a_plain_websocket_is_upgraded_and_carried_both_ways() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = listener.local_addr().unwrap();
+        let origin = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let head = read_until_blank_line(&mut stream);
+            stream
+                .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+                .unwrap();
+            // After the upgrade both sides speak as they like.
+            let mut frame = [0u8; 4];
+            stream.read_exact(&mut frame).unwrap();
+            stream.write_all(b"pong").unwrap();
+            (head, frame)
+        });
+        let (_adapter, proxy) = started(Strategy::SplitSni);
+
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(
+            client,
+            "GET http://{target}/chat HTTP/1.1\r\nHost: {target}\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: x\r\n\r\n"
+        )
+        .unwrap();
+        let answer = read_until_blank_line(&mut client);
+        assert!(answer.starts_with("HTTP/1.1 101"), "{answer}");
+        client.write_all(b"ping").unwrap();
+        let mut reply = [0u8; 4];
+        client.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply, b"pong");
+
+        let (head, frame) = origin.join().unwrap();
+        assert_eq!(&frame, b"ping");
+        assert!(head.contains("Upgrade: websocket\r\n"), "{head}");
+        assert!(head.contains("Connection: Upgrade\r\n"), "{head}");
+        assert!(!head.contains("Connection: close"), "{head}");
+    }
+
+    #[test]
+    fn a_connection_header_alone_does_not_ask_for_an_upgrade() {
+        let request = Request::parse(
+            "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nConnection: Upgrade\r\n\r\n",
+        )
+        .unwrap();
+        assert!(
+            request
+                .forwarded_head
+                .ends_with("Connection: close\r\n\r\n")
+        );
     }
 
     #[test]
