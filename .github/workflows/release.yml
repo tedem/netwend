@@ -23,12 +23,12 @@ jobs:
         include:
           - name: macOS
             os: macos-latest
-            args: --target universal-apple-darwin
+            args: --target universal-apple-darwin --config src-tauri/tauri.release.conf.json
             targets: aarch64-apple-darwin,x86_64-apple-darwin
             usque: universal-apple-darwin
           - name: Windows
             os: windows-latest
-            args: ''
+            args: --config src-tauri/tauri.release.conf.json
             targets: ''
             usque: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
@@ -81,10 +81,16 @@ jobs:
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
+      # Signs the files the app updates itself with, and lists them in latest.json. Netwend installs only
+      # what this key signed; its public half is in tauri.conf.json.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
           releaseId: ${{ steps.release.outputs.id }}
+          tagName: ${{ github.ref_name }}
+          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
