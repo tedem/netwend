@@ -246,7 +246,7 @@ Other profiles start from **Profiles**.
 mode = "application"
 route = "warp"
 
-[[profiles.discord-warp.app_rules]]
+[[profiles.discord-warp.apps]]
 name = "Discord"
 executable = "/Applications/Discord.app"
 ```
