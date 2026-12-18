@@ -77,6 +77,8 @@ pub struct Settings {
     /// How strong the grain is: 10 to 100, in steps of ten.
     pub grain_strength: u8,
     pub on_close: OnClose,
+    /// Whether to ask GitHub now and then if a newer release is out.
+    pub check_updates: bool,
 }
 
 /// The grain's strength when nothing else is chosen: light, so it is felt
@@ -91,6 +93,7 @@ impl Default for Settings {
             grain: Grain::default(),
             grain_strength: GRAIN_STRENGTH,
             on_close: OnClose::default(),
+            check_updates: true,
         }
     }
 }
@@ -156,6 +159,7 @@ mod tests {
                 grain: Grain::Window,
                 grain_strength: 20,
                 on_close: OnClose::Ask,
+                check_updates: true,
             }
         );
     }
@@ -169,6 +173,7 @@ mod tests {
             grain: Grain::Sidebar,
             grain_strength: 80,
             on_close: OnClose::Quit,
+            check_updates: false,
         };
         SettingsStore::open(dir.path()).set(chosen).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), chosen);
@@ -188,6 +193,7 @@ mod tests {
             (Theme::Dark, OnClose::Ask)
         );
         assert_eq!(partial.grain_strength, GRAIN_STRENGTH);
+        assert!(partial.check_updates);
     }
 
     #[test]

@@ -13,19 +13,24 @@ const isMac = navigator.userAgent.includes("Mac");
 export function Settings({
   backend,
   settings,
+  release,
   onChange,
+  onCheckRelease,
+  onUpdate,
 }: {
   backend: Backend;
   settings: AppSettings;
+  release: ReleaseInfo | null;
   onChange(settings: AppSettings): void;
+  onCheckRelease(): void;
+  onUpdate(): void;
 }) {
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [release, setRelease] = useState<ReleaseInfo | null>(null);
 
   useEffect(() => {
     void backend.autostart().then(setAutostart, (error) => setFailure(errorMessage(error)));
-    void backend.releaseInfo().then(setRelease, () => undefined);
+    onCheckRelease();
   }, []);
 
   const update = (change: Partial<AppSettings>) => onChange({ ...settings, ...change });
@@ -139,18 +144,20 @@ export function Settings({
         <SectionLabel>{t("About")}</SectionLabel>
         <Panel>
           <Row label={t("Version")} hint={releaseHint(release)}>
-            {release?.newer && release.url ? (
+            {release?.newer ? (
               <button
                 type="button"
-                onClick={() => void backend.openRelease(release.url as string).catch(() => undefined)}
+                onClick={onUpdate}
                 className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-accent px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-accent-hi"
               >
-                {t("Get v{version}", { version: release.latest ?? "" })}
-                <ExternalLink className="size-3.5 opacity-80" aria-hidden />
+                {t("Update to v{version}", { version: release.latest ?? "" })}
               </button>
             ) : (
               <span className="shrink-0 font-mono text-[12.5px] text-fg-2">v{release?.current ?? "…"}</span>
             )}
+          </Row>
+          <Row label={t("Look for new versions")} hint={t("Asks GitHub when Netwend opens and every six hours. Nothing about you or this computer is sent.")}>
+            <Switch checked={settings.checkUpdates} onChange={() => update({ checkUpdates: !settings.checkUpdates })} label={t("Look for new versions")} />
           </Row>
           <Row label={t("Made by")} hint="tedem - Medet Erdal">
             <button
