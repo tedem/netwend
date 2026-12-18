@@ -152,7 +152,7 @@ impl DnsSettings {
         if let Some(saved) = self.saved()
             && saved.service != service
         {
-            self.apply(&saved.service, &saved.servers)?;
+            self.put_back(&saved)?;
             self.remove_saved()?;
         }
         let recorded_now = self.saved().is_none();
@@ -185,9 +185,28 @@ impl DnsSettings {
             }
             return self.state();
         };
-        self.apply(&saved.service, &saved.servers)?;
+        self.put_back(&saved)?;
         self.remove_saved()?;
         self.state()
+    }
+
+    /// Gives the recorded service its servers back. A service that is gone,
+    /// such as an adapter taken out, has nothing left to put back.
+    fn put_back(&self, saved: &SavedDns) -> Result<()> {
+        if !self.exists(&saved.service) {
+            return Ok(());
+        }
+        self.apply(&saved.service, &saved.servers)
+    }
+
+    /// Whether this computer still has `service`, enabled or not. It counts
+    /// as there when the list of services cannot be read.
+    fn exists(&self, service: &str) -> bool {
+        let Ok(order) = run(&self.networksetup, &["-listnetworkserviceorder".into()]) else {
+            return true;
+        };
+        let services = service_names(&order);
+        services.is_empty() || services.iter().any(|name| name == service)
     }
 
     fn remove_saved(&self) -> Result<()> {
@@ -333,6 +352,23 @@ pub fn service_for_device(order: &str, device: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Every service `networksetup -listnetworkserviceorder` lists, disabled
+/// ones too.
+fn service_names(order: &str) -> Vec<String> {
+    order
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('(') && !line.starts_with("(Hardware Port:"))
+        .filter_map(|line| line.split_once(") "))
+        .filter(|(number, _)| {
+            let number = &number[1..];
+            number == "*"
+                || (!number.is_empty() && number.chars().all(|char| char.is_ascii_digit()))
+        })
+        .map(|(_, name)| name.to_owned())
+        .collect()
 }
 
 pub(crate) fn shell_quote(text: &str) -> String {
@@ -518,6 +554,49 @@ esac
         fs::write(dir.path().join(RESTORE_FILE), "{ not a record").unwrap();
         settings.set(&ips(&["9.9.9.9"])).unwrap();
         assert_eq!(settings.saved().unwrap().servers, ["1.1.1.1"]);
+    }
+
+    #[test]
+    fn lists_every_service_with_disabled_ones() {
+        assert_eq!(
+            service_names(ORDER),
+            ["Ethernet", "Old VPN", "Wi-Fi", "Kaspersky VPN"]
+        );
+        assert!(service_names("networksetup: command failed").is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_service_that_is_gone_does_not_block_restoring() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = tools(dir.path(), "192.168.1.1\n", false);
+        settings.set(&ips(&["1.1.1.1"])).unwrap();
+
+        // The Wi-Fi adapter is taken out; the cable carries the route.
+        fs::write(
+            dir.path().join("order"),
+            "(1) Ethernet\n(Hardware Port: Ethernet, Device: en0)\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("device"), "en0").unwrap();
+        let restored = settings.restore().unwrap();
+        assert_eq!(restored.service.as_deref(), Some("Ethernet"));
+        assert!(!settings.restore_pending());
+        // Nothing was written to the service that is gone.
+        assert_eq!(
+            fs::read_to_string(dir.path().join("servers")).unwrap(),
+            "1.1.1.1\n"
+        );
+
+        // With a list that cannot be read the service counts as there, and
+        // gets its servers back.
+        settings.set(&ips(&["9.9.9.9"])).unwrap();
+        fs::write(dir.path().join("order"), "").unwrap();
+        let _ = settings.restore();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("servers-Ethernet")).unwrap(),
+            ""
+        );
     }
 
     #[test]
