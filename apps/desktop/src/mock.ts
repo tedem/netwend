@@ -323,6 +323,14 @@ export const mockBackend: Backend = {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   },
+  // A browser tab moves to no other network; Shift+Enter plays a refusal.
+  onNetworkNotFollowed: async (handler) => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Enter" && event.shiftKey) handler();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  },
   encryptedDns: async () => ({ ...mockEncrypted }),
   installEncryptedDns: async (provider) => {
     await pause(600);

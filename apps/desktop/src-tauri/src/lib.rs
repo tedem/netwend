@@ -478,9 +478,15 @@ pub fn run() {
             // route follows the computer from one to the next.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
+                // The window is told once for each network that refuses.
+                let mut told = false;
                 loop {
                     std::thread::sleep(FOLLOW_NETWORK_EVERY);
-                    handle.state::<Backend>().follow_network();
+                    let refused = handle.state::<Backend>().follow_network();
+                    if refused && !told {
+                        let _ = handle.emit("network-not-followed", ());
+                    }
+                    told = refused;
                 }
             });
             if std::env::args().any(|arg| arg == HIDDEN)

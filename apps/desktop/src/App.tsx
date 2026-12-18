@@ -75,9 +75,19 @@ export default function App() {
     let stop: (() => void) | undefined;
     let gone = false;
     void app.onCloseRequested(() => setAskClose(true)).then((unlisten) => (gone ? unlisten() : (stop = unlisten)));
+    let stopNetwork: (() => void) | undefined;
+    void app
+      .onNetworkNotFollowed(() =>
+        toast.warning(t("This network isn't going through Netwend"), {
+          description: t("macOS didn't let Netwend change its proxy. Disconnect and connect again to turn the route on here."),
+          duration: 20_000,
+        }),
+      )
+      .then((unlisten) => (gone ? unlisten() : (stopNetwork = unlisten)));
     return () => {
       gone = true;
       stop?.();
+      stopNetwork?.();
     };
   }, [ready]);
 
