@@ -332,15 +332,28 @@ pub fn command(app: &Path, url: &str) -> Launch {
 
 /// The command lines of the running processes of the app at `app`.
 fn processes(app: &Path) -> Vec<String> {
-    // Matched by bundle name, not full path: Discord, for one, runs a copy
-    // of itself from its own data folder.
-    let inside = if cfg!(target_os = "macos") {
-        let name = app.file_name().unwrap_or_default().to_string_lossy();
-        format!("/{name}/Contents/MacOS/")
-    } else {
-        app.display().to_string()
+    let ps = |columns: &str| {
+        netwend_core::process::command("ps")
+            .args(["-axo", columns])
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .unwrap_or_default()
     };
-    let output = if cfg!(windows) {
+    if cfg!(target_os = "macos") {
+        // Matched by bundle name, not full path: Discord, for one, runs a
+        // copy of itself from its own data folder.
+        let name = app.file_name().unwrap_or_default().to_string_lossy();
+        let inside = format!("/{name}/Contents/MacOS/");
+        // By the program alone, which `comm` gives whole: where a command
+        // line's program ends and its arguments begin cannot be told.
+        let ids = ids_inside(&ps("pid=,comm="), &inside);
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        return commands_of(&ps("pid=,command="), &ids);
+    }
+    let inside = app.display().to_string().to_lowercase();
+    let lines = if cfg!(windows) {
         // `wmic` is gone from recent Windows; the command lines also show
         // whether an app was started with the proxy flag.
         let mut command = netwend_core::process::command("powershell");
@@ -350,30 +363,50 @@ fn processes(app: &Path) -> Vec<String> {
             "-Command",
             "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }",
         ]);
-        command.output()
-    } else {
-        netwend_core::process::command("ps")
-            .args(["-axo", "command"])
+        command
             .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .unwrap_or_default()
+    } else {
+        ps("command=")
     };
-    let Ok(output) = output else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&output.stdout)
+    lines
         .lines()
         .map(str::trim)
+        // Windows quotes a program path, and does not care about case.
         .filter(|line| {
-            if cfg!(target_os = "macos") {
-                // Only the command itself, not its arguments.
-                line.split(" -").next().unwrap_or(line).contains(&inside)
-            } else {
-                // Windows quotes a program path, and does not care about case.
-                line.trim_start_matches('"')
-                    .to_lowercase()
-                    .starts_with(&inside.to_lowercase())
-            }
+            line.trim_start_matches('"')
+                .to_lowercase()
+                .starts_with(&inside)
         })
         .map(str::to_owned)
+        .collect()
+}
+
+/// A line of `ps -o pid=,...` as the process id and the rest.
+fn id_and_rest(line: &str) -> Option<(&str, &str)> {
+    let (id, rest) = line.trim_start().split_once(char::is_whitespace)?;
+    Some((id, rest.trim()))
+}
+
+/// From `ps -axo pid=,comm=`: the ids of the processes whose program has
+/// `inside` in its path.
+fn ids_inside(programs: &str, inside: &str) -> Vec<String> {
+    programs
+        .lines()
+        .filter_map(id_and_rest)
+        .filter(|(_, program)| program.contains(inside))
+        .map(|(id, _)| id.to_owned())
+        .collect()
+}
+
+/// From `ps -axo pid=,command=`: the command lines of the processes `ids`.
+fn commands_of(commands: &str, ids: &[String]) -> Vec<String> {
+    commands
+        .lines()
+        .filter_map(id_and_rest)
+        .filter(|(id, _)| ids.iter().any(|wanted| wanted == id))
+        .map(|(_, command)| command.to_owned())
         .collect()
 }
 
@@ -644,6 +677,48 @@ mod tests {
     fn an_app_macos_cannot_open_is_an_error() {
         let error = spawn(&direct(Path::new("/nonexistent/Nowhere.app"))).unwrap_err();
         assert!(!error.is_empty());
+    }
+
+    #[test]
+    fn processes_are_matched_by_program_not_by_arguments() {
+        let programs = "\
+  501 /Applications/Foo - Bar.app/Contents/MacOS/Foo - Bar
+  502 /Applications/Foo - Bar.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper
+  503 /Applications/Viewer.app/Contents/MacOS/Viewer
+ 1504 /Users/me/Library/Application Support/discord/app-0.0.9/Discord.app/Contents/MacOS/Discord
+";
+        let commands = "\
+  501 /Applications/Foo - Bar.app/Contents/MacOS/Foo - Bar --proxy-server=http://127.0.0.1:9
+  502 /Applications/Foo - Bar.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper --type=gpu
+  503 /Applications/Viewer.app/Contents/MacOS/Viewer /Applications/Foo - Bar.app/Contents/MacOS/notes.txt
+ 1504 /Users/me/Library/Application Support/discord/app-0.0.9/Discord.app/Contents/MacOS/Discord
+";
+        // A name with " -" in it; not its helper, nor an app that only
+        // names it in an argument.
+        let ids = ids_inside(programs, "/Foo - Bar.app/Contents/MacOS/");
+        assert_eq!(ids, ["501"]);
+        assert_eq!(
+            commands_of(commands, &ids),
+            [
+                "/Applications/Foo - Bar.app/Contents/MacOS/Foo - Bar --proxy-server=http://127.0.0.1:9"
+            ]
+        );
+        // A copy that runs from the app's own data folder.
+        assert_eq!(
+            ids_inside(programs, "/Discord.app/Contents/MacOS/"),
+            ["1504"]
+        );
+        assert!(ids_inside(programs, "/Nowhere.app/Contents/MacOS/").is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_running_app_is_found_and_a_missing_one_is_not() {
+        // The login window runs whenever someone is logged in.
+        assert!(running(Path::new(
+            "/System/Library/CoreServices/loginwindow.app"
+        )));
+        assert!(!running(Path::new("/Applications/Nowhere At All.app")));
     }
 
     /// An app bundle at `path` whose `Info.plist` says `version`.
