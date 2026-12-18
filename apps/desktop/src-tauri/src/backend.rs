@@ -349,7 +349,9 @@ impl Backend {
     /// Called every few seconds: while the whole internet goes through
     /// Netwend Tunnel, points the network this computer has moved to at it
     /// too. Holds the engine, so it never crosses a start or a stop.
-    pub fn follow_network(&self) {
+    /// Returns whether that network refused, such as for want of an
+    /// administrator: its traffic then goes out directly.
+    pub fn follow_network(&self) -> bool {
         let engine = self.engine.lock().unwrap();
         let EngineState::Running {
             profile,
@@ -357,11 +359,11 @@ impl Backend {
             ..
         } = engine.state()
         else {
-            return;
+            return false;
         };
         let warp = self.warp();
         if !warp.tunnels_everything() {
-            return;
+            return false;
         }
         let on_tunnel = Config::load_or_default(&self.paths.config).is_ok_and(|config| {
             config
@@ -369,10 +371,10 @@ impl Backend {
                 .is_ok_and(|p| p.route == Route::Tunnel)
         });
         if on_tunnel && let Ok(address) = address.parse() {
-            // Refused, such as for want of an administrator: the next call
-            // tries again.
-            let _ = warp.follow_network(address);
+            // The next call tries a refused network again.
+            return warp.follow_network(address).is_err();
         }
+        false
     }
 
     pub fn use_profile(&self, name: &str) -> CommandResult {

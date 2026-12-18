@@ -298,6 +298,8 @@ export interface Backend {
   closeWindow(quit: boolean): Promise<void>;
   /** Hears the close button while the settings say to ask. */
   onCloseRequested(handler: () => void): Promise<() => void>;
+  /** Hears that the Proxy route could not be turned on for the network this computer moved to. */
+  onNetworkNotFollowed(handler: () => void): Promise<() => void>;
   /** Shows in the menu bar or notification area whether a connection is up. */
   setTrayState(connected: boolean, status: string): Promise<void>;
 }
