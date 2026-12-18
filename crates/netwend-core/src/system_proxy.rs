@@ -404,9 +404,6 @@ impl SystemProxy {
     }
 
     fn write_saved(&self, saved: &[SavedProxy]) -> Result<(), String> {
-        if let Some(parent) = self.restore_path.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
         // One service is written as versions that knew only one read it.
         let text = match saved {
             [only] => serde_json::to_string(only),
@@ -415,7 +412,14 @@ impl SystemProxy {
             }),
         }
         .expect("saved proxy serializes");
-        fs::write(&self.restore_path, text).map_err(|error| error.to_string())
+        self.write_record(&text)
+    }
+
+    /// Writes the record whole or not at all: one cut short, by a crash or
+    /// a full disk, could not be read, and what was there would be lost.
+    fn write_record(&self, text: &str) -> Result<(), String> {
+        crate::config::write_atomic(&self.restore_path, text.as_bytes())
+            .map_err(|error| error.to_string())
     }
 
     /// Windows: points the web and secure web proxies at `proxy`, after
@@ -424,11 +428,8 @@ impl SystemProxy {
         let mut fresh = None;
         if self.saved_windows().is_none() {
             let saved = self.read_windows()?;
-            if let Some(parent) = self.restore_path.parent() {
-                fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            }
             let text = serde_json::to_string(&saved).expect("saved proxy serializes");
-            fs::write(&self.restore_path, text).map_err(|error| error.to_string())?;
+            self.write_record(&text)?;
             fresh = Some(saved);
         }
         let wanted = SavedWindowsProxy {
