@@ -780,16 +780,36 @@ fn app_rules(paths: &[String]) -> Result<Vec<AppRule>, CommandError> {
             .find(|app| app.path.eq_ignore_ascii_case(path))
             .cloned()
             .unwrap_or_else(|| crate::apps::describe(Path::new(path)));
-        if rules.iter().any(|rule| rule.name == app.name) {
+        let executable = PathBuf::from(path);
+        if rules.iter().any(|rule| rule.executable == executable) {
             continue;
         }
         rules.push(AppRule {
-            name: app.name,
-            executable: PathBuf::from(path),
+            name: name_of_its_own(&app.name, &executable, &rules),
+            executable,
             enabled: true,
         });
     }
     Ok(rules)
+}
+
+/// `name`, or where an app in `rules` already has it, `name` with the
+/// folder of `executable` added: a profile names each app once, and two
+/// copies of one app are told apart by where they are.
+fn name_of_its_own(name: &str, executable: &Path, rules: &[AppRule]) -> String {
+    let taken = |name: &str| rules.iter().any(|rule| rule.name == name);
+    if !taken(name) {
+        return name.to_owned();
+    }
+    let folder = executable.parent().unwrap_or(Path::new("")).display();
+    let placed = format!("{name} ({folder})");
+    if !taken(&placed) {
+        return placed;
+    }
+    (2..)
+        .map(|number| format!("{placed} {number}"))
+        .find(|numbered| !taken(numbered))
+        .unwrap_or(placed)
 }
 
 /// The folder that holds the state file, and with it WARP's undo record.
@@ -975,6 +995,36 @@ executable = "/nonexistent/Discord.app"
 
         assert_eq!(backend.start(Some("rules")).unwrap_err().code, 8);
         assert_eq!(backend.snapshot().unwrap().engine, EngineState::Stopped);
+    }
+
+    #[test]
+    fn two_apps_of_one_name_are_both_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        let snapshot = backend
+            .create_profile(
+                "browsers",
+                Route::Direct,
+                &[
+                    "/Applications/Browser.app".into(),
+                    "/Users/me/Applications/Browser.app".into(),
+                    // The same app chosen twice is one app.
+                    "/Applications/Browser.app".into(),
+                ],
+            )
+            .unwrap();
+        let profile = snapshot
+            .profiles
+            .iter()
+            .find(|profile| profile.name == "browsers")
+            .unwrap();
+        let names: Vec<_> = profile.apps.iter().map(|app| app.name.as_str()).collect();
+        assert_eq!(names, ["Browser", "Browser (/Users/me/Applications)"]);
+        // The profile is saved in a form that reads back.
+        assert_eq!(
+            backend.snapshot().unwrap().profiles.len(),
+            snapshot.profiles.len()
+        );
     }
 
     #[test]
