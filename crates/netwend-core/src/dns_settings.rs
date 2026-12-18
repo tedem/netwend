@@ -227,17 +227,10 @@ impl DnsSettings {
     }
 
     fn write_saved(&self, saved: &SavedDns) -> Result<()> {
-        if let Some(parent) = self.restore_path.parent() {
-            fs::create_dir_all(parent).map_err(|source| Error::Io {
-                path: parent.to_owned(),
-                source,
-            })?;
-        }
         let text = serde_json::to_string(saved).expect("saved DNS serializes");
-        fs::write(&self.restore_path, text).map_err(|source| Error::Io {
-            path: self.restore_path.clone(),
-            source,
-        })
+        // Whole or not at all: a record cut short could not be read, and the
+        // servers to go back to would be lost.
+        crate::config::write_atomic(&self.restore_path, text.as_bytes())
     }
 
     /// Sets `servers` on `service` and reads them back. When that didn't
