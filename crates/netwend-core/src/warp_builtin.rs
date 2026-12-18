@@ -161,7 +161,8 @@ impl Builtin {
         }
 
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        if let Err(error) = wait_until_listening(address).and_then(|()| probe(address)) {
+        if let Err(error) = wait_until_listening(address, &mut child).and_then(|()| probe(address))
+        {
             let said = self.log_tail();
             let _ = self.stop();
             return Err(if said.is_empty() {
@@ -234,15 +235,30 @@ pub(crate) fn free_port() -> Result<u16, String> {
         .map_err(|error| error.to_string())
 }
 
-pub(crate) fn wait_until_listening(address: SocketAddr) -> Result<(), String> {
+/// Waits until `child` listens at `address`. The port was free when it was
+/// picked, but another program may take it before `child` does: `child`
+/// then ends, and an answer from that port is not its own. So a `child`
+/// that has ended never counts as started, whoever answers.
+pub(crate) fn wait_until_listening(
+    address: SocketAddr,
+    child: &mut std::process::Child,
+) -> Result<(), String> {
     let started = Instant::now();
-    while TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_err() {
-        if started.elapsed() >= LISTEN_WAIT {
+    loop {
+        let listens = TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok();
+        if !matches!(child.try_wait(), Ok(None)) || started.elapsed() >= LISTEN_WAIT {
             return Err("Netwend Tunnel did not start".into());
+        }
+        if listens {
+            // A client that could not take the port needs a moment to end.
+            thread::sleep(Duration::from_millis(300));
+            return match child.try_wait() {
+                Ok(None) => Ok(()),
+                _ => Err("Netwend Tunnel did not start".into()),
+            };
         }
         thread::sleep(Duration::from_millis(200));
     }
-    Ok(())
 }
 
 /// Opens a connection through the proxy, which only succeeds once the tunnel
@@ -489,6 +505,24 @@ esac
             .unwrap();
         let processes = String::from_utf8_lossy(&processes.stdout).into_owned();
         assert!(!processes.contains(&exe.display().to_string()));
+    }
+
+    #[test]
+    fn a_port_someone_else_answers_is_not_the_client() {
+        // Another program holds the port; the client could not take it and
+        // has ended.
+        let other = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = other.local_addr().unwrap();
+        let mut child = crate::process::command("true").spawn().unwrap();
+        let started = Instant::now();
+        assert!(wait_until_listening(address, &mut child).is_err());
+        assert!(started.elapsed() < LISTEN_WAIT);
+
+        // One that runs and is answered for has started.
+        let mut child = crate::process::command("sleep").arg("30").spawn().unwrap();
+        assert!(wait_until_listening(address, &mut child).is_ok());
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]
