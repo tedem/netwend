@@ -391,6 +391,55 @@ fn routed(app: &Path, url: &str) -> bool {
         .any(|line| line.split(' ').any(|word| word == flag))
 }
 
+/// Whether the app at `app`, or the copy of it that runs, has its
+/// connections going to `url`.
+pub fn on_route(app: &Path, url: &str) -> bool {
+    routed(&copy_to_start(app), url)
+}
+
+/// How to start the app at `app` with no proxy.
+fn direct(app: &Path) -> Launch {
+    if cfg!(target_os = "macos") {
+        Launch {
+            program: "/usr/bin/open".into(),
+            args: vec!["-a".to_owned(), app.display().to_string()],
+            env: Vec::new(),
+        }
+    } else {
+        Launch {
+            program: app.to_owned(),
+            args: Vec::new(),
+            env: Vec::new(),
+        }
+    }
+}
+
+/// Quits each app that still runs pointed at its `url`, a proxy that has
+/// gone, and opens it again with no proxy, so it connects again. An app that
+/// no longer runs that way is left out.
+pub fn restart_direct(apps: &[(String, PathBuf, String)]) -> Vec<Launched> {
+    apps.iter()
+        .filter_map(|(name, path, url)| {
+            let start = copy_to_start(path);
+            if !routed(&start, url) {
+                return None;
+            }
+            let restarted =
+                quit(&start).and_then(|()| spawn(&direct(&start)).map_err(|e| e.to_string()));
+            Some(Launched {
+                name: name.clone(),
+                ok: restarted.is_ok(),
+                outcome: if restarted.is_ok() {
+                    Outcome::Restarted
+                } else {
+                    Outcome::Failed
+                },
+                message: restarted.err().unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
 /// How long an app gets to quit before it is reported as still open.
 const QUIT_WAIT: Duration = Duration::from_secs(15);
 
@@ -555,6 +604,23 @@ mod tests {
                 "--proxy-server=socks5://127.0.0.1:40000"
             );
         }
+    }
+
+    #[test]
+    fn an_app_starts_again_with_no_proxy() {
+        let launch = direct(Path::new("/Applications/Discord.app"));
+        assert!(launch.env.is_empty());
+        assert!(!launch.args.iter().any(|arg| arg.contains("proxy")));
+        if cfg!(target_os = "macos") {
+            assert_eq!(launch.args, ["-a", "/Applications/Discord.app"]);
+        }
+        // An app that does not run through the proxy is not touched.
+        let gone = (
+            "Nowhere".to_owned(),
+            PathBuf::from("/nonexistent/Nowhere.app"),
+            "http://127.0.0.1:9".to_owned(),
+        );
+        assert!(restart_direct(&[gone]).is_empty());
     }
 
     /// An app bundle at `path` whose `Info.plist` says `version`.
