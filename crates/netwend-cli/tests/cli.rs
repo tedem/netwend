@@ -112,6 +112,53 @@ fn global_profile_runs_a_proxy_until_stopped() {
     assert!(std::net::TcpStream::connect(&proxy).is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_the_profile_it_started() {
+    use std::io::Read;
+
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("config.toml"), CONFIG).unwrap();
+    let mut running = Command::new(env!("CARGO_BIN_EXE_netwend"))
+        .arg("--config")
+        .arg(dir.path().join("config.toml"))
+        .arg("--data-dir")
+        .arg(dir.path().join("data"))
+        .args(["start", "--profile", "everything"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let proxy = (0..100)
+        .find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let status = stdout(&netwend(dir.path(), &["status", "--json"]));
+            let status: serde_json::Value = serde_json::from_str(&status).ok()?;
+            status["proxy"].as_str().map(str::to_owned)
+        })
+        .expect("the proxy starts");
+
+    // What Ctrl-C sends.
+    let interrupt = Command::new("kill")
+        .args(["-INT", &running.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(interrupt.success());
+
+    assert!(running.wait().unwrap().success());
+    let mut said = String::new();
+    running
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut said)
+        .unwrap();
+    assert!(said.contains("Stopped. Connections are direct."), "{said}");
+    assert!(std::net::TcpStream::connect(&proxy).is_err());
+    // The state file says so too, not only the port that went away.
+    let state = fs::read_to_string(dir.path().join("data/state.json")).unwrap();
+    assert!(state.contains("stopped"), "{state}");
+}
+
 #[test]
 fn rule_based_mode_is_refused_with_code_8() {
     let dir = tempfile::tempdir().unwrap();
