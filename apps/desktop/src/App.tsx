@@ -240,6 +240,33 @@ export default function App() {
     }
   }
 
+  /**
+   * Apps opened through a route that has stopped still point at it, and
+   * can't connect: says so, and offers to restart them without it.
+   */
+  async function offerDirectRestart() {
+    if (!backend.current) return;
+    const names = await backend.current.appsLeftBehind().catch(() => []);
+    if (names.length === 0) return;
+    toast.warning(t("{apps} can't connect until restarted", { apps: names.join(", ") }), {
+      description: t("The route it was opened through is off."),
+      duration: 20_000,
+      action: { label: t("Restart"), onClick: () => void restartDirectly() },
+    });
+  }
+
+  async function restartDirectly() {
+    if (!backend.current) return;
+    try {
+      for (const app of await backend.current.restartAppsDirectly()) {
+        if (app.ok) toast.success(t("{name} restarted without Netwend", { name: app.name }));
+        else toast.error(t("{name} didn't restart", { name: app.name }), { description: app.message });
+      }
+    } catch (error) {
+      toast.error(t("That didn't work"), { description: errorMessage(error) });
+    }
+  }
+
   /** Runs a start or stop, then checks the connection it left behind. */
   async function run(label: string, action: (backend: Backend) => Promise<Snapshot>): Promise<Snapshot | null> {
     if (!backend.current) return null;
@@ -264,6 +291,7 @@ export default function App() {
     }
     void run(label, (backend) => backend.start(profile)).then((started) => {
       if (started?.profiles.find((candidate) => candidate.name === profile)?.mode === "application") void openApps();
+      if (started) void offerDirectRestart();
     });
   }
 
@@ -301,6 +329,7 @@ export default function App() {
       setWarpTerms(null);
       void run(label, (backend) => backend.start(profile)).then((started) => {
         if (started) void openApps();
+        if (started) void offerDirectRestart();
       });
     } catch (error) {
       toast.error(t("WARP registration didn't work"), { description: errorMessage(error) });
@@ -309,7 +338,10 @@ export default function App() {
     }
   }
 
-  const stop = () => void run(t("Disconnecting"), (backend) => backend.stop());
+  const stop = () =>
+    void run(t("Disconnecting"), (backend) => backend.stop()).then((stopped) => {
+      if (stopped) void offerDirectRestart();
+    });
 
   async function change(action: (backend: Backend) => Promise<Snapshot>) {
     if (!backend.current) return;

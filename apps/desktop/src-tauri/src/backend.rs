@@ -31,6 +31,9 @@ pub struct Backend {
     /// The engine lives in this process: the proxy runs for as long as the
     /// app is open, and quitting turns a WARP profile off.
     engine: Mutex<Engine<ProxyAdapter>>,
+    /// Apps opened through a route that has since stopped, each with the
+    /// proxy it was given: they cannot connect until started again.
+    left_behind: Mutex<Vec<(String, PathBuf, String)>>,
 }
 
 /// Everything the window shows, in one message.
@@ -138,6 +141,7 @@ impl Backend {
             paths,
             folders,
             engine: Mutex::new(Engine::new(adapter)),
+            left_behind: Mutex::new(Vec::new()),
         }
     }
 
@@ -260,19 +264,76 @@ impl Backend {
 
     pub fn start(&self, profile: Option<&str>) -> CommandResult {
         let config = Config::load_or_default(&self.paths.config)?;
+        let before = self.apps_on_route();
         let mut engine = self.engine.lock().unwrap();
         let state = engine.start(&config, profile)?.clone();
         save_state(&self.paths.state, &state)?;
         drop(engine);
+        // Apps of the profile that ran before keep the proxy they were
+        // given. Where that is gone they are left behind, except those the
+        // new profile opens itself.
+        let now = self.running_proxy().ok().flatten();
+        let reopened: Vec<PathBuf> = match &state {
+            EngineState::Running { profile, .. } => config
+                .profile(profile)
+                .map(|profile| {
+                    let enabled = profile.apps.iter().filter(|app| app.enabled);
+                    enabled.map(|app| app.executable.clone()).collect()
+                })
+                .unwrap_or_default(),
+            EngineState::Stopped => Vec::new(),
+        };
+        *self.left_behind.lock().unwrap() = before
+            .into_iter()
+            .filter(|(_, path, url)| Some(url) != now.as_ref() && !reopened.contains(path))
+            .collect();
         Ok(self.view(&config, state))
     }
 
     pub fn stop(&self) -> CommandResult {
+        let before = self.apps_on_route();
         let mut engine = self.engine.lock().unwrap();
         engine.stop()?;
         save_state(&self.paths.state, &EngineState::Stopped)?;
         drop(engine);
+        *self.left_behind.lock().unwrap() = before;
         self.snapshot()
+    }
+
+    /// The running profile's apps that run pointed at its proxy, each with
+    /// that proxy.
+    fn apps_on_route(&self) -> Vec<(String, PathBuf, String)> {
+        let EngineState::Running { profile, .. } = live_state(&self.paths.state) else {
+            return Vec::new();
+        };
+        let Ok(Some(url)) = self.running_proxy() else {
+            return Vec::new();
+        };
+        let Ok(config) = Config::load_or_default(&self.paths.config) else {
+            return Vec::new();
+        };
+        let Ok(profile) = config.profile(&profile) else {
+            return Vec::new();
+        };
+        profile
+            .apps
+            .iter()
+            .filter(|app| app.enabled && crate::apps::on_route(&app.executable, &url))
+            .map(|app| (app.name.clone(), app.executable.clone(), url.clone()))
+            .collect()
+    }
+
+    /// The names of the apps still open through a route that has stopped.
+    pub fn apps_left_behind(&self) -> Vec<String> {
+        let mut left = self.left_behind.lock().unwrap();
+        left.retain(|(_, path, url)| crate::apps::on_route(path, url));
+        left.iter().map(|(name, _, _)| name.clone()).collect()
+    }
+
+    /// Quits the apps left behind and opens them again with no proxy.
+    pub fn restart_apps_directly(&self) -> Vec<Launched> {
+        let apps = std::mem::take(&mut *self.left_behind.lock().unwrap());
+        crate::apps::restart_direct(&apps)
     }
 
     /// Called when the app quits: the proxy goes away with the process, so
@@ -1007,6 +1068,16 @@ executable = "/nonexistent/Discord.app"
         assert_eq!(config.profile(WARP_PROFILE).unwrap().route, Route::Warp);
         // The rest of the file is kept.
         assert!(config.profiles.contains_key("chat"));
+    }
+
+    #[test]
+    fn stopping_a_profile_whose_apps_are_not_open_leaves_none_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        backend.start(Some("chat")).unwrap();
+        backend.stop().unwrap();
+        assert!(backend.apps_left_behind().is_empty());
+        assert!(backend.restart_apps_directly().is_empty());
     }
 
     #[test]
