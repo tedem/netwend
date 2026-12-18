@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/package.json",
   "name": "netwend",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Network performance and diagnostics for macOS and Windows: measure, report, suggest.",
   "private": true,
   "type": "module",
