@@ -270,30 +270,36 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
 
     if request.tunnel {
         client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
-        let first = match read_first_record(&mut client, rest) {
-            Ok(first) => first,
-            Err(error) => {
-                trace!(
-                    shared,
-                    "{target}: client sent nothing after CONNECT: {error}"
-                );
-                return Err(error);
+        // Only a client that speaks first can send a ClientHello. In SSH,
+        // SMTP and the like the server does, and the client waits for it.
+        if rest.is_empty() && !client_speaks_first(&client, &upstream)? {
+            trace!(shared, "{target}: the client did not speak first");
+        } else {
+            let first = match read_first_record(&mut client, rest) {
+                Ok(first) => first,
+                Err(error) => {
+                    trace!(
+                        shared,
+                        "{target}: client sent nothing after CONNECT: {error}"
+                    );
+                    return Err(error);
+                }
+            };
+            let strategy = *shared.strategy.lock().unwrap();
+            let segments = strategy::segments(strategy, &first);
+            trace!(
+                shared,
+                "{target}: first {} bytes, client hello: {}, offers TLS 1.3: {}, server name found: {}, sent as {:?}",
+                first.len(),
+                strategy::is_client_hello(&first),
+                strategy::offers_tls13(&first),
+                strategy::sni_range(&first).is_some(),
+                segments.iter().map(Vec::len).collect::<Vec<_>>()
+            );
+            for segment in segments {
+                upstream.write_all(&segment)?;
+                upstream.flush()?;
             }
-        };
-        let strategy = *shared.strategy.lock().unwrap();
-        let segments = strategy::segments(strategy, &first);
-        trace!(
-            shared,
-            "{target}: first {} bytes, client hello: {}, offers TLS 1.3: {}, server name found: {}, sent as {:?}",
-            first.len(),
-            strategy::is_client_hello(&first),
-            strategy::offers_tls13(&first),
-            strategy::sni_range(&first).is_some(),
-            segments.iter().map(Vec::len).collect::<Vec<_>>()
-        );
-        for segment in segments {
-            upstream.write_all(&segment)?;
-            upstream.flush()?;
         }
     } else {
         trace!(shared, "{target}: plain HTTP");
@@ -332,6 +338,41 @@ pub(crate) fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)>
         }
         buffer.extend_from_slice(&chunk[..read]);
     }
+}
+
+/// Waits until one side of a new tunnel has something to read, and says
+/// whether it is the client. Nothing is taken off either connection. A
+/// server that speaks first, closes or fails, and a tunnel where nobody has
+/// spoken in [`HANDSHAKE_TIMEOUT`], are all left to the relay.
+fn client_speaks_first(client: &TcpStream, upstream: &TcpStream) -> io::Result<bool> {
+    let waiting = |error: &io::Error| {
+        matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        )
+    };
+    // The client gets most of each turn: it is the one whose bytes matter.
+    client.set_read_timeout(Some(Duration::from_millis(40)))?;
+    upstream.set_read_timeout(Some(Duration::from_millis(10)))?;
+    let started = Instant::now();
+    let mut byte = [0];
+    let client_first = loop {
+        match client.peek(&mut byte) {
+            Err(error) if waiting(&error) => {}
+            Err(error) => return Err(error),
+            Ok(_) => break true,
+        }
+        match upstream.peek(&mut byte) {
+            Err(error) if waiting(&error) => {}
+            _ => break false,
+        }
+        if started.elapsed() >= HANDSHAKE_TIMEOUT {
+            break false;
+        }
+    };
+    client.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    upstream.set_read_timeout(None)?;
+    Ok(client_first)
 }
 
 /// Reads the client's first bytes after the tunnel opens. If they start a TLS
@@ -615,6 +656,38 @@ mod tests {
             std::fs::read_to_string(dir.path().join("state")).unwrap(),
             "Disconnected"
         );
+    }
+
+    #[test]
+    fn a_server_that_speaks_first_is_heard_at_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = listener.local_addr().unwrap();
+        let received = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.write_all(b"220 ready\r\n").unwrap();
+            let mut received = [0; 6];
+            stream.read_exact(&mut received).unwrap();
+            received
+        });
+        let (_adapter, proxy) = started(Strategy::TlsRecordSplit);
+
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(
+            client,
+            "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n"
+        )
+        .unwrap();
+        assert!(read_until_blank_line(&mut client).starts_with("HTTP/1.1 200"));
+
+        // The client says nothing until it has the server's greeting.
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut greeting = [0; 11];
+        client.read_exact(&mut greeting).unwrap();
+        assert_eq!(&greeting, b"220 ready\r\n");
+        client.write_all(b"EHLO x").unwrap();
+        assert_eq!(&received.join().unwrap(), b"EHLO x");
     }
 
     #[cfg(unix)]
