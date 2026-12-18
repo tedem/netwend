@@ -18,6 +18,9 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 /// notification area, without the window.
 const HIDDEN: &str = "--hidden";
 
+/// How often the Proxy route looks for a change of network.
+const FOLLOW_NETWORK_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
 type CommandResult = Result<Snapshot, CommandError>;
 
 // Starting or stopping a WARP profile waits for WARP's client, and a
@@ -457,6 +460,15 @@ pub fn run() {
         .setup(|app| {
             let language = app.state::<SettingsStore>().get().language.resolve();
             tray::install(app.handle(), language)?;
+            // Proxy settings belong to a network on macOS, so the Proxy
+            // route follows the computer from one to the next.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(FOLLOW_NETWORK_EVERY);
+                    handle.state::<Backend>().follow_network();
+                }
+            });
             if std::env::args().any(|arg| arg == HIDDEN)
                 && let Some(window) = app.get_webview_window("main")
             {

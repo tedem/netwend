@@ -227,6 +227,14 @@ impl Warp {
         })
     }
 
+    /// Keeps the whole internet going through the tunnel at `tunnel` when
+    /// this computer has moved to another network, whose proxy settings are
+    /// its own. Returns whether a network was added. Never asks for an
+    /// administrator, so it can run unattended.
+    pub fn follow_network(&self, tunnel: SocketAddr) -> Result<bool, String> {
+        self.system_proxy.follow(tunnel)
+    }
+
     /// Whether the system proxy points at Netwend Tunnel.
     pub fn tunnels_everything(&self) -> bool {
         self.system_proxy.pending()

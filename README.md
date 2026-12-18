@@ -233,8 +233,12 @@ or Off the first time, and offers five routes:
   connecting directly. What was there is kept in `system-proxy-restore.json`
   and goes back when you disconnect, quit, or after a crash the next time
   Netwend opens. macOS may ask for an administrator password; Windows
-  doesn't. Netwend's own local proxy (the `proxy` profile) stays on
-  **Profiles**.
+  doesn't. On macOS each network has proxy settings of its own, so when the
+  computer moves to another one, such as from Wi-Fi to a cable, Netwend
+  points that one at the tunnel too within a few seconds, and puts each back
+  when you disconnect. It does so only where no password is needed; the
+  CLI does while `netwend start` keeps running. Netwend's own local proxy
+  (the `proxy` profile) stays on **Profiles**.
 - **WARP**: Cloudflare WARP for the whole computer. It needs the WARP app;
   without it the Overview says so, and Discord and Apps still work through
   Netwend Tunnel.
