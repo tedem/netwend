@@ -424,8 +424,7 @@ pub fn restart_direct(apps: &[(String, PathBuf, String)]) -> Vec<Launched> {
             if !routed(&start, url) {
                 return None;
             }
-            let restarted =
-                quit(&start).and_then(|()| spawn(&direct(&start)).map_err(|e| e.to_string()));
+            let restarted = quit(&start).and_then(|()| spawn(&direct(&start)));
             Some(Launched {
                 name: name.clone(),
                 ok: restarted.is_ok(),
@@ -551,9 +550,7 @@ pub fn launch_all(apps: &[(String, PathBuf)], url: &str, restart: bool) -> Vec<L
                 (Outcome::OpenElsewhere, String::new())
             } else {
                 let again = running(&start);
-                match quit_if(again, &start)
-                    .and_then(|()| spawn(&command(&start, url)).map_err(|e| e.to_string()))
-                {
+                match quit_if(again, &start).and_then(|()| spawn(&command(&start, url))) {
                     Ok(()) if again => (Outcome::Restarted, String::new()),
                     Ok(()) => (Outcome::Opened, String::new()),
                     Err(error) => (Outcome::Failed, error),
@@ -576,12 +573,31 @@ fn quit_if(open: bool, app: &Path) -> Result<(), String> {
     if open { quit(app) } else { Ok(()) }
 }
 
-fn spawn(launch: &Launch) -> std::io::Result<()> {
-    Command::new(&launch.program)
+/// Starts `launch`. On macOS that is `open`, which ends as soon as it has
+/// handed the app to the system: its answer is waited for, so an app that
+/// could not be opened is reported, and no finished process is left behind.
+/// Elsewhere the program is the app itself, which keeps running.
+fn spawn(launch: &Launch) -> Result<(), String> {
+    let mut command = Command::new(&launch.program);
+    command
         .args(&launch.args)
-        .envs(launch.env.iter().map(|(name, value)| (name, value)))
-        .spawn()
-        .map(drop)
+        .envs(launch.env.iter().map(|(name, value)| (name, value)));
+    if !cfg!(target_os = "macos") {
+        return command.spawn().map(drop).map_err(|error| error.to_string());
+    }
+    let output = command
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    Err(if said.is_empty() {
+        "macOS could not open it".into()
+    } else {
+        said
+    })
 }
 
 #[cfg(test)]
@@ -621,6 +637,13 @@ mod tests {
             "http://127.0.0.1:9".to_owned(),
         );
         assert!(restart_direct(&[gone]).is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_macos_cannot_open_is_an_error() {
+        let error = spawn(&direct(Path::new("/nonexistent/Nowhere.app"))).unwrap_err();
+        assert!(!error.is_empty());
     }
 
     /// An app bundle at `path` whose `Info.plist` says `version`.
