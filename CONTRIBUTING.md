@@ -224,7 +224,7 @@ The release commit changes only these files:
 
 - `Cargo.toml` and `Cargo.lock`: the workspace `version`
 - `apps/desktop/src-tauri/tauri.conf.json`: `version`
-- `package.json`, `apps/desktop/package.json` and `apps/desktop/package-lock.json`: `version`
+- `package.json` and `package-lock.json`, here and in `apps/desktop/`: `version`
 - `CHANGELOG.md`: the version and the date of its heading
 
 `commitlint.config.js` counts these as release files, so `build` fits them.
@@ -278,9 +278,14 @@ Then start `.github/workflows/release.yml` on the tag. It builds the macOS app (
 gh workflow run release.yml --ref v0.2.0
 ```
 
-When it is done, read its log for errors and warnings, and check the downloads. `latest.json` must name the new version and have both `darwin-aarch64` and `windows-x86_64`: the app updates itself from that file, and each job adds its own part. Then publish the draft:
+When it is done, read its log for errors and warnings, and check the downloads. `latest.json` must name the new version and have both `darwin-aarch64` and `windows-x86_64`: the app updates itself from that file, and each job adds its own part.
+
+The `.sig` files can go: `latest.json` holds the same signatures, and the app reads them there. Delete them, then publish the draft:
 
 ```bash
+gh release delete-asset v0.2.0 Netwend_0.2.0_x64-setup.exe.sig --yes
+gh release delete-asset v0.2.0 Netwend_0.2.0_x64_en-US.msi.sig --yes
+gh release delete-asset v0.2.0 Netwend_universal.app.tar.gz.sig --yes
 gh release edit v0.2.0 --draft=false --latest
 ```
 
