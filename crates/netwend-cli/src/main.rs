@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -249,8 +251,25 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Start { profile } => {
             let config = Config::load_or_default(&paths.config)?;
             let mut engine = Engine::new(adapter);
+            // Ctrl-C, or being asked to end, stops the profile as `netwend
+            // stop` does, so nothing is left pointing at a proxy that went
+            // with this process. Should the system refuse to tell, both end
+            // the command at once, as they did before.
+            let interrupted = Arc::new(AtomicBool::new(false));
+            let _ = ctrlc::set_handler({
+                let interrupted = Arc::clone(&interrupted);
+                move || interrupted.store(true, Ordering::SeqCst)
+            });
+            let interrupted = || interrupted.load(Ordering::SeqCst);
             let state = engine.start(&config, profile.as_deref())?.clone();
             save_state(&paths.state, &state)?;
+            // Asked to end while it was starting: nothing stays on.
+            if interrupted() {
+                save_state(&paths.state, &EngineState::Stopped)?;
+                engine.stop()?;
+                println!("Stopped. Connections are direct.");
+                return Ok(ExitCode::SUCCESS);
+            }
             let EngineState::Running {
                 profile,
                 mode,
@@ -325,9 +344,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             // `netwend stop`, or another start, rewrites the state file.
             let mut now = load_state(&paths.state);
-            while now == state {
-                thread::sleep(Duration::from_millis(500));
+            while now == state && !interrupted() {
+                thread::sleep(Duration::from_millis(200));
                 now = load_state(&paths.state);
+            }
+            if now == state {
+                // Interrupted: stop what this command started.
+                now = EngineState::Stopped;
+                save_state(&paths.state, &now)?;
             }
             if now == EngineState::Stopped {
                 engine.stop()?;
