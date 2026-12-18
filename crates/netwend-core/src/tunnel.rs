@@ -273,42 +273,45 @@ impl OwnTunnel {
         {
             return Ok(running.relay.address());
         }
-        // A proxy can be tried before anything stops, so one that does not
-        // answer leaves the way out that runs as it is.
-        if let Exit::Proxy(proxy) = exit {
-            relay::probe(proxy, PROXY_WAIT)
-                .map_err(|error| format!("Your proxy did not answer: {error}"))?;
-        }
-        self.stop()?;
+        // The new way out is tried before anything stops, so one that does
+        // not answer leaves the way out that runs as it is.
         let (upstream, wireproxy) = match exit {
             Exit::Warp => return Err("Cloudflare WARP is not the user's own tunnel".into()),
-            Exit::Proxy(proxy) => (proxy.clone(), None),
+            Exit::Proxy(proxy) => {
+                relay::probe(proxy, PROXY_WAIT)
+                    .map_err(|error| format!("Your proxy did not answer: {error}"))?;
+                (proxy.clone(), None)
+            }
             Exit::Wireguard => {
                 let (upstream, pid) = self.start_wireproxy()?;
+                if let Err(error) = relay::probe(&upstream, WIREGUARD_WAIT) {
+                    let said = self.log_tail();
+                    stop_wireproxy(pid);
+                    return Err(if said.is_empty() {
+                        format!("Your WireGuard server did not answer: {error}")
+                    } else {
+                        format!(
+                            "Your WireGuard server did not answer: {error}. wireproxy said: {said}"
+                        )
+                    });
+                }
                 (upstream, Some(pid))
             }
         };
+        // Until the record is written `stop` does not know of the new
+        // wireproxy, so each failure up to there stops it by hand.
+        if let Err(error) = self.stop() {
+            if let Some(pid) = wireproxy {
+                stop_wireproxy(pid);
+            }
+            return Err(error);
+        }
         let text = serde_json::to_vec(&Run { wireproxy }).map_err(|error| error.to_string())?;
         if let Err(error) = crate::config::write_atomic(&self.run_file, &text) {
-            // Without the record `stop` does not know of wireproxy.
-            if let Some(pid) = wireproxy
-                && is_wireproxy(pid)
-            {
-                let _ = kill(pid);
+            if let Some(pid) = wireproxy {
+                stop_wireproxy(pid);
             }
-            let _ = self.stop();
             return Err(error.to_string());
-        }
-        if *exit == Exit::Wireguard
-            && let Err(error) = relay::probe(&upstream, WIREGUARD_WAIT)
-        {
-            let said = self.log_tail();
-            let _ = self.stop();
-            return Err(if said.is_empty() {
-                format!("Your WireGuard server did not answer: {error}")
-            } else {
-                format!("Your WireGuard server did not answer: {error}. wireproxy said: {said}")
-            });
         }
         let relay = match Relay::start(upstream) {
             Ok(relay) => relay,
@@ -508,6 +511,13 @@ fn find_wireproxy() -> Option<PathBuf> {
 
 /// Whether `pid` is a running wireproxy, so a reused process id is never
 /// touched.
+/// Stops the wireproxy started as `pid`, if that process still is one.
+fn stop_wireproxy(pid: u32) {
+    if is_wireproxy(pid) {
+        let _ = kill(pid);
+    }
+}
+
 fn is_wireproxy(pid: u32) -> bool {
     let output = if cfg!(windows) {
         crate::process::command("tasklist")
@@ -619,6 +629,37 @@ mod tests {
         assert!(error.starts_with("Your proxy did not answer"), "{error}");
         assert!(!own.holds());
         assert!(own.start(&Exit::Wireguard).is_err());
+        assert!(!own.holds());
+    }
+
+    #[test]
+    fn a_wireguard_that_does_not_start_leaves_the_proxy_running() {
+        use std::io::{Read, Write};
+        // A proxy that says yes to every request.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n");
+            }
+        });
+        let exit = Exit::Proxy(OwnProxy {
+            scheme: ProxyScheme::Http,
+            ..proxy(&server.to_string())
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let own = OwnTunnel::with_exe(None, dir.path());
+        let address = own.start(&exit).unwrap();
+
+        // This build has no wireproxy, so WireGuard cannot start.
+        assert!(own.start(&Exit::Wireguard).is_err());
+        assert!(own.holds());
+        assert_eq!(own.running(), Some(address));
+        assert_eq!(own.start(&exit).unwrap(), address);
+
+        own.stop().unwrap();
         assert!(!own.holds());
     }
 
