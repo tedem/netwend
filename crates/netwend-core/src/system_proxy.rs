@@ -106,19 +106,20 @@ impl SystemProxy {
         }
         // A change already in place keeps the original record: that is what
         // goes back.
-        let service = match self.saved() {
-            Some(saved) => saved.service,
+        let (saved, fresh) = match self.saved() {
+            Some(saved) => (saved, false),
             None => {
                 let service = self.active_service()?;
                 let saved = SavedProxy {
                     web: self.read(&service, "-getwebproxy")?,
                     secure: self.read(&service, "-getsecurewebproxy")?,
-                    service: service.clone(),
+                    service,
                 };
                 self.write_saved(&saved)?;
-                service
+                (saved, true)
             }
         };
+        let service = saved.service.clone();
         let host = proxy.ip().to_string();
         let port = proxy.port().to_string();
         let wanted = ProxySetting {
@@ -136,11 +137,22 @@ impl SystemProxy {
             vec!["-setsecurewebproxy".into(), service.clone(), host, port],
         ];
         let result = self.apply(&service, &commands, &wanted, &wanted);
-        if result.is_err() {
-            // Nothing changed, so there is nothing to put back.
+        // The record goes only when this call wrote it and the service still
+        // has what it says. An earlier change's record, or one of the two
+        // proxies having taken, still needs it to go back.
+        if result.is_err() && fresh && self.unchanged(&saved) {
             let _ = fs::remove_file(&self.restore_path);
         }
         result
+    }
+
+    /// Whether the service has exactly what `saved` recorded.
+    fn unchanged(&self, saved: &SavedProxy) -> bool {
+        let matches = |which: &str, setting: &ProxySetting| {
+            self.read(&saved.service, which)
+                .is_ok_and(|found| same(&found, setting))
+        };
+        matches("-getwebproxy", &saved.web) && matches("-getsecurewebproxy", &saved.secure)
     }
 
     /// Puts back what the service had before Netwend changed it. Does
@@ -255,6 +267,7 @@ impl SystemProxy {
     /// Windows: points the web and secure web proxies at `proxy`, after
     /// saving what was there, unless a change of Netwend's is already in place.
     fn set_windows(&self, proxy: SocketAddr) -> Result<(), String> {
+        let mut fresh = None;
         if self.saved_windows().is_none() {
             let saved = self.read_windows()?;
             if let Some(parent) = self.restore_path.parent() {
@@ -262,14 +275,19 @@ impl SystemProxy {
             }
             let text = serde_json::to_string(&saved).expect("saved proxy serializes");
             fs::write(&self.restore_path, text).map_err(|error| error.to_string())?;
+            fresh = Some(saved);
         }
         let wanted = SavedWindowsProxy {
             enabled: true,
             server: Some(format!("http={proxy};https={proxy}")),
         };
         let result = self.write_windows(&wanted);
-        if result.is_err() {
-            // Nothing changed, so there is nothing to put back.
+        // The record goes only when this call wrote it and the settings are
+        // still what it says; otherwise it is still needed to put them back.
+        if result.is_err()
+            && let Some(saved) = fresh
+            && self.read_windows().is_ok_and(|found| found == saved)
+        {
             let _ = fs::remove_file(&self.restore_path);
         }
         result
@@ -495,7 +513,13 @@ mod tests {
         for which in ["web", "secure"] {
             fs::write(state.join(which), "No\n\n0\n").unwrap();
         }
-        let refuse = if refuse { "exit 0" } else { ":" };
+        if refuse {
+            fs::write(state.join("refuse"), "").unwrap();
+        }
+        // `refuse` in the state folder refuses every change, `refuse-secure`
+        // only those to the secure web proxy.
+        let refuse = r#"[ -e "$s/refuse" ] && exit 0"#;
+        let refuse_secure = r#"{ [ -e "$s/refuse" ] || [ -e "$s/refuse-secure" ]; } && exit 0"#;
         let networksetup = dir.join("networksetup");
         fs::write(
             &networksetup,
@@ -508,9 +532,9 @@ case "$1" in
   -getwebproxy) show web ;;
   -getsecurewebproxy) show secure ;;
   -setwebproxy) {refuse}; echo "Yes $3 $4" > "$s/web" ;;
-  -setsecurewebproxy) {refuse}; echo "Yes $3 $4" > "$s/secure" ;;
+  -setsecurewebproxy) {refuse_secure}; echo "Yes $3 $4" > "$s/secure" ;;
   -setwebproxystate) {refuse}; set -- "$3" $(cat "$s/web"); [ "$1" = on ] && v=Yes || v=No; echo "$v $3 $4" > "$s/web" ;;
-  -setsecurewebproxystate) {refuse}; set -- "$3" $(cat "$s/secure"); [ "$1" = on ] && v=Yes || v=No; echo "$v $3 $4" > "$s/secure" ;;
+  -setsecurewebproxystate) {refuse_secure}; set -- "$3" $(cat "$s/secure"); [ "$1" = on ] && v=Yes || v=No; echo "$v $3 $4" > "$s/secure" ;;
 esac
 "#,
                 state = state.display()
@@ -557,5 +581,37 @@ esac
         let proxy = tools(dir.path(), true);
         assert!(proxy.set("127.0.0.1:41234".parse().unwrap()).is_err());
         assert!(!proxy.pending());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_second_change_keeps_the_first_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
+
+        fs::write(dir.path().join("state/refuse"), "").unwrap();
+        assert!(proxy.set("127.0.0.1:41235".parse().unwrap()).is_err());
+        assert!(proxy.pending(), "the original settings can still go back");
+
+        fs::remove_file(dir.path().join("state/refuse")).unwrap();
+        proxy.restore().unwrap();
+        assert!(!proxy.read("Wi-Fi", "-getwebproxy").unwrap().enabled);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_change_that_half_took_keeps_its_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        fs::write(dir.path().join("state/refuse-secure"), "").unwrap();
+        assert!(proxy.set("127.0.0.1:41234".parse().unwrap()).is_err());
+        assert!(proxy.read("Wi-Fi", "-getwebproxy").unwrap().enabled);
+        assert!(proxy.pending(), "the web proxy still has to go back");
+
+        fs::remove_file(dir.path().join("state/refuse-secure")).unwrap();
+        proxy.restore().unwrap();
+        assert!(!proxy.pending());
+        assert!(!proxy.read("Wi-Fi", "-getwebproxy").unwrap().enabled);
     }
 }
