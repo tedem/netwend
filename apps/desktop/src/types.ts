@@ -233,6 +233,10 @@ export interface Backend {
   /** Opens the running profile's apps pointed at its route. */
   /** Opens the running profile's apps through its route; with `restart`, one open some other way is quit and opened again. */
   launchApps(restart?: boolean): Promise<Launched[]>;
+  /** The names of the apps still open through a route that has stopped; they can't connect until restarted. */
+  appsLeftBehind(): Promise<string[]>;
+  /** Quits those apps and opens them again with no proxy. */
+  restartAppsDirectly(): Promise<Launched[]>;
   testLatency(host: string): Promise<LatencyReport>;
   lookupDns(host: string): Promise<DnsReport>;
   /** Times one TCP connection to port 443 of `host`. */

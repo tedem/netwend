@@ -90,6 +90,18 @@ fn launch_apps(
     backend.launch_apps(restart.unwrap_or(false))
 }
 
+// Reads the running processes.
+#[tauri::command(async)]
+fn apps_left_behind(backend: State<'_, Backend>) -> Vec<String> {
+    backend.apps_left_behind()
+}
+
+// Waits for each app to quit.
+#[tauri::command(async)]
+fn restart_apps_directly(backend: State<'_, Backend>) -> Vec<apps::Launched> {
+    backend.restart_apps_directly()
+}
+
 // Real requests can take seconds each.
 #[tauri::command(async)]
 fn check_connection(backend: State<'_, Backend>) -> check::ConnectionCheck {
@@ -417,6 +429,8 @@ pub fn run() {
             set_profile_apps,
             delete_profile,
             launch_apps,
+            apps_left_behind,
+            restart_apps_directly,
             test_latency,
             lookup_dns,
             probe,

@@ -40,6 +40,8 @@ const tauriBackend: Backend = {
   setProfileApps: (name, apps) => invoke<Snapshot>("set_profile_apps", { name, apps }),
   deleteProfile: (name) => invoke<Snapshot>("delete_profile", { name }),
   launchApps: (restart = false) => invoke<Launched[]>("launch_apps", { restart }),
+  appsLeftBehind: () => invoke<string[]>("apps_left_behind"),
+  restartAppsDirectly: () => invoke<Launched[]>("restart_apps_directly"),
   testLatency: (host) => invoke<LatencyReport>("test_latency", { host }),
   lookupDns: (host) => invoke<DnsReport>("lookup_dns", { host }),
   probe: (host) => invoke<Probe>("probe", { host }),

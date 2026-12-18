@@ -239,6 +239,10 @@ export const shell: Record<string, string> = {
   "Restart": "Yeniden başlat",
   "{name} is no longer where the profile says": "{name}, profilde yazan yerde artık yok",
   "{name} didn't open": "{name} açılmadı",
+  "{apps} can't connect until restarted": "{apps} yeniden başlatılana kadar bağlanamaz",
+  "The route it was opened through is off.": "Açıldığı rota kapalı.",
+  "{name} restarted without Netwend": "{name}, Netwend olmadan yeniden başlatıldı",
+  "{name} didn't restart": "{name} yeniden başlatılamadı",
 
   // Settings, Netwend Tunnel
   "Where Netwend Tunnel goes out": "Netwend Tüneli'nin çıkış yolu",

@@ -178,6 +178,16 @@ export const mockBackend: Backend = {
       return { name: app.name, ok: true, outcome: "restarted", message: "" };
     });
   },
+  // In the mock, Discord stays open through whatever route opened it.
+  appsLeftBehind: async () => {
+    const routed = typeof openedThrough === "string" && openedThrough !== "none";
+    return routed && (engine.state !== "running" || engine.proxy !== openedThrough) ? ["Discord"] : [];
+  },
+  restartAppsDirectly: async () => {
+    await pause(400);
+    openedThrough = "none";
+    return [{ name: "Discord", ok: true, outcome: "restarted", message: "" }];
+  },
   checkConnection: async () => {
     await pause(900);
     const route = engine.state === "running" ? find(engine.profile).route : null;
