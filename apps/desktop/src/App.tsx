@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Activity, AudioWaveform, Globe, LayoutGrid, Layers, Network as NetworkIcon, RefreshCw, Route as RouteIcon, ScanSearch, Settings2 } from "lucide-react";
+import { Activity, AudioWaveform, Globe, LayoutGrid, Layers, Network as NetworkIcon, Download, RefreshCw, Route as RouteIcon, ScanSearch, Settings2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
@@ -14,12 +14,13 @@ import { Network } from "./screens/Network";
 import { Overview } from "./screens/Overview";
 import { Profiles } from "./screens/Profiles";
 import { CloseDialog, QuitDialog, Settings } from "./screens/Settings";
+import { UpdateDialog } from "./components/UpdateDialog";
 import { WarpTermsDialog, needsWarpTerms } from "./components/WarpTermsDialog";
 import { appRoute, discordProfile, freeDiscordName } from "./discord";
 import { useAppearance } from "./appearance";
 import { setLanguage, t, type Language } from "./i18n";
 import { activeProfile, phaseColor, status, type Phase } from "./status";
-import type { AppSettings, Backend, ConnectionCheck, Snapshot } from "./types";
+import type { AppSettings, Backend, ConnectionCheck, ReleaseInfo, Snapshot } from "./types";
 import { palette } from "./palette";
 
 const screens = [
@@ -38,6 +39,8 @@ type Screen = (typeof screens)[number]["name"] | "Settings";
 const REFRESH_MS = 4000;
 // Real requests cost a little, so the connection is checked less often.
 const CHECK_MS = 30_000;
+// How often GitHub is asked for a newer release, while the settings say to.
+const RELEASE_MS = 6 * 60 * 60 * 1000;
 // How many checks the sparklines remember, this session only.
 const HISTORY = 24;
 
@@ -61,6 +64,9 @@ export default function App() {
   /** A start waiting for the user to agree to Cloudflare's terms. */
   const [warpTerms, setWarpTerms] = useState<{ profile: string; label: string } | null>(null);
   const [registering, setRegistering] = useState(false);
+  const [release, setRelease] = useState<ReleaseInfo | null>(null);
+  /** Apps the update will restart, while its window is open. */
+  const [updating, setUpdating] = useState<string[] | null>(null);
   const [systemLanguage, setSystemLanguage] = useState<Language | null>(null);
   const theme = useAppearance(settings);
   // Set while rendering, so everything below renders in the language chosen.
@@ -95,6 +101,33 @@ export default function App() {
       stopQuit?.();
     };
   }, [ready]);
+
+  // A newer release is announced once; the sidebar keeps saying so after that.
+  const announced = useRef<string | null>(null);
+  const checkRelease = useCallback(async (announce: boolean) => {
+    const found = await backend.current?.releaseInfo().catch(() => null);
+    if (!found) return;
+    setRelease(found);
+    if (!announce || !found.newer || !found.latest || announced.current === found.latest) return;
+    announced.current = found.latest;
+    toast.info(t("Netwend v{version} is out", { version: found.latest }), {
+      description: t("It can be installed from here, without downloading Netwend again."),
+      duration: 30_000,
+      action: { label: t("Update"), onClick: () => void askUpdate() },
+    });
+  }, []);
+
+  const checkUpdates = settings?.checkUpdates ?? false;
+  useEffect(() => {
+    if (!ready || !checkUpdates) return;
+    void checkRelease(true);
+    const timer = window.setInterval(() => void checkRelease(true), RELEASE_MS);
+    return () => window.clearInterval(timer);
+  }, [ready, checkUpdates, checkRelease]);
+
+  async function askUpdate() {
+    setUpdating((await backend.current?.appsOnRoute().catch(() => [])) ?? []);
+  }
 
   // A slider sends many changes a second: show each at once, save the last.
   const saveTimer = useRef<number | undefined>(undefined);
@@ -472,6 +505,16 @@ export default function App() {
               )}
             </div>
           )}
+          {release?.newer && (
+            <button
+              type="button"
+              onClick={() => void askUpdate()}
+              className="mb-3 flex h-8 w-full items-center gap-2 rounded-md bg-accent/12 px-2.5 text-[12.5px] text-fg transition-colors hover:bg-accent/20"
+            >
+              <Download className="size-3.5 text-accent" aria-hidden />
+              {t("Update to v{version}", { version: release.latest ?? "" })}
+            </button>
+          )}
           {snapshot && <p className="font-mono text-[11px] text-fg-3">v{snapshot.version}</p>}
         </div>
       </nav>
@@ -523,7 +566,16 @@ export default function App() {
               ) : screen === "Monitor" ? (
                 <Monitor monitor={monitor} route={measuredRoute} backend={backend.current} />
               ) : screen === "Settings" ? (
-                backend.current && settings && <Settings backend={backend.current} settings={settings} onChange={changeSettings} />
+                backend.current && settings && (
+                  <Settings
+                    backend={backend.current}
+                    settings={settings}
+                    release={release}
+                    onChange={changeSettings}
+                    onCheckRelease={() => void checkRelease(false)}
+                    onUpdate={() => void askUpdate()}
+                  />
+                )
               ) : screen === "Network" ? (
                 backend.current && <Network backend={backend.current} />
               ) : screen === "Route" ? (
@@ -562,6 +614,15 @@ export default function App() {
 
       <CloseDialog open={askClose} onAnswer={answerClose} onCancel={() => setAskClose(false)} />
       <QuitDialog apps={askQuit} busy={quitting} onAnswer={answerQuit} onCancel={cancelQuit} />
+      {backend.current && (
+        <UpdateDialog
+          backend={backend.current}
+          release={release}
+          apps={updating}
+          connected={snapshot?.engine.state === "running"}
+          onClose={() => setUpdating(null)}
+        />
+      )}
       <WarpTermsDialog
         open={warpTerms !== null}
         busy={registering}

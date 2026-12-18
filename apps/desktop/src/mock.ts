@@ -86,7 +86,9 @@ const MOCK_DOH: DohProvider[] = [
 ];
 let mockEncrypted: EncryptedDnsState = { supported: true, installed: null, downloaded: null };
 
-const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 20, onClose: "ask" };
+const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 20, onClose: "ask", checkUpdates: true };
+
+let updateProgress: ((percent: number | null) => void) | null = null;
 
 function pause(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -276,6 +278,21 @@ export const mockBackend: Backend = {
       url: latest ? `https://github.com/tedem/netwend/releases/tag/v${latest}` : null,
     };
   },
+  // Plays the download, then fails: a browser tab has nothing to replace.
+  installUpdate: async () => {
+    for (let percent = 0; percent <= 100; percent += 10) {
+      updateProgress?.(percent);
+      await pause(150);
+    }
+    throw "a browser preview cannot be updated";
+  },
+  onUpdateProgress: async (handler) => {
+    updateProgress = handler;
+    return () => {
+      updateProgress = null;
+    };
+  },
+  appsOnRoute: async () => (localStorage.getItem("netwend-mock-on-route") ?? "").split(",").filter(Boolean),
   openRelease: async (url) => void window.open(url, "_blank", "noopener"),
   openWebsite: async () => void window.open("https://tedem.dev", "_blank", "noopener"),
   registerWarp: async () => {

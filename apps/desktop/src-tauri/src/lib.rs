@@ -4,6 +4,7 @@ mod check;
 mod release;
 mod settings;
 mod tray;
+mod update;
 
 use backend::{Backend, CommandError, Snapshot, StoredFolder};
 use netwend_core::diag::{self, DnsReport, LatencyOptions, LatencyReport};
@@ -241,6 +242,18 @@ async fn release_info() -> release::ReleaseInfo {
             newer: false,
             url: None,
         })
+}
+
+/// Puts the latest release in place of this one and opens it.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    update::install(app).await
+}
+
+/// The names of the apps open through the running route.
+#[tauri::command(async)]
+fn apps_on_route(backend: State<'_, Backend>) -> Vec<String> {
+    backend.apps_on_route_names()
 }
 
 /// Registers Netwend's built-in WARP client with Cloudflare. The window only
@@ -505,6 +518,8 @@ pub fn run() {
             open_website,
             release_info,
             open_release,
+            install_update,
+            apps_on_route,
             register_warp,
             open_warp_terms,
             tunnel_settings,
@@ -520,6 +535,7 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             Some(vec![HIDDEN]),
         ))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let language = app.state::<SettingsStore>().get().language.resolve();
             tray::install(app.handle(), language)?;

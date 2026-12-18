@@ -278,7 +278,7 @@ Then start `.github/workflows/release.yml` on the tag. It builds the macOS app (
 gh workflow run release.yml --ref v0.2.0
 ```
 
-When it is done, read its log for errors and warnings, and check the downloads. Then publish the draft:
+When it is done, read its log for errors and warnings, and check the downloads. `latest.json` must name the new version and have both `darwin-aarch64` and `windows-x86_64`: the app updates itself from that file, and each job adds its own part. Then publish the draft:
 
 ```bash
 gh release edit v0.2.0 --draft=false --latest
@@ -291,4 +291,10 @@ gh run list --workflow release.yml --limit 1   # the run's number
 gh run delete <number>
 ```
 
-The desktop app's Settings, About, compares its own version with the latest published release, so a release is offered only once it is published.
+The desktop app compares its own version with the latest published release and updates itself from that release's `latest.json`, so a release is offered only once it is published.
+
+### Update key
+
+The app installs an update only if it was signed with Netwend's key. The public half is `plugins.updater.pubkey` in `tauri.conf.json`; the private half and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, used only by `release.yml`. Keep a copy of both outside GitHub: without them, installed versions can't be updated, and everyone has to download the next one by hand.
+
+Only `release.yml` signs (`tauri.release.conf.json`), so `npm run tauri build` needs no key.

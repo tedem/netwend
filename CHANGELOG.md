@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Netwend updates itself: it says when a newer release is out and, once you agree, downloads it, checks that it was signed with Netwend's key, and opens again as the new version. It asks GitHub when it opens and every six hours, which Settings, About can turn off. Earlier versions need this release downloaded by hand once.
 - On macOS, Netwend Tunnel can go out through your own SOCKS5 or HTTP proxy, or your own WireGuard server, instead of Cloudflare's network: Settings, Netwend Tunnel. Discord, Apps and Proxy on the Overview then use it, with no WARP registration. A proxy's password stays with Netwend, which offers apps a proxy of its own on 127.0.0.1. WireGuard needs no installation: Netwend connects with the bundled wireproxy, and keeps the configuration readable only by your user.
 - When a route stops or changes, Netwend says which apps it opened through that route can no longer connect, and offers to restart them without it.
 - Quitting Netwend asks first whether to restart the apps that are open through its route, since they can't connect once it is gone.

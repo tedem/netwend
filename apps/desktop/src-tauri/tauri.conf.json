@@ -30,6 +30,13 @@
       "devCsp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/tedem/netwend/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVBMzRERTQzNTI1NTBCRTgKUldUb0MxVlNROTQwNmhxMjRYQXlZdExRTGpGSTBrdXZyWGN5MnNLWDlyd09pYjZIVXhuNEsrNjYK",
+      "requireSignedVersion": true
+    }
+  },
   "bundle": {
     "active": true,
     "publisher": "tedem - Medet Erdal",

@@ -275,6 +275,12 @@ export interface Backend {
   setSettings(settings: AppSettings): Promise<AppSettings>;
   /** The installed version and the newest one published on GitHub. */
   releaseInfo(): Promise<ReleaseInfo>;
+  /** Downloads the latest release, puts it in place of this one and opens it. Comes back only on a failure. */
+  installUpdate(): Promise<void>;
+  /** How much of the update has arrived, 0 to 100; null when its size is not known. */
+  onUpdateProgress(handler: (percent: number | null) => void): Promise<() => void>;
+  /** The names of the apps open through the running route. */
+  appsOnRoute(): Promise<string[]>;
   /** Opens a release page of Netwend's repository. */
   openRelease(url: string): Promise<void>;
   /** Opens https://tedem.dev in the default browser. */
@@ -401,4 +407,6 @@ export type AppSettings = {
   /** How strong the grain is, 0 to 100. */
   grainStrength: number;
   onClose: OnClose;
+  /** Whether to ask GitHub now and then if a newer release is out. */
+  checkUpdates: boolean;
 };
