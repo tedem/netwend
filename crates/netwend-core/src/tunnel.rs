@@ -273,13 +273,19 @@ impl OwnTunnel {
         {
             return Ok(running.relay.address());
         }
+        // A proxy can be tried before anything stops, so one that does not
+        // answer leaves the way out that runs as it is.
+        if let Exit::Proxy(proxy) = exit {
+            relay::probe(proxy, PROXY_WAIT)
+                .map_err(|error| format!("Your proxy did not answer: {error}"))?;
+        }
         self.stop()?;
-        let (upstream, wait, wireproxy) = match exit {
+        let (upstream, wireproxy) = match exit {
             Exit::Warp => return Err("Cloudflare WARP is not the user's own tunnel".into()),
-            Exit::Proxy(proxy) => (proxy.clone(), PROXY_WAIT, None),
+            Exit::Proxy(proxy) => (proxy.clone(), None),
             Exit::Wireguard => {
                 let (upstream, pid) = self.start_wireproxy()?;
-                (upstream, WIREGUARD_WAIT, Some(pid))
+                (upstream, Some(pid))
             }
         };
         let text = serde_json::to_vec(&Run { wireproxy }).map_err(|error| error.to_string())?;
@@ -287,15 +293,15 @@ impl OwnTunnel {
             let _ = self.stop();
             return Err(error.to_string());
         }
-        if let Err(error) = relay::probe(&upstream, wait) {
+        if *exit == Exit::Wireguard
+            && let Err(error) = relay::probe(&upstream, WIREGUARD_WAIT)
+        {
             let said = self.log_tail();
             let _ = self.stop();
-            return Err(match exit {
-                Exit::Wireguard if !said.is_empty() => {
-                    format!("Your WireGuard server did not answer: {error}. wireproxy said: {said}")
-                }
-                Exit::Wireguard => format!("Your WireGuard server did not answer: {error}"),
-                _ => format!("Your proxy did not answer: {error}"),
+            return Err(if said.is_empty() {
+                format!("Your WireGuard server did not answer: {error}")
+            } else {
+                format!("Your WireGuard server did not answer: {error}. wireproxy said: {said}")
             });
         }
         let relay = match Relay::start(upstream) {
