@@ -144,10 +144,15 @@ impl DnsSettings {
         if servers.len() > 4 {
             return Err(Error::InvalidConfig("at most four DNS servers".into()));
         }
-        let service = match self.saved() {
-            Some(saved) => saved.service,
-            None => self.active_service()?,
-        };
+        let service = self.active_service()?;
+        // A change made on another network is put back first: the record
+        // holds one service, and the screen shows the active one.
+        if let Some(saved) = self.saved()
+            && saved.service != service
+        {
+            self.apply(&saved.service, &saved.servers)?;
+            self.remove_saved()?;
+        }
         let recorded_now = self.saved().is_none();
         if recorded_now {
             let before = SavedDns {
@@ -174,11 +179,15 @@ impl DnsSettings {
             return self.state();
         };
         self.apply(&saved.service, &saved.servers)?;
+        self.remove_saved()?;
+        self.state()
+    }
+
+    fn remove_saved(&self) -> Result<()> {
         fs::remove_file(&self.restore_path).map_err(|source| Error::Io {
             path: self.restore_path.clone(),
             source,
-        })?;
-        self.state()
+        })
     }
 
     fn ensure_supported(&self) -> Result<()> {
@@ -336,7 +345,8 @@ mod tests {
     const ORDER: &str = "An asterisk (*) denotes that a network service is disabled.\n(1) Ethernet\n(Hardware Port: Ethernet, Device: en0)\n\n(*) Old VPN\n(Hardware Port: VPN, Device: en1)\n\n(2) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en1)\n\n(3) Kaspersky VPN\n(Hardware Port: com.example, Device: )\n";
 
     /// Stand-ins for `networksetup` and `route` that keep Wi-Fi's servers in
-    /// a file. With `refuse`, setting servers does nothing, like a user
+    /// the file `servers` and another service's in `servers-<service>`. The
+    /// default route uses Wi-Fi, or the device named in the file `device`. With `refuse`, setting servers does nothing, like a user
     /// without the right.
     // Fakes the system tool with a shell script, so it runs on Unix only.
     #[cfg(unix)]
@@ -347,18 +357,19 @@ mod tests {
         let set = if refuse {
             "echo 'requires admin privileges'".to_owned()
         } else {
-            format!(
-                r#"shift 2; if [ "$1" = Empty ]; then : > "{d}/servers"; else printf '%s\n' "$@" > "{d}/servers"; fi"#
-            )
+            r#"shift 2; if [ "$1" = Empty ]; then : > "$f"; else printf '%s\n' "$@" > "$f"; fi"#
+                .to_owned()
         };
         let networksetup = dir.join("networksetup");
         fs::write(
             &networksetup,
             format!(
                 r#"#!/bin/sh
+f="{d}/servers"
+[ "$2" = Wi-Fi ] || f="{d}/servers-$2"
 case "$1" in
   -listnetworkserviceorder) cat "{d}/order" ;;
-  -getdnsservers) if [ -s "{d}/servers" ]; then cat "{d}/servers"; else echo "There aren't any DNS Servers set on $2."; fi ;;
+  -getdnsservers) if [ -s "$f" ]; then cat "$f"; else echo "There aren't any DNS Servers set on $2."; fi ;;
   -setdnsservers) {set} ;;
 esac
 "#
@@ -368,7 +379,9 @@ esac
         let route = dir.join("route");
         fs::write(
             &route,
-            "#!/bin/sh\necho '   route to: default'\necho '  interface: en1'\n",
+            format!(
+                "#!/bin/sh\necho '   route to: default'\necho \"  interface: $(cat '{d}/device' 2>/dev/null || echo en1)\"\n"
+            ),
         )
         .unwrap();
         for script in [&networksetup, &route] {
@@ -426,6 +439,35 @@ esac
         let restored = settings.restore().unwrap();
         assert_eq!(restored.servers, ["192.168.1.1"]);
         assert_eq!(restored.saved, None);
+        assert!(!settings.restore_pending());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_change_on_another_network_goes_to_that_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = tools(dir.path(), "192.168.1.1\n", false);
+        settings.set(&ips(&["1.1.1.1"])).unwrap();
+
+        // The computer moves to the cable.
+        fs::write(dir.path().join("device"), "en0").unwrap();
+        let changed = settings.set(&ips(&["9.9.9.9"])).unwrap();
+        assert_eq!(changed.service.as_deref(), Some("Ethernet"));
+        assert_eq!(changed.servers, ["9.9.9.9"]);
+        // Wi-Fi has its own servers again, and Restore is for the cable.
+        assert_eq!(
+            fs::read_to_string(dir.path().join("servers")).unwrap(),
+            "192.168.1.1\n"
+        );
+        assert_eq!(
+            changed.saved,
+            Some(SavedDns {
+                service: "Ethernet".into(),
+                servers: Vec::new(),
+            })
+        );
+
+        assert!(settings.restore().unwrap().servers.is_empty());
         assert!(!settings.restore_pending());
     }
 
