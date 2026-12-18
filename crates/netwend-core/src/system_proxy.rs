@@ -131,6 +131,9 @@ impl SystemProxy {
             // No network right now: the services changed before still count.
             Err(_) => None,
         };
+        if let Some(service) = &active {
+            self.refuse_automatic(service)?;
+        }
         if let Some(service) = &active
             && !saved.iter().any(|saved| saved.service == *service)
         {
@@ -172,6 +175,7 @@ impl SystemProxy {
         if saved.is_empty() || saved.iter().any(|saved| saved.service == service) {
             return Ok(false);
         }
+        self.refuse_automatic(&service)?;
         saved.push(self.read_service(&service)?);
         self.write_saved(&saved)?;
         let result = self.point(&service, proxy, false);
@@ -183,6 +187,23 @@ impl SystemProxy {
             self.write_saved(&saved)?;
         }
         result.map(|()| true)
+    }
+
+    /// An error when `service` takes its proxy from a configuration file
+    /// (PAC): macOS asks that file first, so the web proxies Netwend sets
+    /// would be passed over and the route would carry nothing. The file is
+    /// the user's own setting, so it is theirs to turn off.
+    fn refuse_automatic(&self, service: &str) -> Result<(), String> {
+        let output = run(
+            &self.networksetup,
+            &["-getautoproxyurl".into(), service.to_owned()],
+        )?;
+        if parse_setting(&output).enabled {
+            return Err(format!(
+                "{service} uses an automatic proxy configuration, which comes before Netwend's proxy. Turn it off in System Settings, under Network, to use this route"
+            ));
+        }
+        Ok(())
     }
 
     /// What `service` has now.
@@ -689,6 +710,7 @@ mod tests {
         if refuse {
             fs::write(state.join("refuse"), "").unwrap();
         }
+        // `<service>.pac` gives that service a proxy configuration file.
         // `refuse` in the state folder refuses every change, `refuse-secure`
         // only those to the secure web proxy. `gone` takes Ethernet away.
         let refuse = r#"[ -e "$s/refuse" ] && exit 0"#;
@@ -706,6 +728,7 @@ case "$1" in
   -listnetworkserviceorder)
     printf '(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n'
     [ -e "$s/gone" ] || printf '(2) Ethernet\n(Hardware Port: Ethernet, Device: en5)\n' ;;
+  -getautoproxyurl) if [ -e "$f.pac" ]; then printf 'URL: http://proxy.example/proxy.pac\nEnabled: Yes\n'; else printf 'URL: (null)\nEnabled: No\n'; fi ;;
   -getwebproxy) show "$f.web" ;;
   -getsecurewebproxy) show "$f.secure" ;;
   -setwebproxy) {refuse}; echo "Yes $3 $4" > "$f.web" ;;
@@ -759,6 +782,29 @@ esac
     }
 
     #[cfg(unix)]
+    #[test]
+    #[cfg(unix)]
+    fn a_service_with_a_configuration_file_is_refused_and_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        let tunnel: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        fs::write(dir.path().join("state/Wi-Fi.pac"), "").unwrap();
+
+        let error = proxy.set(tunnel).unwrap_err();
+        assert!(error.contains("automatic proxy configuration"), "{error}");
+        assert!(!proxy.pending());
+        assert!(!proxy.read("Wi-Fi", "-getwebproxy").unwrap().enabled);
+
+        // Nor is such a network followed to.
+        fs::remove_file(dir.path().join("state/Wi-Fi.pac")).unwrap();
+        proxy.set(tunnel).unwrap();
+        fs::write(dir.path().join("state/Ethernet.pac"), "").unwrap();
+        fs::write(dir.path().join("state/device"), "en5").unwrap();
+        assert!(proxy.follow(tunnel).is_err());
+        assert!(!proxy.read("Ethernet", "-getwebproxy").unwrap().enabled);
+        assert_eq!(proxy.saved().len(), 1);
+    }
+
     #[test]
     fn a_change_follows_the_computer_to_another_network() {
         let dir = tempfile::tempdir().unwrap();
