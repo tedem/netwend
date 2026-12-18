@@ -806,6 +806,7 @@ esac
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_change_follows_the_computer_to_another_network() {
         let dir = tempfile::tempdir().unwrap();
         let proxy = tools(dir.path(), false);
