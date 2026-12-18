@@ -114,8 +114,10 @@ impl DnsSettings {
         serde_json::from_str(&text).ok()
     }
 
+    /// Whether a change of Netwend's is in place that Restore can undo. A
+    /// record that cannot be read undoes nothing, so it does not count.
     pub fn restore_pending(&self) -> bool {
-        self.restore_path.exists()
+        self.saved().is_some()
     }
 
     pub fn state(&self) -> Result<DnsState> {
@@ -176,6 +178,11 @@ impl DnsSettings {
     pub fn restore(&self) -> Result<DnsState> {
         self.ensure_supported()?;
         let Some(saved) = self.saved() else {
+            // A record that cannot be read says nothing about what was
+            // there: it is dropped, and the servers stay as they are.
+            if self.restore_path.exists() {
+                self.remove_saved()?;
+            }
             return self.state();
         };
         self.apply(&saved.service, &saved.servers)?;
@@ -492,6 +499,25 @@ esac
             "192.168.1.1\n"
         );
         assert!(!settings.restore_pending());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_record_that_cannot_be_read_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = tools(dir.path(), "1.1.1.1\n", false);
+        fs::write(dir.path().join(RESTORE_FILE), "{ not a record").unwrap();
+        // Nothing can be undone, so nothing waits to be.
+        assert!(!settings.restore_pending());
+        assert_eq!(settings.state().unwrap().saved, None);
+
+        assert_eq!(settings.restore().unwrap().servers, ["1.1.1.1"]);
+        assert!(!dir.path().join(RESTORE_FILE).exists());
+
+        // A change after it records what is there now.
+        fs::write(dir.path().join(RESTORE_FILE), "{ not a record").unwrap();
+        settings.set(&ips(&["9.9.9.9"])).unwrap();
+        assert_eq!(settings.saved().unwrap().servers, ["1.1.1.1"]);
     }
 
     #[test]
