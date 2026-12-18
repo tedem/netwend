@@ -650,3 +650,74 @@ export function CloseDialog({
     </AnimatePresence>
   );
 }
+
+/**
+ * Asked when Netwend is quit while apps are open through its route: they
+ * can't connect once it is gone, so they can be restarted without it first.
+ */
+export function QuitDialog({
+  apps,
+  busy,
+  onAnswer,
+  onCancel,
+}: {
+  apps: string[] | null;
+  busy: boolean;
+  onAnswer(restart: boolean): void;
+  onCancel(): void;
+}) {
+  useEffect(() => {
+    if (!apps) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [apps]);
+
+  return (
+    <AnimatePresence>
+      {apps && (
+        <motion.div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-6 backdrop-blur-[2px]"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+          onClick={onCancel}
+        >
+          <motion.div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="quit-title"
+            aria-describedby="quit-text"
+            className="w-full max-w-[400px] rounded-xl bg-bg-2 p-5 shadow-[inset_0_0_0_1px_var(--color-line-2),0_24px_60px_rgb(0_0_0/0.45)]"
+            initial={{ opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="quit-title" className="text-[15px] font-medium tracking-[-0.01em]">
+              {t("Restart {apps} before quitting?", { apps: apps.join(", ") })}
+            </h2>
+            <p id="quit-text" className="mt-1.5 text-[12.5px] leading-relaxed text-fg-2">
+              {t("It is open through Netwend, and can't connect once Netwend quits. Restarting closes it and opens it again without Netwend.")}
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Button disabled={busy} onClick={onCancel}>
+                {t("Cancel")}
+              </Button>
+              <Button disabled={busy} onClick={() => onAnswer(false)}>
+                {t("Quit without restarting")}
+              </Button>
+              <Button variant="primary" autoFocus disabled={busy} onClick={() => onAnswer(true)}>
+                {t("Restart and quit")}
+              </Button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

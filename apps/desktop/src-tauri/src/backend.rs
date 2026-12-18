@@ -323,6 +323,13 @@ impl Backend {
             .collect()
     }
 
+    /// The names of the running profile's apps that are open through its
+    /// route: stopping it leaves them unable to connect.
+    pub fn apps_on_route_names(&self) -> Vec<String> {
+        let apps = self.apps_on_route();
+        apps.into_iter().map(|(name, _, _)| name).collect()
+    }
+
     /// The names of the apps still open through a route that has stopped.
     pub fn apps_left_behind(&self) -> Vec<String> {
         let mut left = self.left_behind.lock().unwrap();

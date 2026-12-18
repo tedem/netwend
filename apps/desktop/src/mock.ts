@@ -323,6 +323,16 @@ export const mockBackend: Backend = {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   },
+  // A browser tab is not quit; Shift+Backspace plays a quit with Discord open.
+  onQuitRequested: async (handler) => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Backspace" && event.shiftKey) handler(["Discord"]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  },
+  quit: async () => undefined,
+  cancelQuit: async () => undefined,
   // A browser tab moves to no other network; Shift+Enter plays a refusal.
   onNetworkNotFollowed: async (handler) => {
     const onKey = (event: KeyboardEvent) => {

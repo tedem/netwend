@@ -298,6 +298,12 @@ export interface Backend {
   closeWindow(quit: boolean): Promise<void>;
   /** Hears the close button while the settings say to ask. */
   onCloseRequested(handler: () => void): Promise<() => void>;
+  /** Hears a quit held back by apps open through the running route, with their names. */
+  onQuitRequested(handler: (apps: string[]) => void): Promise<() => void>;
+  /** Quits Netwend; with `restart`, first restarts those apps with no proxy. */
+  quit(restart: boolean): Promise<void>;
+  /** Says the quit question was dismissed, so the next quit asks again. */
+  cancelQuit(): Promise<void>;
   /** Hears that the Proxy route could not be turned on for the network this computer moved to. */
   onNetworkNotFollowed(handler: () => void): Promise<() => void>;
   /** Shows in the menu bar or notification area whether a connection is up. */
