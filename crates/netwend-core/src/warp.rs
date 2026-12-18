@@ -136,42 +136,95 @@ impl Warp {
             || self.system_proxy.pending()
     }
 
-    /// Starts Netwend Tunnel going out through `exit`, and stops the other
-    /// kind if it runs. Returns where its HTTP proxy listens.
-    fn start_tunnel(&self, exit: &Exit) -> Result<SocketAddr, String> {
+    /// Starts Netwend Tunnel going out through `exit`. The other kind keeps
+    /// running until [`Self::stop_other`], so a way out that does not
+    /// answer leaves the running route as it is. Returns where its HTTP
+    /// proxy listens.
+    fn start_exit(&self, exit: &Exit) -> Result<SocketAddr, String> {
         if *exit == Exit::Warp {
-            self.own.stop()?;
             self.builtin.start()
         } else {
-            self.builtin.stop()?;
             self.own.start(exit)
         }
     }
 
-    /// Runs the user's own way out for chosen apps, which are pointed at it.
-    /// What another route changed goes back first: the proxy settings, in
-    /// case the whole internet went through Netwend Tunnel before, and the
-    /// WARP app.
-    pub fn turn_on_own_for_apps(&self, exit: &Exit) -> Result<SocketAddr, String> {
-        self.system_proxy.restore()?;
+    /// Stops the kind of Netwend Tunnel that `exit` does not use.
+    fn stop_other(&self, exit: &Exit) -> Result<(), String> {
+        if *exit == Exit::Warp {
+            self.own.stop()
+        } else {
+            self.builtin.stop()
+        }
+    }
+
+    /// What the WARP app carries for Netwend right now, if anything.
+    fn app_scope(&self) -> Option<Scope> {
+        let cli = self.cli.as_ref()?;
+        if !self.restore_file.exists() || !self.app_status(cli).ok()?.connected {
+            return None;
+        }
+        Some(if mode(cli).ok()? == PROXY_MODE {
+            Scope::Apps
+        } else {
+            Scope::All
+        })
+    }
+
+    /// Runs `start`, which starts Netwend Tunnel, with the WARP app put back
+    /// as Netwend found it: the tunnel connects to Cloudflare itself, not
+    /// through the app. When `start` fails, the app carries what it carried
+    /// before again.
+    fn in_place_of_app<T>(&self, start: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let carried = self.app_scope();
         self.restore_app()?;
-        self.start_tunnel(exit)
+        let result = start();
+        if result.is_err()
+            && let Some(scope) = carried
+        {
+            // Best effort: why the tunnel failed is the error worth reporting.
+            let _ = self.turn_on_for(scope);
+        }
+        result
+    }
+
+    /// Runs the user's own way out for chosen apps, which are pointed at it.
+    /// What another route changed goes back: the WARP app, and the proxy
+    /// settings, in case the whole internet went through Netwend Tunnel
+    /// before.
+    pub fn turn_on_own_for_apps(&self, exit: &Exit) -> Result<SocketAddr, String> {
+        self.in_place_of_app(|| {
+            let address = self.start_exit(exit)?;
+            self.system_proxy.restore()?;
+            self.stop_other(exit)?;
+            Ok(address)
+        })
     }
 
     /// Starts Netwend Tunnel and points this computer's proxy settings at
     /// it, so browsers and apps that follow them go through Cloudflare's
     /// WARP network, or through the user's own way out. TCP only. Returns
     /// where the tunnel's proxy listens. The WARP app goes back as Netwend
-    /// found it first, in case it carried the route before.
+    /// found it, in case it carried the route before.
     pub fn turn_on_tunnel(&self, exit: &Exit) -> Result<SocketAddr, String> {
-        self.restore_app()?;
-        let address = self.start_tunnel(exit)?;
-        if let Err(error) = self.system_proxy.set(address) {
-            let _ = self.builtin.stop();
-            let _ = self.own.stop();
-            return Err(error);
-        }
-        Ok(address)
+        self.in_place_of_app(|| {
+            // A tunnel that already ran carries another route's apps, and
+            // stays when the proxy settings are refused.
+            let held = if *exit == Exit::Warp {
+                self.builtin.holds()
+            } else {
+                self.own.holds()
+            };
+            let address = self.start_exit(exit)?;
+            if let Err(error) = self.system_proxy.set(address) {
+                if !held {
+                    let _ = self.builtin.stop();
+                    let _ = self.own.stop();
+                }
+                return Err(error);
+            }
+            self.stop_other(exit)?;
+            Ok(address)
+        })
     }
 
     /// Whether the system proxy points at Netwend Tunnel.
@@ -204,6 +257,11 @@ impl Warp {
                 turned_on_by_netwend: false,
             });
         };
+        self.app_status(cli)
+    }
+
+    /// What the WARP app itself says, whatever Netwend Tunnel is doing.
+    fn app_status(&self, cli: &Path) -> Result<WarpStatus, String> {
         let status = json(cli, &["status"])?;
         let state = status["status"].as_str().unwrap_or("Unknown").to_owned();
         Ok(WarpStatus {
@@ -220,17 +278,19 @@ impl Warp {
         self.turn_on_for(Scope::All)
     }
 
-    /// Connects WARP for `scope`, saving what to undo the first time. Fails
-    /// if WARP has not connected within a few seconds; the record stays, so
-    /// `turn_off` can still put things back.
+    /// Connects WARP for `scope`, saving what to undo the first time. What
+    /// carried the route before stops only once WARP has connected. Fails if
+    /// WARP has not connected within a few seconds, and then puts WARP back
+    /// as it was before the call; should that fail too, the record stays, so
+    /// `turn_off` can still do it.
     pub fn turn_on_for(&self, scope: Scope) -> Result<WarpStatus, String> {
-        self.own.stop()?;
         let Some(cli) = self.cli.as_ref() else {
             if scope == Scope::Apps && self.builtin.available() {
+                self.builtin.start()?;
                 // Only the chosen apps from here on: the proxy settings go
                 // back, in case the whole internet went through the tunnel.
                 self.system_proxy.restore()?;
-                self.builtin.start()?;
+                self.own.stop()?;
                 return self.status();
             }
             return Err(if scope == Scope::All && self.builtin.available() {
@@ -239,10 +299,6 @@ impl Warp {
                 NOT_INSTALLED.into()
             });
         };
-        // The WARP app carries the route now: Netwend Tunnel, and the proxy
-        // settings that pointed at it, go back first.
-        self.system_proxy.restore()?;
-        self.builtin.stop()?;
         let current = mode(cli)?;
         let wanted = match scope {
             Scope::All if TUNNEL_MODES.contains(&current.as_str()) => None,
@@ -252,15 +308,37 @@ impl Warp {
         };
         // Only the WARP app's own record counts: a tunnel that ran before
         // says nothing about what the app had.
-        if !self.restore_file.exists() {
+        let fresh = !self.restore_file.exists();
+        if fresh {
             let restore = Restore {
                 mode: Some(current.clone()),
-                was_connected: self.status()?.connected,
+                was_connected: self.app_status(cli)?.connected,
             };
             let text = serde_json::to_vec(&restore).map_err(|error| error.to_string())?;
             crate::config::write_atomic(&self.restore_file, &text)
                 .map_err(|error| error.to_string())?;
         }
+        let connected = self.connect_app(cli, wanted);
+        if connected.is_err() {
+            // Best effort: why WARP did not connect is the error to report.
+            if fresh {
+                let _ = self.restore_app();
+            } else if wanted.is_some() {
+                let _ = run(cli, &["mode", &current]);
+            }
+            return connected;
+        }
+        // The WARP app carries the route now: Netwend Tunnel, and the proxy
+        // settings that pointed at it, go back.
+        self.system_proxy.restore()?;
+        self.builtin.stop()?;
+        self.own.stop()?;
+        connected
+    }
+
+    /// Switches the WARP app to `wanted`, if given, connects it and waits
+    /// until it says so.
+    fn connect_app(&self, cli: &Path, wanted: Option<&str>) -> Result<WarpStatus, String> {
         if let Some(wanted) = wanted {
             run(cli, &["mode", wanted])?;
         }
@@ -268,7 +346,7 @@ impl Warp {
 
         let started = Instant::now();
         loop {
-            let status = self.status()?;
+            let status = self.app_status(cli)?;
             if status.connected {
                 return Ok(status);
             }
@@ -581,24 +659,74 @@ esac
     }
 
     #[test]
-    fn the_tunnel_takes_over_from_the_app_and_puts_it_back() {
+    fn a_tunnel_that_does_not_start_leaves_the_app_carrying_the_route() {
         let dir = tempfile::tempdir().unwrap();
         let warp = Warp::with_cli(fake_cli(dir.path(), "dot"), dir.path());
         warp.turn_on().unwrap();
 
-        // No tunnel in this build, so it fails, but only after the app went
-        // back as it was.
-        let takes_over: [&dyn Fn() -> Result<SocketAddr, String>; 2] =
-            [&|| warp.turn_on_tunnel(&Exit::Warp), &|| {
-                warp.turn_on_own_for_apps(&Exit::Warp)
-            }];
-        for take_over in takes_over {
-            assert!(take_over().is_err());
-            assert!(!warp.restore_file.exists());
-            assert_eq!(read(dir.path(), "mode"), "dot");
-            assert_eq!(read(dir.path(), "state"), "Disconnected");
-            warp.turn_on().unwrap();
+        // No tunnel in this build, so both fail.
+        assert!(warp.turn_on_tunnel(&Exit::Warp).is_err());
+        assert!(warp.turn_on_own_for_apps(&Exit::Warp).is_err());
+        assert_eq!(read(dir.path(), "mode"), "warp+doh");
+        assert_eq!(read(dir.path(), "state"), "Connected");
+
+        // The first mode is still the one to go back to.
+        warp.turn_off().unwrap();
+        assert_eq!(read(dir.path(), "mode"), "dot");
+        assert_eq!(read(dir.path(), "state"), "Disconnected");
+    }
+
+    #[test]
+    fn a_warp_that_does_not_connect_goes_back_and_the_tunnel_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = fake_cli(dir.path(), "dot");
+        let warp = Warp::with_cli(cli.clone(), dir.path());
+        // Netwend Tunnel's record, as a route through it leaves it.
+        let run_file = dir.path().join("warp-builtin.json");
+        fs::write(&run_file, r#"{"pid":4000000,"port":9,"http":true}"#).unwrap();
+        // A WARP that takes the mode but refuses to connect.
+        let script = fs::read_to_string(&cli).unwrap();
+        fs::write(
+            &cli,
+            script.replace("\n  connect) ", "\n  connect) exit 1; "),
+        )
+        .unwrap();
+
+        assert!(warp.turn_on().is_err());
+        assert_eq!(read(dir.path(), "mode"), "dot");
+        assert!(!warp.restore_file.exists());
+        assert!(run_file.exists(), "the tunnel was not stopped");
+    }
+
+    #[test]
+    fn the_tunnel_takes_over_from_the_app_and_puts_it_back() {
+        if crate::process::command("python3")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
+            return; // the fake proxy needs python3
         }
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp {
+            cli: Some(fake_cli(dir.path(), "dot")),
+            ..with_builtin(dir.path())
+        };
+        warp.builtin().register().unwrap();
+        warp.turn_on().unwrap();
+
+        let address = warp.turn_on_own_for_apps(&Exit::Warp).unwrap();
+        assert_eq!(warp.builtin().running(), Some(address));
+        assert!(!warp.restore_file.exists());
+        assert_eq!(read(dir.path(), "mode"), "dot");
+        assert_eq!(read(dir.path(), "state"), "Disconnected");
+
+        // And back: the app connects, then the tunnel stops.
+        warp.turn_on().unwrap();
+        assert_eq!(warp.builtin().running(), None);
+        assert_eq!(read(dir.path(), "state"), "Connected");
+        warp.turn_off().unwrap();
+        assert_eq!(read(dir.path(), "mode"), "dot");
     }
 
     #[test]
