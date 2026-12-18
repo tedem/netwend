@@ -24,6 +24,8 @@ use serde::{Deserialize, Serialize};
 use crate::dns_settings::{applescript_escape, service_for_device, shell_quote};
 
 const RESTORE_FILE: &str = "system-proxy-restore.json";
+/// The address Netwend Tunnel's proxy listens on, as the settings show it.
+const TUNNEL_HOST: &str = "127.0.0.1";
 
 /// One of a service's proxies, as `networksetup -getwebproxy` reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,17 +224,53 @@ impl SystemProxy {
         matches("-getwebproxy", &saved.web) && matches("-getsecurewebproxy", &saved.secure)
     }
 
+    /// The names of this computer's network services, or `None` when they
+    /// cannot be listed.
+    fn services(&self) -> Option<Vec<String>> {
+        let order = run(&self.networksetup, &["-listnetworkserviceorder".into()]).ok()?;
+        // `(1) Wi-Fi`, then `(Hardware Port: Wi-Fi, Device: en0)`.
+        let names: Vec<String> = order
+            .lines()
+            .filter_map(|line| line.trim().split_once(") "))
+            .map(|(_, name)| name.to_owned())
+            .collect();
+        (!names.is_empty()).then_some(names)
+    }
+
     /// Whether this computer still has a network service named `service`.
     /// When that cannot be told, it counts as there.
     fn exists(&self, service: &str) -> bool {
-        run(&self.networksetup, &["-listnetworkserviceorder".into()]).is_ok_and(|order| {
-            order.trim().is_empty()
-                || order.lines().any(|line| {
-                    line.trim()
-                        .split_once(") ")
-                        .is_some_and(|(_, name)| name == service)
-                })
-        })
+        self.services()
+            .is_none_or(|names| names.iter().any(|name| name == service))
+    }
+
+    /// For a record that is there but cannot be read: what the services had
+    /// is lost, but not that Netwend pointed them at a tunnel on this
+    /// computer, which is gone or no longer meant for them when this is
+    /// called. Turns off every web and secure web proxy that still points
+    /// there, so connections go out again, and drops the record.
+    fn turn_off_stale(&self) -> Result<(), String> {
+        let stale = |setting: &ProxySetting| setting.enabled && setting.server == TUNNEL_HOST;
+        let off = |setting: &ProxySetting| ProxySetting {
+            enabled: setting.enabled && !stale(setting),
+            ..setting.clone()
+        };
+        for service in self.services().unwrap_or_default() {
+            let web = self.read(&service, "-getwebproxy")?;
+            let secure = self.read(&service, "-getsecurewebproxy")?;
+            let commands: Vec<Vec<String>> = [
+                (&web, "-setwebproxystate"),
+                (&secure, "-setsecurewebproxystate"),
+            ]
+            .into_iter()
+            .filter(|(setting, _)| stale(setting))
+            .map(|(_, state)| vec![state.to_owned(), service.clone(), "off".to_owned()])
+            .collect();
+            if !commands.is_empty() {
+                self.apply(&service, &commands, &off(&web), &off(&secure), true)?;
+            }
+        }
+        fs::remove_file(&self.restore_path).map_err(|error| error.to_string())
     }
 
     /// Puts back what every changed service had before Netwend changed it.
@@ -242,9 +280,13 @@ impl SystemProxy {
         if cfg!(windows) {
             return self.restore_windows();
         }
+        let all = self.saved();
+        if all.is_empty() && self.pending() {
+            return self.turn_off_stale();
+        }
         let mut left = Vec::new();
         let mut failure = None;
-        for saved in self.saved() {
+        for saved in all {
             // A service that is gone, such as an adapter taken out, has
             // nothing to put back.
             if !self.exists(&saved.service) {
@@ -409,6 +451,21 @@ impl SystemProxy {
     fn restore_windows(&self) -> Result<(), String> {
         if let Some(saved) = self.saved_windows() {
             self.write_windows(&saved)?;
+        } else if self.pending()
+            && let Ok(found) = self.read_windows()
+            && found.enabled
+            && found
+                .server
+                .as_deref()
+                .is_some_and(|server| server.starts_with(&format!("http={TUNNEL_HOST}:")))
+        {
+            // The record cannot be read, so what was there is lost. The
+            // tunnel the settings point at is gone: turn the proxy off, so
+            // connections go out again.
+            self.write_windows(&SavedWindowsProxy {
+                enabled: false,
+                server: None,
+            })?;
         }
         let _ = fs::remove_file(&self.restore_path);
         Ok(())
@@ -788,6 +845,25 @@ esac
         let old: SavedProxy = serde_json::from_str(&text).unwrap();
         assert_eq!(old.service, "Wi-Fi");
         assert_eq!(proxy.saved(), [old]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_that_cannot_be_read_still_turns_the_dead_tunnel_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        // A proxy of the user's own on the other service stays.
+        fs::write(dir.path().join("state/Ethernet.web"), "Yes 10.0.0.1 3128\n").unwrap();
+        proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
+        fs::write(dir.path().join(RESTORE_FILE), "not json").unwrap();
+
+        proxy.restore().unwrap();
+        assert!(!proxy.pending());
+        assert!(!proxy.read("Wi-Fi", "-getwebproxy").unwrap().enabled);
+        assert!(!proxy.read("Wi-Fi", "-getsecurewebproxy").unwrap().enabled);
+        let other = proxy.read("Ethernet", "-getwebproxy").unwrap();
+        assert!(other.enabled);
+        assert_eq!(other.server, "10.0.0.1");
     }
 
     #[cfg(unix)]
