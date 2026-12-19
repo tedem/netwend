@@ -6,16 +6,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "husky",
+    "prepare": "limon install",
     "check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && npm --prefix apps/desktop run build",
     "fix": "cargo fmt --all"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.3.0",
-    "@commitlint/config-conventional": "^21.3.0",
-    "@tedem/commitlint-plugin-copyedit": "^0.2.0",
-    "husky": "^9.1.7",
-    "lint-staged": "^17.7.0"
+    "@tedem/limon": "^0.2.0"
   },
   "repository": {
     "type": "git",

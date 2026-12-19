@@ -2,27 +2,27 @@
 
 ## Commit messages
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/). `commitlint.config.js` checks most of the rules below on every commit, with [`@tedem/commitlint-plugin-copyedit`](https://github.com/tedem/commitlint-plugin-copyedit): the form of the message, and these:
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/). [Limon](https://github.com/tedem/limon) checks most of the rules below on every commit, as `limon.config.js` sets them: the form of the message, and these:
 
 - **The type fits the files:** a `docs` commit changes only Markdown or comments, a `chore` neither the app's code nor its tests, and so on, as [Choosing the type](#choosing-the-type) says. A commit that fails this is either the wrong type or two changes to split.
-- **The subject starts with a verb:** from the plugin's list. A verb missing there is added in `commitlint.config.js` (`subject-starts-with-verb`, `add`) in the same commit.
-- **Names keep their spelling,** from the plugin's list and the project's own names in `commitlint.config.js`.
+- **The subject starts with a verb:** from Limon's list. A verb missing there is added in `limon.config.js` (`subject-starts-with-verb`, `add`) in the same commit.
+- **Names keep their spelling,** from Limon's list and the project's own names in `limon.config.js`.
 - **Code is in backticks:** file names, commands, calls, static members, variables and flags.
 - **No commit hashes or "sync with", "upstream", "cherry-pick".**
 - **No articles** and **American English**, as below.
 
-Some rules stay with whoever writes the message: which of `feat`, `fix`, `refactor` and `perf` fits, whether `style` is formatting only, whether code the plugin does not spot (hooks, classes, settings, values) is in backticks, whether a body says something the diff cannot, and whether the rest of the subject reads well.
+Some rules stay with whoever writes the message: which of `feat`, `fix`, `refactor` and `perf` fits, whether `style` is formatting only, whether code Limon does not spot (hooks, classes, settings, values) is in backticks, whether a body says something the diff cannot, and whether the rest of the subject reads well.
 
 It reads the staged files. To check a message before staging, name the files of the commit:
 
 ```bash
-echo "fix: keep router ping on Wi-Fi" | COMMIT_FILES="crates/netwend-core/src/netinfo.rs" npx commitlint
+echo "fix: keep router ping on Wi-Fi" | COMMIT_FILES="crates/netwend-core/src/netinfo.rs" npx limon commit-msg
 ```
 
 To check a commit already made, such as a message rewritten in history, name the commit; its own files and diffs are read:
 
 ```bash
-git log -1 --format=%B 1545596 | COMMIT_REF=1545596 npx commitlint
+git log -1 --format=%B 1545596 | COMMIT_REF=1545596 npx limon commit-msg
 ```
 
 ```text
@@ -42,7 +42,7 @@ Optional-Footer: value
 - **Code in backticks:** anything written exactly as it is typed or read in code (``fix: read `warp-cli` path on Windows``):
   - file names, extensions, folders and paths: `tray.rs`, `.mobileconfig`, `crates/netwend-core/src/`
   - Tauri commands and events: `set_settings`, `close-requested`
-  - crate and package names: `netwend-core`, `tauri-plugin-autostart`, `@commitlint/cli`
+  - crate and package names: `netwend-core`, `tauri-plugin-autostart`, `@tedem/limon`
   - commands and scripts: `npm run check`, `cargo clippy`, `netwend diagnose route`
   - functions, methods, types and modules: `network_info()`, `SettingsStore`, `Language::resolve`
   - variables, constants and settings: `GRAIN_STRENGTH`, `grainStrength`, `onClose`
@@ -66,7 +66,7 @@ Only when they add something the header and the diff cannot say; never to repeat
 
 ### Types
 
-The [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) specification defines only `feat` and `fix`; the other types come from [`@commitlint/config-conventional`](https://github.com/conventional-changelog/commitlint/tree/master/%40commitlint/config-conventional), which this project extends, and before it from the [Angular commit guidelines](https://github.com/angular/angular/blob/main/contributing-docs/commit-message-guidelines.md). The table keeps their meaning; the notes under it say how it applies here.
+The [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) specification defines only `feat` and `fix`; the other types come from [`@commitlint/config-conventional`](https://github.com/conventional-changelog/commitlint/tree/master/%40commitlint/config-conventional), which Limon's rules build on, and before it from the [Angular commit guidelines](https://github.com/angular/angular/blob/main/contributing-docs/commit-message-guidelines.md). The table keeps their meaning; the notes under it say how it applies here.
 
 | Type       | Use for                                                                                    |
 | ---------- | ------------------------------------------------------------------------------------------ |
@@ -93,7 +93,7 @@ The type follows what the change does, not which file it touches. Ask, in this o
 6. Is it a release, a dependency, or how the app is built? `build`, `ci`
 7. Nothing above, and neither the app's code (`crates/*/src/`, `apps/desktop/src/`, `apps/desktop/src-tauri/src/`) nor its tests change? `chore`
 
-`Cargo.toml` and `tauri.conf.json` hold the version, so `commitlint.config.js` counts them as release files ([Releases](#releases)): a `build` commit may change them. A `feat` or `fix` that changes `tauri.conf.json` (a window setting, the content security policy) also changes a file of the app, as almost every change does.
+`Cargo.toml` and `tauri.conf.json` hold the version, so `limon.config.js` counts them as release files ([Releases](#releases)): a `build` commit may change them. A `feat` or `fix` that changes `tauri.conf.json` (a window setting, the content security policy) also changes a file of the app, as almost every change does.
 
 Rust tests live next to the code (`#[cfg(test)] mod tests`), so a commit that changes only tests inside a source file counts as a change to the app: `refactor` or the type of the change it tests, not `test`. `test` fits files under `crates/*/tests/`.
 
@@ -103,7 +103,7 @@ Rust tests live next to the code (`#[cfg(test)] mod tests`), so a commit that ch
 
 - removing code nobody runs any more (an old command, a one-off migration): `refactor`
 - renaming types, functions or files without changing what the app does: `refactor`
-- updating the settings of a tool that only checks the code (`commitlint.config.js`, `lint-staged.config.js`, `.editorconfig`): `chore`
+- updating the settings of a tool that only checks the code (`limon.config.js`, `.limon/`, `.editorconfig`): `chore`
 - `.gitignore`, editor settings and local scripts used only while working on the project: `chore`
 
 Removing something people still use (a setting, a feature, a CLI command) changes behavior: that is `feat`, marked as a breaking change when someone has to act on it.
@@ -176,7 +176,7 @@ The CLI and the desktop app read the same config and state files, in `~/Library/
 
 ## Setup
 
-You need [Rust](https://rustup.rs) (stable, 1.92 or newer), [Node.js](https://nodejs.org) 22 or newer, and on Windows the Microsoft C++ Build Tools and WebView2, as [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) list. Netwend Tunnel and WireGuard also need [Go](https://go.dev) and Git.
+You need [Rust](https://rustup.rs) (stable, 1.92 or newer), [Node.js](https://nodejs.org) 22.22.1 or newer, and on Windows the Microsoft C++ Build Tools and WebView2, as [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) list. Netwend Tunnel and WireGuard also need [Go](https://go.dev) and Git.
 
 ```bash
 npm install
@@ -200,9 +200,15 @@ cd apps/desktop && npx tauri dev
 
 ## Git hooks
 
-- **commit-msg:** checks the message with commitlint.
-- **pre-commit:** formats staged Rust files with rustfmt, and checks the TypeScript when a UI file is staged.
+[Limon](https://github.com/tedem/limon) runs the hooks, and `limon.config.js` sets what they check:
+
+- **pre-commit:** looks for secrets, conflict markers, files over 5 MB and a lock file left behind. Then it formats staged Rust files with rustfmt, and checks the TypeScript when a UI file is staged.
+- **commit-msg:** checks the message.
 - **pre-push:** runs `npm run check`. Skip once with `git push --no-verify`.
+
+`.limon/pre-commit` and `.limon/pre-push` add the Rust tools to the PATH first, for Git clients that do not have them there.
+
+`npm run prepare` also writes `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, which tell AI agents to follow the rules above. None of them is in the repository.
 
 ## Code
 
@@ -227,7 +233,7 @@ The release commit changes only these files:
 - `package.json` and `package-lock.json`, here and in `apps/desktop/`: `version`
 - `CHANGELOG.md`: the version and the date of its heading
 
-`commitlint.config.js` counts these as release files, so `build` fits them.
+`limon.config.js` counts these as release files, so `build` fits them.
 
 ### Version
 
