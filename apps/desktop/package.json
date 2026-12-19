@@ -1,7 +1,7 @@
 {
   "name": "netwend-desktop",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "author": "tedem - Medet Erdal (https://tedem.dev)",
   "license": "MIT",
   "type": "module",
