@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, turning off the Proxy route no longer leaves the tunnel's address in the network's proxy settings when there was none before. The proxy was already off, so connections were not affected.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added
