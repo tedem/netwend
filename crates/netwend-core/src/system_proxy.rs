@@ -343,15 +343,15 @@ impl SystemProxy {
                 "-setsecurewebproxystate",
             ),
         ] {
-            // The old server goes back even when it was off, then its state.
-            if !setting.server.is_empty() {
-                commands.push(vec![
-                    set.to_owned(),
-                    service.clone(),
-                    setting.server.clone(),
-                    setting.port.to_string(),
-                ]);
-            }
+            // The old server goes back even when it was off or there was
+            // none, so the tunnel's address does not stay behind. Setting it
+            // turns the proxy on, so its state comes after.
+            commands.push(vec![
+                set.to_owned(),
+                service.clone(),
+                setting.server.clone(),
+                setting.port.to_string(),
+            ]);
             commands.push(vec![
                 state.to_owned(),
                 service.clone(),
@@ -703,13 +703,14 @@ mod tests {
         fs::create_dir_all(&state).unwrap();
         for service in ["Wi-Fi", "Ethernet"] {
             for which in ["web", "secure"] {
-                fs::write(state.join(format!("{service}.{which}")), "No\n\n0\n").unwrap();
+                fs::write(state.join(format!("{service}.{which}")), "No - 0\n").unwrap();
             }
         }
         fs::write(state.join("device"), "en0").unwrap();
         if refuse {
             fs::write(state.join("refuse"), "").unwrap();
         }
+        // A `-` in a service's file stands for no server.
         // `<service>.pac` gives that service a proxy configuration file.
         // `refuse` in the state folder refuses every change, `refuse-secure`
         // only those to the secure web proxy. `gone` takes Ethernet away.
@@ -722,7 +723,7 @@ mod tests {
                 r#"#!/bin/sh
 s="{state}"
 f="$s/$2"
-show() {{ set -- $(cat "$1"); printf 'Enabled: %s\nServer: %s\nPort: %s\n' "$1" "$2" "$3"; }}
+show() {{ set -- $(cat "$1"); printf 'Enabled: %s\nServer: %s\nPort: %s\n' "$1" "${{2#-}}" "$3"; }}
 state() {{ set -- "$2" $(cat "$1"); [ "$1" = on ] && v=Yes || v=No; echo "$v $3 $4"; }}
 case "$1" in
   -listnetworkserviceorder)
@@ -731,8 +732,8 @@ case "$1" in
   -getautoproxyurl) if [ -e "$f.pac" ]; then printf 'URL: http://proxy.example/proxy.pac\nEnabled: Yes\n'; else printf 'URL: (null)\nEnabled: No\n'; fi ;;
   -getwebproxy) show "$f.web" ;;
   -getsecurewebproxy) show "$f.secure" ;;
-  -setwebproxy) {refuse}; echo "Yes $3 $4" > "$f.web" ;;
-  -setsecurewebproxy) {refuse_secure}; echo "Yes $3 $4" > "$f.secure" ;;
+  -setwebproxy) {refuse}; echo "Yes ${{3:--}} $4" > "$f.web" ;;
+  -setsecurewebproxy) {refuse_secure}; echo "Yes ${{3:--}} $4" > "$f.secure" ;;
   -setwebproxystate) {refuse}; v=$(state "$f.web" "$3"); echo "$v" > "$f.web" ;;
   -setsecurewebproxystate) {refuse_secure}; v=$(state "$f.secure" "$3"); echo "$v" > "$f.secure" ;;
 esac
@@ -775,10 +776,34 @@ esac
 
         proxy.restore().unwrap();
         assert!(!proxy.pending());
-        assert!(!proxy.read("Wi-Fi", "-getwebproxy").unwrap().enabled);
-        assert!(!proxy.read("Wi-Fi", "-getsecurewebproxy").unwrap().enabled);
+        // There was no server, so the tunnel's address goes too.
+        let none = ProxySetting {
+            enabled: false,
+            server: String::new(),
+            port: 0,
+        };
+        assert_eq!(proxy.read("Wi-Fi", "-getwebproxy").unwrap(), none);
+        assert_eq!(proxy.read("Wi-Fi", "-getsecurewebproxy").unwrap(), none);
         // Restoring again changes nothing.
         proxy.restore().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_was_off_goes_back_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        fs::write(dir.path().join("state/Wi-Fi.web"), "No 10.0.0.1 3128\n").unwrap();
+        proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
+        proxy.restore().unwrap();
+        assert_eq!(
+            proxy.read("Wi-Fi", "-getwebproxy").unwrap(),
+            ProxySetting {
+                enabled: false,
+                server: "10.0.0.1".into(),
+                port: 3128
+            }
+        );
     }
 
     #[cfg(unix)]
