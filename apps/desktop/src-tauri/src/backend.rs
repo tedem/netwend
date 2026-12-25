@@ -14,6 +14,7 @@ use netwend_core::warp::Warp;
 use netwend_core::{AppRule, Config, Engine, EngineState, Mode, Profile, ProxyAdapter, Route};
 
 use crate::apps::{InstalledApp, Launched, Scheme};
+use crate::login_item::LoginItem;
 use serde::Serialize;
 
 /// Where Discord installs on macOS, and the name of the profile Netwend
@@ -34,6 +35,9 @@ pub struct Backend {
     /// Apps opened through a route that has since stopped, each with the
     /// proxy it was given: they cannot connect until started again.
     left_behind: Mutex<Vec<(String, PathBuf, String)>>,
+    /// Puts the proxy settings back at login when a shutdown cut a stop
+    /// short; macOS only.
+    login_item: Option<LoginItem>,
 }
 
 /// Everything the window shows, in one message.
@@ -142,6 +146,7 @@ impl Backend {
             folders,
             engine: Mutex::new(Engine::new(adapter)),
             left_behind: Mutex::new(Vec::new()),
+            login_item: None,
         }
     }
 
@@ -152,6 +157,7 @@ impl Backend {
         if let Some(dirs) = netwend_core::store::project_dirs() {
             backend.folders.push(dirs.cache_dir().to_owned());
         }
+        backend.login_item = LoginItem::for_this_app();
         backend.add_warp_profile()?;
         if cfg!(target_os = "macos") {
             backend.add_discord_profile(Path::new(DISCORD_APP))?;
@@ -269,6 +275,14 @@ impl Backend {
         let state = engine.start(&config, profile)?.clone();
         save_state(&self.paths.state, &state)?;
         drop(engine);
+        // This computer's proxy settings changed: should a shutdown cut
+        // their stop short, the next login puts them back. The route runs
+        // without it, as before, if it cannot be written.
+        if let Some(item) = &self.login_item
+            && self.warp().tunnels_everything()
+        {
+            let _ = item.install();
+        }
         // Apps of the profile that ran before keep the proxy they were
         // given. Where that is gone they are left behind, except those the
         // new profile opens itself.
@@ -717,6 +731,11 @@ impl Backend {
             if let Some(parent) = path.parent().filter(|parent| is_netwend_folder(parent)) {
                 let _ = fs::remove_dir(parent);
             }
+        }
+        if let Some(item) = &self.login_item
+            && let Err(error) = item.remove()
+        {
+            failures.push(format!("{}: {error}", item.file().display()));
         }
         if !failures.is_empty() {
             return Err(CommandError::new(
@@ -1206,6 +1225,18 @@ executable = "/nonexistent/Discord.app"
         assert!(!dir.path().join("netwend").exists());
         assert!(dir.path().exists());
         assert!(backend.stored_data().is_empty());
+    }
+
+    #[test]
+    fn remove_data_takes_the_login_item_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut backend = backend(dir.path());
+        let item = LoginItem::at(&dir.path().join("LaunchAgents"), "/netwend".into());
+        item.install().unwrap();
+        let file = item.file().to_owned();
+        backend.login_item = Some(item);
+        backend.remove_data().unwrap();
+        assert!(!file.exists());
     }
 
     #[test]

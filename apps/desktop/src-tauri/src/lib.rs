@@ -1,6 +1,7 @@
 mod apps;
 mod backend;
 mod check;
+mod login_item;
 mod release;
 mod settings;
 mod tray;
@@ -472,6 +473,11 @@ fn lookup_dns(host: String) -> DnsReport {
 
 pub fn run() {
     let backend = Backend::at_default_locations().expect("cannot resolve Netwend's data folders");
+    // The login item: put back what a shutdown left, and quit.
+    if std::env::args().any(|arg| arg == login_item::RESTORE) {
+        let _ = backend.snapshot();
+        return;
+    }
     let preferences = SettingsStore::open(&backend.data_dir());
     tauri::Builder::default()
         .manage(backend)
@@ -539,6 +545,13 @@ pub fn run() {
         .setup(|app| {
             let language = app.state::<SettingsStore>().get().language.resolve();
             tray::install(app.handle(), language)?;
+            // A stop that a crash or a shutdown cut short left this
+            // computer's proxy settings pointing at a tunnel that is gone:
+            // put them back now, without waiting for the window.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let _ = handle.state::<Backend>().snapshot();
+            });
             // Proxy settings belong to a network on macOS, so the Proxy
             // route follows the computer from one to the next.
             let handle = app.handle().clone();
