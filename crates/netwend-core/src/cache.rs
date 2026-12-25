@@ -132,7 +132,7 @@ impl Flusher {
                         .args(&command[1..])
                         .output()
                         .map_err(|error| {
-                            Error::Adapter(format!("cannot run {}: {error}", command[0]))
+                            Error::Adapter(format!("can't run {}: {error}", command[0]))
                         })?;
                     if !output.status.success() {
                         return Err(Error::Adapter(format!(
@@ -154,7 +154,7 @@ impl Flusher {
         let output = crate::process::command(&self.osascript)
             .args(["-e", &script])
             .output()
-            .map_err(|error| Error::Adapter(format!("cannot ask for permission: {error}")))?;
+            .map_err(|error| Error::Adapter(format!("can't ask for permission: {error}")))?;
         if output.status.success() {
             return Ok(());
         }

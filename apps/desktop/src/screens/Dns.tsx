@@ -131,7 +131,7 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
 
       <p className="mt-auto pt-6 text-[11.5px] leading-relaxed text-fg-3">
         {t(
-          "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this computer, so it is always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself are not affected by it.",
+          "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this computer, so it's always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself aren't affected by it.",
         )}
       </p>
     </div>
@@ -304,7 +304,7 @@ function Servers({
   }
 
   const tiles: { id: string; title: string; detail: string; address?: boolean; hint?: string; measured?: number | null; choice: Choice }[] = [
-    { id: "automatic", title: t("Automatic"), detail: t("Network’s own"), choice: { kind: "automatic" } },
+    { id: "automatic", title: t("Automatic"), detail: t("Network's own"), choice: { kind: "automatic" } },
     ...presets.map((preset) => ({
       id: preset.id,
       title: preset.name,
@@ -330,7 +330,7 @@ function Servers({
           {state?.service && <span className="text-fg-3">{t("for {service}", { service: state.service })}</span>}
         </h2>
         <span className="truncate text-[12px] text-fg-3">
-          {t("In use:")} <span className="font-mono text-fg-2">{state ? describeServers(current) : "…"}</span>
+          {t("In use:")} <span className="font-mono text-fg-2">{state ? describeServers(current) : "..."}</span>
         </span>
       </div>
 
@@ -415,7 +415,7 @@ function Servers({
                 disabled={flushed === "busy"}
                 onClick={() => void flushDns()}
               >
-                {flushed === "busy" ? t("Clearing…") : t("Clear the DNS cache")}
+                {flushed === "busy" ? t("Clearing...") : t("Clear the DNS cache")}
               </button>
             </>
           ) : (

@@ -2,9 +2,9 @@
 export const dns: Record<string, string> = {
   "Clear these network caches?": "Bu ağ önbellekleri temizlensin mi?",
   "Clear this network cache?": "Bu ağ önbelleği temizlensin mi?",
-  "This changes nothing in your settings: it only empties lists the system keeps to save time, and they fill again on their own. macOS asks for your administrator password first.":
+  "This changes nothing in your settings: It only empties lists the system keeps to save time, and they fill again on their own. macOS asks for your administrator password first.":
     "Bu işlem ayarlarınızda hiçbir şeyi değiştirmez; yalnızca sistemin zaman kazanmak için tuttuğu listeleri boşaltır ve bu listeler kendiliğinden yeniden dolar. macOS önce yönetici parolanızı ister.",
-  "This changes nothing in your settings: it only empties lists the system keeps to save time, and they fill again on their own. Windows may ask to allow the change first.":
+  "This changes nothing in your settings: It only empties lists the system keeps to save time, and they fill again on their own. Windows may ask to allow the change first.":
     "Bu işlem ayarlarınızda hiçbir şeyi değiştirmez; yalnızca sistemin zaman kazanmak için tuttuğu listeleri boşaltır ve bu listeler kendiliğinden yeniden dolar. Windows önce değişikliğe izin vermenizi isteyebilir.",
   "Netwend runs dscacheutil -flushcache and restarts mDNSResponder, the part of macOS that looks up names. Every name this computer has looked up is forgotten.":
     "Netwend, dscacheutil -flushcache komutunu çalıştırır ve macOS'ta alan adlarını çözen mDNSResponder hizmetini yeniden başlatır. Bu bilgisayarın daha önce çözdüğü tüm alan adları unutulur.",
@@ -20,11 +20,11 @@ export const dns: Record<string, string> = {
     "Netwend, netsh interface ip delete arpcache komutunu çalıştırır. Bu komut, ağınızdaki adresleri cihazlarla eşleştiren tablodaki tüm kayıtları, router dahil, siler.",
   "This computer asks again which device has each address; for a moment, usually under a second, traffic may pause.":
     "Bilgisayar, hangi adresin hangi cihaza ait olduğunu yeniden sorar; bu sırada trafik kısa bir süre, genellikle bir saniyeden az, duraklayabilir.",
-  "A game, call or stream may stutter briefly; downloads carry on.": "Oyun, görüşme ya da yayın kısa bir an takılabilir; indirmeler devam eder.",
+  "A game, call, or stream may stutter briefly; downloads carry on.": "Oyun, görüşme ya da yayın kısa bir an takılabilir; indirmeler devam eder.",
   "Useful after changing routers or networks, or when a device on your network can't be reached.":
     "Router ya da ağ değiştirdikten sonra veya ağınızdaki bir cihaza ulaşılamadığında işe yarar.",
   "What happens next": "Sonrasında ne olur",
-  "Nothing is deleted from your files, browsers or apps, and no setting needs putting back.":
+  "Nothing is deleted from your files, browsers, or apps, and no setting needs putting back.":
     "Dosyalarınızdan, tarayıcılarınızdan ya da uygulamalarınızdan hiçbir şey silinmez ve geri alınması gereken bir ayar yoktur.",
   // DNS
   "WARP's resolver": "WARP'ın çözümleyicisi",
@@ -41,7 +41,7 @@ export const dns: Record<string, string> = {
   "Median answer time": "Medyan yanıt süresi",
   Median: "Medyan",
   Answered: "Yanıtlanan",
-  "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this computer, so it is always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself are not affected by it.":
+  "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this computer, so it's always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself aren't affected by it.":
     "Her çözümleyiciye aynı beş ad, UDP 53 numaralı bağlantı noktasından düz DNS ile doğrudan sorulur; açılan satırlar her birini gösterir. Popüler adlar genellikle çözümleyicinin önbelleğinden gelir; tarayıcı da aynısını görür. WARP'ınki gibi yerel bir çözümleyici bu bilgisayardan yanıt verir, bu yüzden her zaman en hızlısıdır. Farklı bir DNS sunucusu yalnızca DNS üzerinden çalışan filtrelemeyi aşar; trafiğin kendisini inceleyen engellemeler bundan etkilenmez.",
   "Fastest public": "En hızlı genel",
   "In use": "Kullanımda",
@@ -53,7 +53,7 @@ export const dns: Record<string, string> = {
   "Changing DNS servers is only supported on macOS so far. The comparison below works everywhere.":
     "DNS sunucularını değiştirmek şimdilik yalnızca macOS'ta destekleniyor. Aşağıdaki karşılaştırma her yerde çalışır.",
   Automatic: "Otomatik",
-  "Network’s own": "Ağın kendi sunucuları",
+  "Network's own": "Ağın kendi sunucuları",
   Custom: "Özel",
   "Any address": "Herhangi bir adres",
   "DNS servers": "DNS sunucuları",
@@ -69,7 +69,7 @@ export const dns: Record<string, string> = {
   "macOS may ask for your password.": "macOS parolanızı isteyebilir.",
   "DNS cache cleared": "DNS önbelleği temizlendi",
   "Names this computer already looked up stay cached.": "Bu bilgisayarın daha önce sorguladığı adlar önbellekte kalır.",
-  "Clearing…": "Temizleniyor…",
+  "Clearing...": "Temizleniyor...",
   "Clear the DNS cache": "DNS önbelleğini temizle",
   "Restore {servers}": "Geri yükle: {servers}",
   "Netwend changed the DNS servers of {service}. Restore puts back what was there before, even after a restart.":
@@ -94,7 +94,7 @@ export const dns: Record<string, string> = {
     "Kapalı. Sorgular şifrelenmeden gider; ağ bunları okuyabilir ve onların yerine yanıt verebilir.",
   "Turn off": "Kapat",
   "One step left in System Settings.": "Sistem Ayarları'nda bir adım kaldı.",
-  "Open General, then Device Management, double-click the Netwend profile and choose Install. Netwend notices when it's done.":
+  "Open General, then Device Management, double-click the Netwend profile, and choose Install. Netwend notices when it's done.":
     "Genel'i, ardından Aygıt Yönetimi'ni açın, Netwend profiline çift tıklayın ve Yükle'yi seçin. İşlem bitince Netwend bunu fark eder.",
   "Fastest here": "Burada en hızlı",
   Unreachable: "Ulaşılamıyor",
@@ -107,7 +107,7 @@ export const dns: Record<string, string> = {
   // DoH provider notes, from the backend
   "Fast nearly everywhere; keeps no logs that identify you.": "Neredeyse her yerde hızlı; sizi tanımlayan kayıt tutmaz.",
   "Widely reachable; Google keeps short-lived logs.": "Hemen her yerden erişilebilir; Google kısa süreli kayıt tutar.",
-  "Blocks known malware domains; a Swiss non-profit.": "Bilinen kötü amaçlı yazılım alan adlarını engeller; İsviçreli, kâr amacı gütmeyen bir kuruluş.",
+  "Blocks known malware domains; a Swiss nonprofit.": "Bilinen kötü amaçlı yazılım alan adlarını engeller; İsviçreli, kâr amacı gütmeyen bir kuruluş.",
   "Blocks ads and trackers for every app.": "Tüm uygulamalar için reklamları ve izleyicileri engeller.",
 
   // Diagnostics
@@ -171,7 +171,7 @@ export const dns: Record<string, string> = {
     "Netwend durur ve profilleriniz varsayılanlara döner. Bu işlem geri alınamaz. Uygulamanın kendisi kalır; kaldırmak için Çöp Sepeti'ne taşıyın.",
   Deleting: "Siliniyor",
   "Delete files": "Dosyaları sil",
-  "Netwend's files are deleted. It is running with default settings.":
+  "Netwend's files are deleted. It's running with default settings.":
     "Netwend'in dosyaları silindi. Varsayılan ayarlarla çalışıyor.",
   "Netwend has no files on this computer.": "Netwend'in bu bilgisayarda dosyası yok.",
   "Settings, and files left by earlier versions. You'll see the list before anything is deleted.":
@@ -185,7 +185,7 @@ export const dns: Record<string, string> = {
   "Addresses of devices on your network, such as the router (ARP). Clear it after changing routers or networks. Connections may pause for a moment.":
     "Ağınızdaki cihazların, örneğin yönlendiricinin adresleri (ARP). Yönlendirici ya da ağ değiştirdikten sonra temizleyin. Bağlantılar bir anlığına duraklayabilir.",
   "Cleared {time}": "Temizlendi ({time})",
-  "Caches fill again on their own, so there is nothing to undo. macOS asks for your password.":
+  "Caches fill again on their own, so there's nothing to undo. macOS asks for your password.":
     "Önbellekler kendiliğinden yeniden dolar, bu yüzden geri alınacak bir şey yoktur. macOS parolanızı ister.",
   Clearing: "Temizleniyor",
   "Clear caches": "Önbellekleri temizle",
@@ -197,7 +197,7 @@ export const dns: Record<string, string> = {
 
   // Profiles
   Profiles: "Profiller",
-  "How Netwend carries traffic: every app or only the ones you choose, through its proxy or through WARP.":
+  "How Netwend carries traffic: every app or only the ones you choose, through its proxy or WARP.":
     "Netwend trafiği nasıl taşır: tüm uygulamalar ya da yalnızca seçtikleriniz, kendi proxy'si ya da WARP üzerinden.",
   "New profile": "Yeni profil",
   Default: "Varsayılan",
@@ -233,7 +233,7 @@ export const dns: Record<string, string> = {
   Proxy: "Proxy",
   "Through Cloudflare WARP": "Cloudflare WARP üzerinden",
   "Through Netwend's proxy": "Netwend'in proxy'si üzerinden",
-  "WARP is not installed": "WARP yüklü değil",
+  "WARP isn't installed": "WARP yüklü değil",
   "Choose at least one app": "En az bir uygulama seçin",
   "{count} app chosen": "{count} uygulama seçildi",
   "{count} apps chosen": "{count} uygulama seçildi",

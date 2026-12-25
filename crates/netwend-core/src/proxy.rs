@@ -95,7 +95,7 @@ impl ProxyAdapter {
         // Bind the new address before letting go of the old one, so a failure
         // leaves the running proxy untouched.
         let listener = TcpListener::bind(policy.proxy_listen).map_err(|error| {
-            Error::Adapter(format!("cannot listen on {}: {error}", policy.proxy_listen))
+            Error::Adapter(format!("can't listen on {}: {error}", policy.proxy_listen))
         })?;
         let bound = listener
             .local_addr()
@@ -135,7 +135,7 @@ impl NetworkAdapter for ProxyAdapter {
             Mode::Global | Mode::Application => {}
             Mode::RuleBased => {
                 return Err(Error::Unsupported(
-                    "rule-based mode is not available yet: the proxy cannot match rules. \
+                    "rule-based mode isn't available yet: the proxy can't match rules. \
                      Use a profile with apps instead"
                         .into(),
                 ));
@@ -146,7 +146,7 @@ impl NetworkAdapter for ProxyAdapter {
             let warp = self
                 .warp
                 .as_ref()
-                .ok_or_else(|| Error::Unsupported("Netwend Tunnel is not available here".into()))?;
+                .ok_or_else(|| Error::Unsupported("Netwend Tunnel isn't available here".into()))?;
             let address = warp.turn_on_tunnel(&policy.exit).map_err(Error::Adapter)?;
             self.warp_proxy = Some(address);
             if let Some(listening) = self.running.take() {
@@ -159,7 +159,7 @@ impl NetworkAdapter for ProxyAdapter {
             let warp = self
                 .warp
                 .as_ref()
-                .ok_or_else(|| Error::Unsupported("WARP profiles are not available here".into()))?;
+                .ok_or_else(|| Error::Unsupported("WARP profiles aren't available here".into()))?;
             let scope = if policy.mode == Mode::Application {
                 Scope::Apps
             } else {
@@ -282,7 +282,7 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
     let mut upstream = match connect(&request.host, request.port) {
         Ok(upstream) => upstream,
         Err(error) => {
-            trace!(shared, "{target}: cannot connect: {error}");
+            trace!(shared, "{target}: can't connect: {error}");
             return respond(&mut client, "502 Bad Gateway");
         }
     };
@@ -294,7 +294,7 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
         // Only a client that speaks first can send a ClientHello. In SSH,
         // SMTP and the like the server does, and the client waits for it.
         if rest.is_empty() && !client_speaks_first(&client, &upstream)? {
-            trace!(shared, "{target}: the client did not speak first");
+            trace!(shared, "{target}: the client didn't speak first");
         } else {
             let first = match read_first_record(&mut client, rest) {
                 Ok(first) => first,
@@ -347,7 +347,7 @@ pub(crate) fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)>
         if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
             let rest = buffer.split_off(end + 4);
             let head = String::from_utf8(buffer)
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "request is not text"))?;
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "request isn't text"))?;
             return Ok((head, rest));
         }
         let read = client.read(&mut chunk)?;

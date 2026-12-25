@@ -66,7 +66,7 @@ export function UpdateDialog({
 
   const openPage = () => release?.url && void backend.openRelease(release.url).catch(() => undefined);
   const progress =
-    percent === null ? t("Downloading…") : percent < 100 ? t("Downloading… {percent}%", { percent: String(percent) }) : t("Installing…");
+    percent === null ? t("Downloading...") : percent < 100 ? t("Downloading... {percent}%", { percent: String(percent) }) : t("Installing...");
 
   return (
     <AnimatePresence>
@@ -95,7 +95,7 @@ export function UpdateDialog({
               {t("Update Netwend to v{version}?", { version: release?.latest ?? "" })}
             </h2>
             <div id="update-text" className="mt-1.5 flex flex-col gap-2 text-[12.5px] leading-relaxed text-fg-2">
-              <p>{t("Netwend downloads the new version, closes and opens again. Your settings and profiles stay.")}</p>
+              <p>{t("Netwend downloads the new version, closes, and opens again. Your settings and profiles stay.")}</p>
               {connected && <p>{t("The route that is on now is turned off, so connect again afterwards.")}</p>}
               {apps.length > 0 && (
                 <p>{t("{apps} closes and opens again without Netwend, so save your work there first.", { apps: apps.join(", ") })}</p>

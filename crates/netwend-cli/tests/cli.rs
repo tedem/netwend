@@ -188,7 +188,7 @@ fn unknown_profile_exits_with_code_5() {
     let dir = tempfile::tempdir().unwrap();
     let output = netwend(dir.path(), &["start", "--profile", "nope"]);
     assert_eq!(output.status.code(), Some(5));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("profile `nope` does not exist"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("profile `nope` doesn't exist"));
 }
 
 #[test]

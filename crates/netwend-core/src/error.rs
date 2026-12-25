@@ -4,25 +4,25 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("cannot access {}: {source}", path.display())]
+    #[error("can't access {}: {source}", path.display())]
     Io {
         path: PathBuf,
         source: std::io::Error,
     },
 
-    #[error("config is not valid TOML: {0}")]
+    #[error("config isn't valid TOML: {0}")]
     Parse(#[from] toml::de::Error),
 
-    #[error("config cannot be written: {0}")]
+    #[error("config can't be written: {0}")]
     Serialize(#[from] toml::ser::Error),
 
-    #[error("config schema version {found} is not supported (expected {supported})")]
+    #[error("config schema version {found} isn't supported (expected {supported})")]
     UnsupportedSchema { found: u32, supported: u32 },
 
     #[error("invalid config: {0}")]
     InvalidConfig(String),
 
-    #[error("profile `{0}` does not exist")]
+    #[error("profile `{0}` doesn't exist")]
     UnknownProfile(String),
 
     #[error("network adapter failed: {0}")]

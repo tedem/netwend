@@ -56,7 +56,7 @@ enum Command {
     },
     /// Stop the engine and return to direct connections
     Stop,
-    /// List, inspect or select profiles
+    /// List, inspect, or select profiles
     Profile {
         #[command(subcommand)]
         command: ProfileCommand,
@@ -132,7 +132,7 @@ enum DiagnoseCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Show the connection in use: interface, addresses, router, DHCP, DNS, MTU and tunnels; ping the router
+    /// Show the connection in use: interface, addresses, router, DHCP, DNS, MTU, and tunnels; ping the router
     Network {
         /// Print machine-readable JSON
         #[arg(long)]
@@ -335,7 +335,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             if !own {
                 let Some(proxy) = proxy else {
                     println!(
-                        "Nothing is processed in this mode, so there is nothing to keep running."
+                        "Nothing is processed in this mode, so there's nothing to keep running."
                     );
                     return Ok(ExitCode::SUCCESS);
                 };
@@ -767,7 +767,7 @@ fn dns_targets(words: &[String]) -> Result<Vec<std::net::IpAddr>> {
         .map(|word| {
             word.parse().map_err(|_| {
                 netwend_core::Error::InvalidConfig(format!(
-                    "`{word}` is not an IP address or one of cloudflare, google, quad9, adguard, automatic"
+                    "`{word}` isn't an IP address or one of cloudflare, google, quad9, adguard, automatic"
                 ))
             })
         })
@@ -971,7 +971,7 @@ fn print_latency(report: &LatencyReport) {
     if let Some(error) = &report.error {
         println!("Last failure: {error}");
     }
-    println!("This times TCP connection setup. It is not ICMP ping.");
+    println!("This times TCP connection setup. It isn't ICMP ping.");
 }
 
 fn print_dns(report: &DnsReport) {

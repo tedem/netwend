@@ -157,7 +157,7 @@ fn connect(server: &str) -> io::Result<TcpStream> {
     }
     Err(io::Error::new(
         last_error.kind(),
-        format!("cannot reach the proxy at {server}: {last_error}"),
+        format!("can't reach the proxy at {server}: {last_error}"),
     ))
 }
 
@@ -172,7 +172,7 @@ fn socks5(stream: &mut TcpStream, upstream: &OwnProxy, host: &str, port: u16) ->
     let mut choice = [0; 2];
     stream.read_exact(&mut choice)?;
     if choice[0] != 5 {
-        return Err(refused("the proxy does not speak SOCKS5"));
+        return Err(refused("the proxy doesn't speak SOCKS5"));
     }
     match choice[1] {
         0 => {}
@@ -219,7 +219,7 @@ fn socks5(stream: &mut TcpStream, upstream: &OwnProxy, host: &str, port: u16) ->
     stream.read_exact(&mut reply)?;
     if reply[1] != 0 {
         return Err(refused(format!(
-            "the proxy could not connect to {host}: {}",
+            "the proxy couldn't connect to {host}: {}",
             socks5_error(reply[1])
         )));
     }
@@ -232,7 +232,7 @@ fn socks5(stream: &mut TcpStream, upstream: &OwnProxy, host: &str, port: u16) ->
             stream.read_exact(&mut len)?;
             usize::from(len[0]) + 2
         }
-        _ => return Err(refused("the proxy sent an answer Netwend cannot read")),
+        _ => return Err(refused("the proxy sent an answer Netwend can't read")),
     };
     stream.read_exact(&mut vec![0; rest])
 }
@@ -240,13 +240,13 @@ fn socks5(stream: &mut TcpStream, upstream: &OwnProxy, host: &str, port: u16) ->
 fn socks5_error(code: u8) -> &'static str {
     match code {
         1 => "the proxy failed",
-        2 => "the proxy's rules do not allow it",
+        2 => "the proxy's rules don't allow it",
         3 => "the network is unreachable",
         4 => "the host is unreachable",
         5 => "the connection was refused",
         6 => "the time to live ran out",
-        7 => "the proxy does not support connecting",
-        8 => "the proxy does not support that kind of address",
+        7 => "the proxy doesn't support connecting",
+        8 => "the proxy doesn't support that kind of address",
         _ => "the proxy gave an unknown error",
     }
 }

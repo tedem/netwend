@@ -472,7 +472,7 @@ fn lookup_dns(host: String) -> DnsReport {
 }
 
 pub fn run() {
-    let backend = Backend::at_default_locations().expect("cannot resolve Netwend's data folders");
+    let backend = Backend::at_default_locations().expect("can't resolve Netwend's data folders");
     // The login item: put back what a shutdown left, and quit.
     if std::env::args().any(|arg| arg == login_item::RESTORE) {
         let _ = backend.snapshot();

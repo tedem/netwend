@@ -45,7 +45,7 @@ export function profileKind(profile: Profile): string {
 export function nameList(names: string[]): string {
   if (names.length <= 1) return names.join("");
   if (names.length === 2) return t("{first} and {second}", { first: names[0], second: names[1] });
-  return t("{first}, {second} and {count} more", { first: names[0], second: names[1], count: names.length - 2 });
+  return t("{first}, {second}, and {count} more", { first: names[0], second: names[1], count: names.length - 2 });
 }
 
 export function enabledApps(profile: Profile | undefined): string[] {
@@ -63,7 +63,7 @@ export function profileSummary(profile: Profile, snapshot: Snapshot): string {
       : t("This build of Netwend has no Netwend Tunnel.");
   }
   if (profile.route === "warp" && !warpAvailable(snapshot, profile.mode)) {
-    return t("Needs Cloudflare WARP. Install it from 1.1.1.1, open it once and finish its setup.");
+    return t("Needs Cloudflare WARP. Install it from 1.1.1.1, open it once, and finish its setup.");
   }
   switch (profile.mode) {
     case "direct":

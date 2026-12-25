@@ -107,7 +107,7 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
           <p className="text-fg">{t("One step left in System Settings.")}</p>
           <p className="mt-0.5">
             {t(
-              "Open General, then Device Management, double-click the Netwend profile and choose Install. Netwend notices when it's done.",
+              "Open General, then Device Management, double-click the Netwend profile, and choose Install. Netwend notices when it's done.",
             )}
           </p>
         </div>

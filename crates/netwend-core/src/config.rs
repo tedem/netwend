@@ -185,7 +185,7 @@ impl Config {
         self.tunnel.validate().map_err(Error::InvalidConfig)?;
         if !self.profiles.contains_key(&self.active_profile) {
             return Err(Error::InvalidConfig(format!(
-                "active profile `{}` is not defined",
+                "active profile `{}` isn't defined",
                 self.active_profile
             )));
         }

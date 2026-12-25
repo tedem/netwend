@@ -56,7 +56,7 @@ export function Profiles({ snapshot, backend, pending, onSnapshot, onUse, onStar
     <div className="flex h-full min-h-0 flex-col px-6 pt-5 pb-6">
       <PageHeader
         title={t("Profiles")}
-        description={t("How Netwend carries traffic: every app or only the ones you choose, through its proxy or through WARP.")}
+        description={t("How Netwend carries traffic: every app or only the ones you choose, through its proxy or WARP.")}
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
             <Plus className="size-3.5" aria-hidden />
@@ -414,7 +414,7 @@ function NewProfile({
                 <Icon className={clsx("relative size-4", on ? "text-accent" : "text-fg-3")} strokeWidth={1.75} aria-hidden />
                 <span className="relative">
                   <span className="block text-[13px]">{t(option.title)}</span>
-                  <span className="block text-[11.5px] text-fg-3">{unavailable ? t("WARP is not installed") : t(option.note)}</span>
+                  <span className="block text-[11.5px] text-fg-3">{unavailable ? t("WARP isn't installed") : t(option.note)}</span>
                 </span>
               </button>
             );

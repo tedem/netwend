@@ -146,7 +146,7 @@ impl Builtin {
             .stderr(log_err);
         let mut child = command
             .spawn()
-            .map_err(|error| format!("cannot run Netwend Tunnel: {error}"))?;
+            .map_err(|error| format!("can't run Netwend Tunnel: {error}"))?;
         let run = Run {
             pid: child.id(),
             port,
@@ -247,14 +247,14 @@ pub(crate) fn wait_until_listening(
     loop {
         let listens = TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok();
         if !matches!(child.try_wait(), Ok(None)) || started.elapsed() >= LISTEN_WAIT {
-            return Err("Netwend Tunnel did not start".into());
+            return Err("Netwend Tunnel didn't start".into());
         }
         if listens {
             // A client that could not take the port needs a moment to end.
             thread::sleep(Duration::from_millis(300));
             return match child.try_wait() {
                 Ok(None) => Ok(()),
-                _ => Err("Netwend Tunnel did not start".into()),
+                _ => Err("Netwend Tunnel didn't start".into()),
             };
         }
         thread::sleep(Duration::from_millis(200));
@@ -272,9 +272,7 @@ fn probe(proxy: SocketAddr) -> Result<(), String> {
             Err(error) => error,
         };
         if started.elapsed() >= CONNECT_WAIT {
-            return Err(format!(
-                "Netwend Tunnel could not reach Cloudflare: {error}"
-            ));
+            return Err(format!("Netwend Tunnel couldn't reach Cloudflare: {error}"));
         }
         thread::sleep(Duration::from_millis(500));
     }
@@ -335,9 +333,9 @@ fn kill(pid: u32) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map_err(|error| format!("cannot stop Netwend Tunnel: {error}"))?;
+        .map_err(|error| format!("can't stop Netwend Tunnel: {error}"))?;
     if !status.success() && is_client(pid) {
-        return Err("Netwend Tunnel did not stop".into());
+        return Err("Netwend Tunnel didn't stop".into());
     }
     Ok(())
 }
@@ -352,7 +350,7 @@ fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
         .stderr(Stdio::piped());
     let mut child = command
         .spawn()
-        .map_err(|error| format!("cannot run Netwend Tunnel: {error}"))?;
+        .map_err(|error| format!("can't run Netwend Tunnel: {error}"))?;
     let (mut stdout, mut stderr) = (child.stdout.take(), child.stderr.take());
     let read = |pipe: Option<&mut dyn Read>| {
         let mut text = String::new();
@@ -372,7 +370,7 @@ fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
         if started.elapsed() >= timeout {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Cloudflare did not answer the registration in time".into());
+            return Err("Cloudflare didn't answer the registration in time".into());
         }
         thread::sleep(Duration::from_millis(100));
     };

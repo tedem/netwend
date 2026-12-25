@@ -27,7 +27,7 @@ export function Monitor({ monitor, route, backend }: { monitor: MonitorState; ro
     <div className="flex min-h-full flex-col px-6 pt-5 pb-5">
       <PageHeader
         title={t("Monitor")}
-        description={t("Connection time, jitter and loss to each host, measured once a second.")}
+        description={t("Connection time, jitter, and loss to each host, measured once a second.")}
         actions={
           <div className="flex items-center gap-1.5">
             <IconButton label={t("Clear measurements")} onClick={monitor.clear} disabled={!hasData}>
@@ -56,7 +56,7 @@ export function Monitor({ monitor, route, backend }: { monitor: MonitorState; ro
 
       <p className="mt-auto pt-4 text-[11.5px] leading-relaxed text-fg-3">
         {t(
-          "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over 2 seconds. Samples take this computer's own route: through WARP while a whole-computer WARP profile is on, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.",
+          "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over two seconds. Samples take this computer's own route: through WARP while a whole-computer WARP profile is on, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.",
         )}
       </p>
     </div>
@@ -277,7 +277,7 @@ function Chart({ samples, color, running, route }: { samples: Sample[]; color: s
           {t(sample.route)}
         </span>
       ))}
-      <span className="absolute bottom-1.5 left-2 font-mono text-[10px] text-fg-3">{t("−2 min")}</span>
+      <span className="absolute bottom-1.5 left-2 font-mono text-[10px] text-fg-3">{t("-2 min")}</span>
       <span className="absolute right-2 bottom-1.5 font-mono text-[10px] text-fg-3">{t("now")}</span>
       <AnimatePresence>
         {shown.length === 0 && (

@@ -153,7 +153,7 @@ export function Settings({
                 {t("Update to v{version}", { version: release.latest ?? "" })}
               </button>
             ) : (
-              <span className="shrink-0 font-mono text-[12.5px] text-fg-2">v{release?.current ?? "…"}</span>
+              <span className="shrink-0 font-mono text-[12.5px] text-fg-2">v{release?.current ?? "..."}</span>
             )}
           </Row>
           <Row label={t("Look for new versions")} hint={t("Asks GitHub when Netwend opens and every six hours. Nothing about you or this computer is sent.")}>
@@ -177,7 +177,7 @@ export function Settings({
 
 /** The line under "Version": what GitHub said about the newest release. */
 function releaseHint(release: ReleaseInfo | null): string {
-  if (!release) return t("Checking GitHub for the latest version…");
+  if (!release) return t("Checking GitHub for the latest version...");
   if (release.latest === null) return t("Installed: v{current}. Latest version unknown.", { current: release.current });
   if (release.newer) return t("Installed: v{current}. A new version is out: v{latest}.", { current: release.current, latest: release.latest });
   return t("Installed: v{current}. This is the latest version.", { current: release.current });
@@ -354,7 +354,7 @@ function TunnelSection({ backend }: { backend: Backend }) {
               placeholder={
                 saved?.wireguard
                   ? t("A configuration is kept. Paste another to replace it.")
-                  : "[Interface]\nPrivateKey = …\nAddress = …\n\n[Peer]\nPublicKey = …\nEndpoint = …"
+                  : "[Interface]\nPrivateKey = ...\nAddress = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ..."
               }
               aria-label={t("WireGuard configuration")}
               spellCheck={false}
@@ -380,7 +380,7 @@ function TunnelSection({ backend }: { backend: Backend }) {
         )}
 
         <p className="py-3 text-[12px] text-fg-3">
-          {t("Discord, Apps and Proxy on the Overview go through it. A route that is on keeps its way until you connect again.")}
+          {t("Discord, Apps, and Proxy on the Overview go through it. A route that is on keeps its way until you connect again.")}
         </p>
       </Panel>
       {failure && <p className="selectable mt-2 font-mono text-[12px] text-bad">{failure}</p>}
@@ -516,7 +516,7 @@ function Strength({ value, onChange }: { value: number; onChange(value: number):
           step={10}
           value={current}
           aria-label={t("Texture strength")}
-          aria-valuetext={t("{value} percent", { value: current })}
+          aria-valuetext={t("{value}%", { value: current })}
           onChange={(event) => onChange(Number(event.target.value))}
           className="strength relative z-[1] h-5 w-full"
           style={{ "--fill": `${at(current)}%` } as React.CSSProperties}
@@ -628,8 +628,8 @@ export function CloseDialog({
             </h2>
             <p id="close-text" className="mt-1.5 text-[12.5px] leading-relaxed text-fg-2">
               {isMac
-                ? t("In the menu bar, a running profile keeps working and the icon brings the window back. Quitting stops it and puts your settings back.")
-                : t("In the notification area, a running profile keeps working and the icon brings the window back. Quitting stops it and puts your settings back.")}
+                ? t("In the menu bar, a running profile keeps working, and the icon brings the window back. Quitting stops it and puts your settings back.")
+                : t("In the notification area, a running profile keeps working, and the icon brings the window back. Quitting stops it and puts your settings back.")}
             </p>
             <label className="mt-4 flex items-center gap-2 text-[12.5px] text-fg-2">
               <button
@@ -709,7 +709,7 @@ export function QuitDialog({
               {t("Restart {apps} before quitting?", { apps: apps.join(", ") })}
             </h2>
             <p id="quit-text" className="mt-1.5 text-[12.5px] leading-relaxed text-fg-2">
-              {t("It is open through Netwend, and can't connect once Netwend quits. Restarting closes it and opens it again without Netwend.")}
+              {t("It's open through Netwend and can't connect once Netwend quits. Restarting closes it and opens it again without Netwend.")}
             </p>
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <Button disabled={busy} onClick={onCancel}>

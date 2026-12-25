@@ -64,7 +64,7 @@ export function LoadTest({ backend, route }: { backend: Backend; route: string }
         {!running && !report && !failure ? (
           <p className="max-w-[62ch] text-[12.5px] leading-relaxed text-fg-3">
             {t(
-              "Games and calls stutter when the line is busy and the router queues too much: that's bufferbloat. This test times connections while idle, then while downloading and uploading as fast as the line allows. It takes about 25 seconds and moves test data, a few hundred megabytes on a fast line.",
+              "Games and calls stutter when the line is busy and the router queues too much: That's bufferbloat. This test times connections while idle, then while downloading and uploading as fast as the line allows. It takes about 25 seconds and moves test data, a few hundred megabytes on a fast line.",
             )}
           </p>
         ) : (
@@ -164,7 +164,7 @@ const gradeTone: Record<string, string> = {
 
 function Result({ report, route }: { report: LoadReport; route: string }) {
   if (report.error) return <p className="mt-3 text-[12.5px] text-warn">{report.error}</p>;
-  const grade = report.grade ?? "–";
+  const grade = report.grade ?? "-";
   const poor = ["C", "D", "F"].includes(grade);
   return (
     <div className="mt-4 flex flex-wrap items-start gap-x-8 gap-y-4 border-t border-line pt-4">
@@ -196,11 +196,11 @@ function Result({ report, route }: { report: LoadReport; route: string }) {
       <p className="basis-full text-[12.5px] leading-relaxed text-fg-2">
         {poor
           ? t(
-              "Latency climbs a lot while the line is busy, so a download or an upload makes games and calls lag. The usual fix is on the router: turn on Smart Queue Management (often called SQM, Smart QoS, fq_codel or Cake). Without it, capping speed a little below the line's in the router's QoS settings helps.",
+              "Latency climbs a lot while the line is busy, so a download or an upload makes games and calls lag. The usual fix is on the router: Turn on Smart Queue Management (often called SQM, Smart QoS, fq_codel, or Cake). Without it, capping speed a little below the line's in the router's QoS settings helps.",
             )
           : grade === "B"
             ? t("Latency rises a little under load. Most calls and games won't notice; competitive games might during big downloads.")
-            : t("Latency barely moves when the line is busy: the router manages its queue well.")}
+            : t("Latency barely moves when the line is busy: The router manages its queue well.")}
         {route !== "Direct" &&
           " " + t("Measured through {route}, which adds its own tunnel; turn it off to see your line itself.", { route: t(route) })}
       </p>

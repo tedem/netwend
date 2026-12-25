@@ -11,14 +11,14 @@ export const measure: Record<string, string> = {
 
   // Monitor
   Monitor: "İzleme",
-  "Connection time, jitter and loss to each host, measured once a second.":
+  "Connection time, jitter, and loss to each host, measured once a second.":
     "Her sunucuya bağlantı süresi, jitter ve kayıp; saniyede bir ölçülür.",
   "Clear measurements": "Ölçümleri temizle",
   Pause: "Duraklat",
   Resume: "Devam et",
   Start: "Başlat",
-  "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over 2 seconds. Samples take this computer's own route: through WARP while a whole-computer WARP profile is on, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.":
-    "Her örnek 443 numaralı porta bir TCP bağlantısı açar: ölçülen, ICMP ping değil bağlantının kurulma süresidir. Kayıp örnek, başarısız olan ya da 2 saniyeden uzun süren bir denemedir. Örnekler bu bilgisayarın kendi rotasını izler: tüm bilgisayar için bir WARP profili açıkken WARP üzerinden, değilse doğrudan. Özet değerler son bir dakikayı kapsar; uygulamadan çıktığınızda hiçbir şey saklanmaz.",
+  "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over two seconds. Samples take this computer's own route: through WARP while a whole-computer WARP profile is on, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.":
+    "Her örnek 443 numaralı porta bir TCP bağlantısı açar: ölçülen, ICMP ping değil bağlantının kurulma süresidir. Kayıp örnek, başarısız olan ya da iki saniyeden uzun süren bir denemedir. Örnekler bu bilgisayarın kendi rotasını izler: tüm bilgisayar için bir WARP profili açıkken WARP üzerinden, değilse doğrudan. Özet değerler son bir dakikayı kapsar; uygulamadan çıktığınızda hiçbir şey saklanmaz.",
   "{host} over time": "{host} zaman içinde",
   Steady: "Kararlı",
   Uneven: "Dalgalı",
@@ -35,7 +35,7 @@ export const measure: Record<string, string> = {
     "Bir örnekle sonraki arasındaki ortalama değişim. Sesli görüşmeler ve oyunlar bunu gecikmeden önce hisseder.",
   Loss: "Kayıp",
   "{lost} of {sent} samples in the last minute were lost": "Son bir dakikadaki {sent} örnekten {lost} tanesi kayboldu",
-  "−2 min": "−2 dk",
+  "-2 min": "-2 dk",
   now: "şimdi",
   "Waiting for the first answer": "İlk yanıt bekleniyor",
   "Start to measure through your direct connection.": "Doğrudan bağlantınız üzerinden ölçmek için başlatın.",
@@ -55,17 +55,17 @@ export const measure: Record<string, string> = {
   "Measuring idle": "Boşta ölçülüyor",
   "Measuring download": "İndirme ölçülüyor",
   "Measuring upload": "Yükleme ölçülüyor",
-  "Games and calls stutter when the line is busy and the router queues too much: that's bufferbloat. This test times connections while idle, then while downloading and uploading as fast as the line allows. It takes about 25 seconds and moves test data, a few hundred megabytes on a fast line.":
-    "Hat meşgulken router çok fazla paketi kuyruğa alırsa oyunlar ve görüşmeler takılır: buna bufferbloat denir. Bu test bağlantı sürelerini önce boştayken, sonra hattın izin verdiği en yüksek hızda indirme ve yükleme yapılırken ölçer. Yaklaşık 25 saniye sürer ve test verisi aktarır; hızlı bir hatta bu birkaç yüz megabayt eder.",
+  "Games and calls stutter when the line is busy and the router queues too much: That's bufferbloat. This test times connections while idle, then while downloading and uploading as fast as the line allows. It takes about 25 seconds and moves test data, a few hundred megabytes on a fast line.":
+    "Hat meşgulken router çok fazla paketi kuyruğa alırsa oyunlar ve görüşmeler takılır: Buna bufferbloat denir. Bu test bağlantı sürelerini önce boştayken, sonra hattın izin verdiği en yüksek hızda indirme ve yükleme yapılırken ölçer. Yaklaşık 25 saniye sürer ve test verisi aktarır; hızlı bir hatta bu birkaç yüz megabayt eder.",
   "Latency samples over the test": "Test boyunca gecikme örnekleri",
   "when busy": "meşgulken",
   "{rpm} round trips a minute": "dakikada {rpm} gidiş-dönüş",
-  "Latency climbs a lot while the line is busy, so a download or an upload makes games and calls lag. The usual fix is on the router: turn on Smart Queue Management (often called SQM, Smart QoS, fq_codel or Cake). Without it, capping speed a little below the line's in the router's QoS settings helps.":
+  "Latency climbs a lot while the line is busy, so a download or an upload makes games and calls lag. The usual fix is on the router: Turn on Smart Queue Management (often called SQM, Smart QoS, fq_codel, or Cake). Without it, capping speed a little below the line's in the router's QoS settings helps.":
     "Hat meşgulken gecikme çok artıyor; bu yüzden bir indirme ya da yükleme oyunlarda ve görüşmelerde takılmaya yol açıyor. Çözüm genellikle router'dadır: Smart Queue Management'ı açın (çoğu zaman SQM, Smart QoS, fq_codel ya da Cake diye geçer). Bu yoksa router'ın QoS ayarlarında hızı hattın hızının biraz altında sınırlamak işe yarar.",
   "Latency rises a little under load. Most calls and games won't notice; competitive games might during big downloads.":
     "Gecikme yük altında biraz artıyor. Çoğu görüşme ve oyun bunu fark etmez; rekabetçi oyunlar büyük indirmeler sırasında fark edebilir.",
-  "Latency barely moves when the line is busy: the router manages its queue well.":
-    "Hat meşgulken gecikme neredeyse hiç değişmiyor: router kuyruğunu iyi yönetiyor.",
+  "Latency barely moves when the line is busy: The router manages its queue well.":
+    "Hat meşgulken gecikme neredeyse hiç değişmiyor: Router kuyruğunu iyi yönetiyor.",
   "Measured through {route}, which adds its own tunnel; turn it off to see your line itself.":
     "{route} üzerinden ölçüldü; bu kendi tünelini ekler. Hattınızın kendisini görmek için kapatın.",
 
@@ -94,7 +94,7 @@ export const measure: Record<string, string> = {
   "Internet through": "İnternet bağlantısı",
   "A VPN tunnel": "Bir VPN tüneli",
   "The router didn't answer ping.": "Router ping'e yanıt vermedi.",
-  "macOS keeps apps off the local network until allowed: turn Netwend on in System Settings, Privacy & Security, Local Network. Some routers also ignore ping.":
+  "macOS keeps apps off the local network until allowed: Turn Netwend on in System Settings, Privacy & Security, Local Network. Some routers also ignore ping.":
     "macOS, izin verilene kadar uygulamaları yerel ağdan uzak tutar: Sistem Ayarları > Gizlilik ve Güvenlik > Yerel Ağ bölümünde Netwend'i açın. Bazı router'lar da ping'i yok sayar.",
   "no ping reply": "ping yanıtı yok",
   "{received} of {sent} answered": "{sent} denemeden {received} yanıt",
@@ -102,7 +102,7 @@ export const measure: Record<string, string> = {
   "Public address": "Genel IP adresi",
   "Placed in": "Konum",
   "Cloudflare site": "Cloudflare noktası",
-  "the data centre that answered": "yanıt veren veri merkezi",
+  "the data center that answered": "yanıt veren veri merkezi",
   "Through WARP": "WARP üzerinden",
   "Yes, websites see Cloudflare's address": "Evet, web siteleri Cloudflare'in adresini görüyor",
   "No, websites see your provider's address": "Hayır, web siteleri sağlayıcınızın adresini görüyor",
@@ -112,9 +112,9 @@ export const measure: Record<string, string> = {
   "Host to measure the path to": "Yolu ölçülecek sunucu",
   "bytes reach {host} in one piece": "bayt, {host} sunucusuna tek parça halinde ulaşıyor",
   "Full-size packets get through, as on an ordinary connection.": "Tam boyutlu paketler sıradan bir bağlantıdaki gibi geçiyor.",
-  "The tunnel sets this: it wraps each packet in its own, so it carries {mtu} bytes at most. That's expected and nothing to fix.":
-    "Bunu tünel belirliyor: her paketi kendi paketinin içine sardığı için en fazla {mtu} bayt taşıyor. Bu beklenen bir durum, düzeltilecek bir şey yok.",
-  "Something on the way only carries {mtu} bytes. Larger packets are split or dropped, which some sites and games handle badly. Usually a VPN, a PPPoE line (1492) or a mobile network is the cause.":
+  "The tunnel sets this: It wraps each packet in its own, so it carries {mtu} bytes at most. That's expected and nothing to fix.":
+    "Bunu tünel belirliyor: Her paketi kendi paketinin içine sardığı için en fazla {mtu} bayt taşıyor. Bu beklenen bir durum, düzeltilecek bir şey yok.",
+  "Something on the way only carries {mtu} bytes. Larger packets are split or dropped, which some sites and games handle badly. Usually a VPN, a PPPoE line (1492), or a mobile network is the cause.":
     "Yol üzerindeki bir şey yalnızca {mtu} bayt taşıyor. Daha büyük paketler bölünüyor ya da düşürülüyor; bazı siteler ve oyunlar bunu iyi karşılamaz. Sebep genellikle bir VPN, bir PPPoE hattı (1492) ya da mobil ağdır.",
   "Pings with \"don't fragment\" set, halving the gap between sizes that pass and sizes that don't. It takes about ten pings and needs a host that answers ping.":
     "\"Parçalama\" kapalı ping'ler gönderir ve geçen boyutla geçmeyen boyut arasındaki farkı her seferinde yarıya indirir. Yaklaşık on ping sürer ve ping'e yanıt veren bir sunucu gerektirir.",

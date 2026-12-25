@@ -70,7 +70,7 @@ impl Paths {
         let dirs = || {
             dirs.as_ref().ok_or_else(|| {
                 Error::InvalidConfig(
-                    "cannot find the home directory; set the config file and data directory explicitly"
+                    "can't find the home directory; set the config file and data directory explicitly"
                         .into(),
                 )
             })

@@ -93,7 +93,7 @@ export function WarpTermsDialog({
                 {t("Cancel")}
               </Button>
               <Button variant="primary" autoFocus onClick={onAgree} disabled={busy}>
-                {busy ? t("Registering…") : t("Agree and register")}
+                {busy ? t("Registering...") : t("Agree and register")}
               </Button>
             </div>
           </motion.div>

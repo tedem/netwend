@@ -44,7 +44,7 @@ pub struct TargetCheck {
 pub struct ConnectionCheck {
     pub path: Path,
     pub targets: Vec<TargetCheck>,
-    /// `None` when WARP is not installed or its client did not answer.
+    /// `None` when WARP isn't installed or its client did not answer.
     pub warp: Option<WarpStatus>,
     /// Milliseconds since the Unix epoch.
     pub checked_at: u64,
@@ -121,7 +121,7 @@ fn explain(error: &ureq::Error) -> String {
     match error {
         ureq::Error::Timeout(_) => "No answer in time".into(),
         ureq::Error::HostNotFound => "Name not found".into(),
-        ureq::Error::ConnectionFailed => "Could not connect".into(),
+        ureq::Error::ConnectionFailed => "Couldn't connect".into(),
         ureq::Error::Io(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {
             "Connection was cut".into()
         }
