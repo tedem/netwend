@@ -250,7 +250,7 @@ impl OwnTunnel {
         }
     }
 
-    /// Whether Netwend runs the user's way out, or did and has not cleaned
+    /// Whether Netwend runs the user's way out, or did and hasn't cleaned
     /// up after it yet.
     pub fn holds(&self) -> bool {
         self.run_file.exists() || self.running.lock().unwrap().is_some()
@@ -273,8 +273,8 @@ impl OwnTunnel {
         {
             return Ok(running.relay.address());
         }
-        // The new way out is tried before anything stops, so one that does
-        // not answer leaves the way out that runs as it is.
+        // The new way out is tried before anything stops, so one that doesn't
+        // answer leaves the way out that runs as it is.
         let (upstream, wireproxy) = match exit {
             Exit::Warp => return Err("Cloudflare WARP isn't the user's own tunnel".into()),
             Exit::Proxy(proxy) => {
@@ -298,7 +298,7 @@ impl OwnTunnel {
                 (upstream, Some(pid))
             }
         };
-        // Until the record is written `stop` does not know of the new
+        // Until the record is written `stop` doesn't know of the new
         // wireproxy, so each failure up to there stops it by hand.
         if let Err(error) = self.stop() {
             if let Some(pid) = wireproxy {
@@ -491,7 +491,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// The wireproxy next to Netwend's own executable, where the app bundle
 /// puts it, or the one `NETWEND_WIREPROXY` names. An empty file is a
-/// stand-in left by a build without it, and does not count.
+/// stand-in left by a build without it, and doesn't count.
 fn find_wireproxy() -> Option<PathBuf> {
     let name = if cfg!(windows) {
         "wireproxy.exe"
@@ -653,7 +653,7 @@ mod tests {
         let own = OwnTunnel::with_exe(None, dir.path());
         let address = own.start(&exit).unwrap();
 
-        // This build has no wireproxy, so WireGuard cannot start.
+        // This build has no wireproxy, so WireGuard can't start.
         assert!(own.start(&Exit::Wireguard).is_err());
         assert!(own.holds());
         assert_eq!(own.running(), Some(address));

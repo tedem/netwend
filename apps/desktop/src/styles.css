@@ -111,7 +111,7 @@
   58%, 100% { stroke-dashoffset: 0; opacity: 0; }
 }
 
-/* Light running along a fibre on the connection path. */
+/* Light running along a fiber on the connection path. */
 .fibre-pulse {
   left: -15%;
   animation-name: fibre-run;

@@ -67,7 +67,7 @@ impl<A: NetworkAdapter> Engine<A> {
         };
         if let Err(error) = applied {
             if self.policy.is_none() {
-                // Best effort: the original error is the one worth reporting.
+                // Best effort: The original error is the one worth reporting.
                 let _ = self.adapter.clear();
             }
             return Err(error);
@@ -83,7 +83,7 @@ impl<A: NetworkAdapter> Engine<A> {
     }
 
     /// Stops the engine and returns the system to direct connections.
-    /// Stopping a stopped engine is not an error.
+    /// Stopping a stopped engine isn't an error.
     pub fn stop(&mut self) -> Result<&EngineState> {
         self.adapter.clear()?;
         self.state = EngineState::Stopped;

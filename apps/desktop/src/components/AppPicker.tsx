@@ -6,7 +6,7 @@ import { errorMessage } from "../api";
 import { t } from "../i18n";
 import type { Backend, InstalledApp } from "../types";
 
-/** A centred dialog over a dimmed window. Escape and the backdrop close it. */
+/** A centered dialog over a dimmed window. Escape and the backdrop close it. */
 export function Dialog({
   open,
   title,
@@ -63,7 +63,7 @@ export function Dialog({
   );
 }
 
-/** First letter on a colour picked from the name, standing in for the app's icon. */
+/** First letter on a color picked from the name, standing in for the app's icon. */
 function Monogram({ name }: { name: string }) {
   const hue = [...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360;
   return (

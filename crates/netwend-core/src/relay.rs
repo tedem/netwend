@@ -21,8 +21,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HEAD_LIMIT: usize = 16 * 1024;
 /// Where a test connection goes to see that the other proxy carries traffic.
 const PROBE: (&str, u16) = ("www.cloudflare.com", 443);
-/// Sends the test connection to another `host:port`, for development: a
-/// WireGuard server that cannot reach the internet still has a port to try.
+/// Sends the test connection to another `host:port`, for development: A
+/// WireGuard server that can't reach the internet still has a port to try.
 pub const PROBE_ENV: &str = "NETWEND_TUNNEL_PROBE";
 
 /// A running relay. Dropping it stops it; connections already open run
@@ -291,7 +291,7 @@ fn http_connect(
     let status = answer.lines().next().unwrap_or_default().trim();
     match status.split(' ').nth(1) {
         Some("200") => Ok(()),
-        // 407 is the standard answer; some proxies send 401.
+        // The standard answer is 407; some proxies send 401.
         Some("407" | "401") => Err(refused("the proxy refused the username or password")),
         _ => Err(refused(format!("the proxy answered {status}"))),
     }

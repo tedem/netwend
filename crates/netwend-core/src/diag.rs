@@ -1,5 +1,5 @@
 //! Network measurements. Each one says exactly what it measures, because a
-//! number without its method is not a diagnosis.
+//! number without its method isn't a diagnosis.
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::thread;
@@ -70,16 +70,16 @@ pub struct LatencyReport {
     pub sent: usize,
     pub connected: usize,
     pub stats: Option<LatencyStats>,
-    /// Why the test could not run, or why the last failed attempt failed.
+    /// Why the test couldn't run, or why the last failed attempt failed.
     pub error: Option<String>,
 }
 
 /// Measures how long a TCP connection to `host` takes to open.
 ///
 /// This is the time for one round trip plus connection setup on both ends. It
-/// is not ICMP ping: it needs no special privileges, and it only works against
+/// isn't ICMP ping: It needs no special privileges, and it only works against
 /// a port that accepts connections. The name is resolved once, up front, so
-/// DNS time is not part of any sample.
+/// DNS time isn't part of any sample.
 pub fn tcp_latency(host: &str, options: &LatencyOptions) -> LatencyReport {
     let mut report = LatencyReport {
         host: host.to_owned(),
@@ -135,7 +135,7 @@ pub struct Probe {
 }
 
 /// Opens one TCP connection to `host` and times it, as [`tcp_latency`] does
-/// for each of its attempts. Name resolution happens first and is not timed.
+/// for each of its attempts. Name resolution happens first and isn't timed.
 pub fn probe(host: &str, port: u16, timeout: Duration) -> Probe {
     let mut probe = Probe {
         host: host.to_owned(),

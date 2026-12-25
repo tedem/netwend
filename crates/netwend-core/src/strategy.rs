@@ -1,5 +1,5 @@
 //! DPI strategies: how the first bytes of a connection are reshaped so that
-//! equipment inspecting single packets cannot read the server name.
+//! equipment inspecting single packets can't read the server name.
 //!
 //! Everything here is pure byte manipulation. It is shared by every adapter.
 
@@ -13,7 +13,7 @@ pub enum Strategy {
     /// Re-frame the TLS ClientHello as two TLS records, cut in the middle of
     /// the server name. The bytes on the wire change, but it is still valid
     /// TLS. The default: equipment that reassembles TCP segments before
-    /// looking still does not see the name in one record.
+    /// looking still doesn't see the name in one record.
     #[default]
     TlsRecordSplit,
     /// Send the ClientHello unchanged, as two TCP segments cut in the middle
@@ -103,7 +103,7 @@ pub fn offers_tls13(data: &[u8]) -> bool {
 }
 
 /// Splits `data`, the first bytes a client sends, into the pieces to write
-/// one at a time. Anything that is not a ClientHello comes back untouched.
+/// one at a time. Anything that isn't a ClientHello comes back untouched.
 pub fn segments(strategy: Strategy, data: &[u8]) -> Vec<Vec<u8>> {
     if !is_client_hello(data) || data.len() < 2 {
         return vec![data.to_vec()];

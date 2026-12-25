@@ -226,7 +226,7 @@ fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
 const WEBSITE: &str = "https://tedem.dev";
 
 /// Opens the maker's website in the default browser. The address is fixed
-/// here, so the page cannot open anything else.
+/// here, so the page can't open anything else.
 #[tauri::command]
 fn open_website() -> Result<(), String> {
     open_in_browser(WEBSITE)
@@ -323,14 +323,14 @@ fn open_in_browser(url: &str) -> Result<(), String> {
 }
 
 /// Set once the window has answered what to do with the apps that are open
-/// through the route, so the quit that follows is not asked again.
+/// through the route, so the quit that follows isn't asked again.
 static QUIT_ANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Set while the window is asking. A second quit meanwhile goes ahead, so a
-/// window that cannot ask never keeps Netwend from quitting.
+/// window that can't ask never keeps Netwend from quitting.
 static QUIT_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The question was dismissed: the next quit asks again.
+/// The question was dismissed: The next quit asks again.
 #[tauri::command]
 fn cancel_quit() {
     QUIT_ASKED.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -349,8 +349,8 @@ fn quit(app: tauri::AppHandle, backend: State<'_, Backend>, restart: bool) {
 }
 
 /// Whether a quit goes ahead. With apps open through the running route it
-/// waits: the window comes forward and asks about them first, since they
-/// cannot connect once Netwend is gone.
+/// waits: The window comes forward and asks about them first, since they
+/// can't connect once Netwend is gone.
 fn may_quit(app: &tauri::AppHandle) -> bool {
     if QUIT_ANSWERED.load(std::sync::atomic::Ordering::SeqCst) {
         return true;
@@ -547,7 +547,7 @@ pub fn run() {
             tray::install(app.handle(), language)?;
             // A stop that a crash or a shutdown cut short left this
             // computer's proxy settings pointing at a tunnel that is gone:
-            // put them back now, without waiting for the window.
+            // Put them back now, without waiting for the window.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let _ = handle.state::<Backend>().snapshot();

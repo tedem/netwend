@@ -83,7 +83,7 @@ function onTitle(snapshot: Snapshot, profile: Profile | undefined): string {
  * Reads the latest check against what runs. `pending` is set while a start or
  * stop runs. Netwend is about the whole connection, so the wider internet is
  * what counts, except while Discord's own profile runs. Without Discord
- * (`withDiscord` false), Discord is not mentioned at all.
+ * (`withDiscord` false), Discord isn't mentioned at all.
  */
 export function status(snapshot: Snapshot, check: ConnectionCheck | null, pending: string | null, withDiscord = true): Status {
   const profile = activeProfile(snapshot);

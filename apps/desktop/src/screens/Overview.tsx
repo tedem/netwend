@@ -145,7 +145,7 @@ export function Overview(props: Props) {
   const live = choiceOf(running, targets);
   const [picking, setPicking] = useState<{ startAfter: boolean } | null>(null);
 
-  // Not everyone uses Discord: it is offered only where it is there.
+  // Not everyone uses Discord: It is offered only where it is there.
   const { withDiscord } = props;
   const offered = withDiscord ? choices : choices.filter((item) => item.choice !== "discord");
 
@@ -643,7 +643,7 @@ function PathNode({
 }
 
 /**
- * A stretch of the path, drawn as a fibre: a fine core with a soft glow.
+ * A stretch of the path, drawn as a fiber: a fine core with a soft glow.
  * While traffic flows, pulses of light run along it; during a check a
  * brighter pulse in iris does.
  */

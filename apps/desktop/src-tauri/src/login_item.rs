@@ -82,7 +82,7 @@ impl LoginItem {
             ]),
         );
         agent.insert("RunAtLoad".into(), true.into());
-        // Once at login; a Netwend that ends is not opened again.
+        // Once at login; a Netwend that ends isn't opened again.
         agent.insert("KeepAlive".into(), false.into());
         agent.insert("ProcessType".into(), "Background".into());
         let mut text = Vec::new();
@@ -139,7 +139,7 @@ mod tests {
             written
         );
 
-        // The app moved: the item follows it.
+        // The app moved: The item follows it.
         let moved = LoginItem::at(
             dir.path(),
             "/Users/me/Applications/Netwend.app/netwend".into(),

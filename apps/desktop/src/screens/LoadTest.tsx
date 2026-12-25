@@ -112,7 +112,7 @@ function Phases({ samples, running }: { samples: LoadSample[]; running: boolean 
 const WIDTH = 640;
 const HEIGHT = 120;
 
-/** Every sample as a dot, coloured by phase, on a shared time axis. */
+/** Every sample as a dot, colored by phase, on a shared time axis. */
 function Scatter({ samples }: { samples: LoadSample[] }) {
   const total = (LENGTHS.idle + LENGTHS.download + LENGTHS.upload) * 1000;
   const end = Math.max(total, samples[samples.length - 1]?.atMs ?? 0);

@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(names, ["Netwend"]);
         assert_eq!(fs::read_to_string(dir.join("state.json")).unwrap(), "kept");
 
-        // Already right: nothing changes.
+        // Already right: Nothing changes.
         fix_case(&dir);
         assert!(dir.join("state.json").exists());
     }
@@ -181,7 +181,7 @@ mod tests {
         save_state(&path, &running).unwrap();
         assert_eq!(live_state(&path), running);
 
-        // Port 0 never accepts a connection. A freed port would not do: tests
+        // Port 0 never accepts a connection. A freed port wouldn't do: tests
         // run in parallel, and another one may bind it straight away.
         let dead = EngineState::Running {
             profile: "everything".into(),

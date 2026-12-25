@@ -17,7 +17,7 @@ interface Props {
   backend: Backend;
   check: ConnectionCheck | null;
   checking: boolean;
-  /** Discord is installed, or has a profile: its check is shown only then. */
+  /** Discord is installed, or has a profile: Its check is shown only then. */
   withDiscord: boolean;
   onCheck(): void;
   onSnapshot(snapshot: Snapshot): void;
@@ -501,7 +501,7 @@ const caches: { id: NetworkCache; title: string; hint: string }[] = [
   },
 ];
 
-/** Clears the operating system's network caches. Nothing needs undoing: they fill again on their own. */
+/** Clears the operating system's network caches. Nothing needs undoing: They fill again on their own. */
 export function ClearCaches({ backend }: { backend: Backend }) {
   const [chosen, setChosen] = useState<NetworkCache[]>(["dns"]);
   const [busy, setBusy] = useState(false);
@@ -629,7 +629,7 @@ function ConfirmClear({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  // On the page itself: the screen around it is animated, which would pin a fixed layer to the screen, not the window.
+  // On the page itself: The screen around it is animated, which would pin a fixed layer to the screen, not the window.
   return createPortal(
     <AnimatePresence>
       {open && (

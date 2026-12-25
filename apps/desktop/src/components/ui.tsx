@@ -174,7 +174,7 @@ export function AnimatedNumber({ value, suffix = "" }: { value: number; suffix?:
   return <motion.span className="tabular">{text}</motion.span>;
 }
 
-/** A dot in a state colour; `pulse` breathes a ring around it. */
+/** A dot in a state color; `pulse` breathes a ring around it. */
 export function StatusDot({ color, pulse = false, size = 8 }: { color: string; pulse?: boolean; size?: number }) {
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }} aria-hidden>
@@ -249,7 +249,7 @@ const MARK_ROUTE = "M7.5 16.6V10.3Q7.5 7.6 9.4 9.6L14.6 15Q16.5 17 16.5 14.3V7.4
 /**
  * Netwend's mark: an N drawn as one route, leaving an open node and arriving
  * at a lit one. With `live`, a pulse of light runs along it like light down a
- * fibre.
+ * fiber.
  */
 export function Logomark({ className, live = false }: { className?: string; live?: boolean }) {
   const id = useId().replace(/:/g, "");

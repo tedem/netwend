@@ -14,7 +14,7 @@ export const palette = {
   fg3: "var(--color-fg-3)",
   /** The logo tile's ink, dark in both appearances. */
   ink: "#0d121b",
-  /** Iris: the one action that matters on a screen, and Netwend's own colour. */
+  /** Iris: the one action that matters on a screen, and Netwend's own color. */
   accent: "#8b9dff",
   /** Tide: where a route leaves from, paired with iris in the mark. */
   tide: "#5eead4",

@@ -3,9 +3,9 @@ import type { Phase } from "../status";
 import { palette } from "../palette";
 
 /**
- * The living signal: a fibre-optic cable. It comes in from the right in a dark
+ * The living signal: a fiber-optic cable. It comes in from the right in a dark
  * jacket, ends in a metal ferrule, and its glass strands fan out to the left,
- * each at its own depth: far strands are soft and dim, near ones sharp, with a
+ * each at its own depth: Far strands are soft and dim, near ones sharp, with a
  * glint along the glass. Light runs inside the strands and blooms at their
  * tips. The light follows the connection.
  *
@@ -257,7 +257,7 @@ export function Signal({ phase, scanning, className }: { phase: Phase; scanning:
 
       context.globalCompositeOperation = "lighter";
 
-      // Pulses inside the strands: a hot core in a coloured bloom.
+      // Pulses inside the strands: a hot core in a colored bloom.
       for (const pulse of pulses) {
         const strand = strands[pulse.strand];
         const z = strand.z;

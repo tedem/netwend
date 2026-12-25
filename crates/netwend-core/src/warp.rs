@@ -73,7 +73,7 @@ struct Restore {
 pub struct Warp {
     cli: Option<PathBuf>,
     restore_file: PathBuf,
-    /// Netwend's own client, used for chosen apps when the WARP app is not
+    /// Netwend's own client, used for chosen apps when the WARP app isn't
     /// installed, and for the whole internet through the system proxy.
     builtin: Builtin,
     /// This computer's proxy settings, pointed at the built-in client while
@@ -109,7 +109,7 @@ impl Warp {
         &self.own
     }
 
-    /// Whether WARP can carry `scope` here: the WARP app carries both, the
+    /// Whether WARP can carry `scope` here: The WARP app carries both, the
     /// built-in client only chosen apps.
     pub fn available_for(&self, scope: Scope) -> bool {
         self.installed() || (scope == Scope::Apps && self.builtin.available())
@@ -137,7 +137,7 @@ impl Warp {
     }
 
     /// Starts Netwend Tunnel going out through `exit`. The other kind keeps
-    /// running until [`Self::stop_other`], so a way out that does not
+    /// running until [`Self::stop_other`], so a way out that doesn't
     /// answer leaves the running route as it is. Returns where its HTTP
     /// proxy listens.
     fn start_exit(&self, exit: &Exit) -> Result<SocketAddr, String> {
@@ -148,7 +148,7 @@ impl Warp {
         }
     }
 
-    /// Stops the kind of Netwend Tunnel that `exit` does not use.
+    /// Stops the kind of Netwend Tunnel that `exit` doesn't use.
     fn stop_other(&self, exit: &Exit) -> Result<(), String> {
         if *exit == Exit::Warp {
             self.own.stop()
@@ -171,7 +171,7 @@ impl Warp {
     }
 
     /// Runs `start`, which starts Netwend Tunnel, with the WARP app put back
-    /// as Netwend found it: the tunnel connects to Cloudflare itself, not
+    /// as Netwend found it: The tunnel connects to Cloudflare itself, not
     /// through the app. When `start` fails, the app carries what it carried
     /// before again.
     fn in_place_of_app<T>(&self, start: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
@@ -288,14 +288,14 @@ impl Warp {
 
     /// Connects WARP for `scope`, saving what to undo the first time. What
     /// carried the route before stops only once WARP has connected. Fails if
-    /// WARP has not connected within a few seconds, and then puts WARP back
+    /// WARP hasn't connected within a few seconds, and then puts WARP back
     /// as it was before the call; should that fail too, the record stays, so
     /// `turn_off` can still do it.
     pub fn turn_on_for(&self, scope: Scope) -> Result<WarpStatus, String> {
         let Some(cli) = self.cli.as_ref() else {
             if scope == Scope::Apps && self.builtin.available() {
                 self.builtin.start()?;
-                // Only the chosen apps from here on: the proxy settings go
+                // Only the chosen apps from here on: The proxy settings go
                 // back, in case the whole internet went through the tunnel.
                 self.system_proxy.restore()?;
                 self.own.stop()?;
@@ -328,7 +328,7 @@ impl Warp {
         }
         let connected = self.connect_app(cli, wanted);
         if connected.is_err() {
-            // Best effort: why WARP did not connect is the error to report.
+            // Best effort: why WARP didn't connect is the error to report.
             if fresh {
                 let _ = self.restore_app();
             } else if wanted.is_some() {
@@ -388,12 +388,12 @@ impl Warp {
             return Ok(());
         };
         let Some(cli) = self.cli.as_ref() else {
-            // The built-in client was asked for by name: the WARP app may
+            // The built-in client was asked for by name: The WARP app may
             // well be there, so its record stays.
             if builtin_forced() {
                 return Err(NOT_INSTALLED.into());
             }
-            // The WARP app is gone, and its settings with it: nothing is
+            // The WARP app is gone, and its settings with it: Nothing is
             // left to put back, and a record that stayed would keep every
             // stop from finishing.
             return fs::remove_file(&self.restore_file).map_err(|error| error.to_string());
@@ -651,7 +651,7 @@ esac
         let dir = tempfile::tempdir().unwrap();
         let warp = Warp::with_cli(fake_cli(dir.path(), "dot"), dir.path());
         // Netwend Tunnel's record, as the Proxy route leaves it; the process
-        // id is not a running client's.
+        // id isn't a running client's.
         let run_file = dir.path().join("warp-builtin.json");
         fs::write(&run_file, r#"{"pid":4000000,"port":9,"http":true}"#).unwrap();
         assert!(warp.has_pending_restore());

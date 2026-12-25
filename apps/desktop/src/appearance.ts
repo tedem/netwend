@@ -29,7 +29,7 @@ export function useAppearance(settings: AppSettings | null): "light" | "dark" {
     root.style.setProperty("--grain", String((settings?.grainStrength ?? 20) / 100));
   }, [resolved, settings?.grain, settings?.grainStrength]);
 
-  // The window itself: its title bar buttons and the colour behind the page.
+  // The window itself: its title bar buttons and the color behind the page.
   useEffect(() => {
     if (!isTauri()) return;
     void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {

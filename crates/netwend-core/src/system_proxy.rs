@@ -11,7 +11,7 @@
 //! macOS's own password dialog asks.
 //!
 //! On Windows the settings are the current user's Internet Settings in the
-//! registry, which Windows' own connections, most browsers and many apps
+//! registry, which Windows's own connections, most browsers, and many apps
 //! follow. Netwend saves `ProxyEnable` and `ProxyServer`, points them at the
 //! tunnel, and tells Windows they changed; no administrator is needed.
 
@@ -94,7 +94,7 @@ impl SystemProxy {
         cfg!(any(target_os = "macos", windows))
     }
 
-    /// Whether Netwend changed the settings and has not put them back yet.
+    /// Whether Netwend changed the settings and hasn't put them back yet.
     pub fn pending(&self) -> bool {
         self.restore_path.exists()
     }
@@ -112,7 +112,7 @@ impl SystemProxy {
     }
 
     /// Points the active service's web and secure web proxies at `proxy`,
-    /// and with it every service Netwend changed before and has not put
+    /// and with it every service Netwend changed before and hasn't put
     /// back.
     pub fn set(&self, proxy: SocketAddr) -> Result<(), String> {
         if cfg!(windows) {
@@ -161,7 +161,7 @@ impl SystemProxy {
     }
 
     /// Points the service the default route uses now at `proxy`, when
-    /// Netwend's change is in place and that service is not part of it yet:
+    /// Netwend's change is in place and that service isn't part of it yet:
     /// the computer moved to another network, such as from Wi-Fi to a cable.
     /// Never asks for an administrator. Returns whether a service was added.
     pub fn follow(&self, proxy: SocketAddr) -> Result<bool, String> {
@@ -246,7 +246,7 @@ impl SystemProxy {
     }
 
     /// The names of this computer's network services, or `None` when they
-    /// cannot be listed.
+    /// can't be listed.
     fn services(&self) -> Option<Vec<String>> {
         let order = run(&self.networksetup, &["-listnetworkserviceorder".into()]).ok()?;
         // `(1) Wi-Fi`, then `(Hardware Port: Wi-Fi, Device: en0)`.
@@ -259,13 +259,13 @@ impl SystemProxy {
     }
 
     /// Whether this computer still has a network service named `service`.
-    /// When that cannot be told, it counts as there.
+    /// When that can't be told, it counts as there.
     fn exists(&self, service: &str) -> bool {
         self.services()
             .is_none_or(|names| names.iter().any(|name| name == service))
     }
 
-    /// For a record that is there but cannot be read: what the services had
+    /// For a record that is there but can't be read: what the services had
     /// is lost, but not that Netwend pointed them at a tunnel on this
     /// computer, which is gone or no longer meant for them when this is
     /// called. Turns off every web and secure web proxy that still points
@@ -296,7 +296,7 @@ impl SystemProxy {
 
     /// Puts back what every changed service had before Netwend changed it.
     /// Does nothing when there is no change of Netwend's. A service that
-    /// could not be put back stays in the record, for the next call.
+    /// couldn't be put back stays in the record, for the next call.
     pub fn restore(&self) -> Result<(), String> {
         if cfg!(windows) {
             return self.restore_windows();
@@ -344,7 +344,7 @@ impl SystemProxy {
             ),
         ] {
             // The old server goes back even when it was off or there was
-            // none, so the tunnel's address does not stay behind. Setting it
+            // none, so the tunnel's address doesn't stay behind. Setting it
             // turns the proxy on, so its state comes after.
             commands.push(vec![
                 set.to_owned(),
@@ -437,7 +437,7 @@ impl SystemProxy {
     }
 
     /// Writes the record whole or not at all: one cut short, by a crash or
-    /// a full disk, could not be read, and what was there would be lost.
+    /// a full disk, couldn't be read, and what was there would be lost.
     fn write_record(&self, text: &str) -> Result<(), String> {
         crate::config::write_atomic(&self.restore_path, text.as_bytes())
             .map_err(|error| error.to_string())
@@ -481,8 +481,8 @@ impl SystemProxy {
                 .as_deref()
                 .is_some_and(|server| server.starts_with(&format!("http={TUNNEL_HOST}:")))
         {
-            // The record cannot be read, so what was there is lost. The
-            // tunnel the settings point at is gone: turn the proxy off, so
+            // The record can't be read, so what was there is lost. The
+            // tunnel the settings point at is gone: Turn the proxy off, so
             // connections go out again.
             self.write_windows(&SavedWindowsProxy {
                 enabled: false,
@@ -659,7 +659,7 @@ mod tests {
             on.contains("-Name ProxyServer -Value 'http=127.0.0.1:41234;https=127.0.0.1:41234'")
         );
         assert!(on.contains("InternetSetOption([IntPtr]::Zero, 39"));
-        // Nothing there before: the value goes away again.
+        // Nothing there before: The value goes away again.
         let off = windows_write_script(&SavedWindowsProxy {
             enabled: false,
             server: None,
