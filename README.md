@@ -1,6 +1,6 @@
 # Netwend
 
-![Netwend: see how your connection behaves, with latency, bufferbloat, route and DNS tests and WARP profiles for macOS and Windows](.github/assets/banner.jpg)
+![Netwend: See how your connection behaves on macOS and Windows](.github/assets/social-preview.png)
 
 Network performance and diagnostics for macOS and Windows: measure, report,
 suggest. Netwend shows how your connection behaves (latency, jitter, loss,

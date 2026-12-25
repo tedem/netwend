@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26345f"/><stop offset="1" stop-color="#0a0f1c"/></linearGradient>
+    <radialGradient id="arrive" cx=".7" cy=".26" r=".6"><stop offset="0" stop-color="#8b9dff" stop-opacity=".5"/><stop offset="1" stop-color="#8b9dff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="leave" cx=".28" cy=".72" r=".5"><stop offset="0" stop-color="#5eead4" stop-opacity=".28"/><stop offset="1" stop-color="#5eead4" stop-opacity="0"/></radialGradient>
+    <linearGradient id="route" x1="352" y1="676" x2="672" y2="348" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5eead4"/><stop offset=".55" stop-color="#7fb8f0"/><stop offset="1" stop-color="#8b9dff"/></linearGradient>
+    <linearGradient id="rim" x1=".15" y1="0" x2=".85" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/></linearGradient>
+    <linearGradient id="chip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".26"/><stop offset="1" stop-color="#fff" stop-opacity=".14"/></linearGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+    <clipPath id="disc"><circle cx="948" cy="320" r="236"/></clipPath>
+    <clipPath id="under"><rect x="798.0" y="432" width="300" height="76" rx="38.0"/></clipPath>
+  </defs>
+  <rect width="1280" height="640" fill="#000"/>
+  <g id="view" clip-path="url(#disc)">
+    <rect x="712" y="84" width="472" height="472" fill="url(#tile)"/>
+    <rect x="712" y="84" width="472" height="472" fill="url(#arrive)"/>
+    <rect x="712" y="84" width="472" height="472" fill="url(#leave)"/>
+    <g transform="translate(661.3 -18.7) scale(0.56)"><path d="M352 676V440Q352 348 416 414L608 610Q672 676 672 584V348" fill="none" stroke="url(#route)" stroke-width="70" stroke-linecap="round" stroke-linejoin="round"/><circle cx="352" cy="676" r="50" fill="#0d1322" stroke="#5eead4" stroke-width="24"/><circle cx="672" cy="348" r="96" fill="#8b9dff" fill-opacity=".22"/><circle cx="672" cy="348" r="50" fill="#eef1ff"/></g>
+  </g>
+  <circle cx="948" cy="320" r="234.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <rect x="798.0" y="444" width="300" height="76" rx="38.0" fill="#000" opacity=".45" filter="url(#soft)"/>
+  <g clip-path="url(#under)"><use href="#view" filter="url(#soft)"/><rect x="798.0" y="432" width="300" height="76" fill="#0a1022" opacity=".6"/></g>
+  <rect x="799.0" y="433" width="298" height="74" rx="37.0" fill="url(#chip)" stroke="url(#rim)" stroke-width="2"/>
+  <text x="948" y="482.0" font-size="34" font-weight="600" text-anchor="middle" fill="#fff" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">12 ms</text>
+  <text x="90" y="304" font-size="140" font-weight="600" letter-spacing="-5" fill="#fff" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Netwend</text>
+  <text x="96" y="396" font-size="36" font-weight="500" letter-spacing="-.6" fill="#a1a1a6" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">See how your connection</text>
+  <text x="96" y="444" font-size="36" font-weight="500" letter-spacing="-.6" fill="#a1a1a6" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">behaves on macOS and Windows.</text>
+</svg>
