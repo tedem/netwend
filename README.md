@@ -238,8 +238,11 @@ or Off the first time, and offers five routes:
   service, on Windows the current user's proxy settings. Voice keeps
   connecting directly. What was there is kept in `system-proxy-restore.json`
   and goes back when you disconnect, quit, or after a crash the next time
-  Netwend opens. macOS may ask for an administrator password; Windows
-  doesn't. On macOS each network has proxy settings of its own, so when the
+  Netwend opens. A shutdown can cut Netwend off before it is done, so on
+  macOS the Proxy route adds a login item that puts the settings back at the
+  next login, without a window, and does nothing when nothing is left.
+  macOS may ask for an administrator password; Windows doesn't. On macOS
+  each network has proxy settings of its own, so when the
   computer moves to another one, such as from Wi-Fi to a cable, Netwend
   points that one at the tunnel too within a few seconds, and puts each back
   when you disconnect. It does so only where no password is needed; the
@@ -336,13 +339,16 @@ Netwend writes only to its own folders: on macOS
 `~/Library/Application Support/Netwend` (config, state, Netwend Tunnel's WARP registration and your WireGuard configuration, the undo records of WARP, DNS and the proxy settings)
 and, from earlier versions that opened Discord in a browser window,
 `~/Library/Caches/Netwend`; on Windows `%APPDATA%\Netwend\config` and
-`%LOCALAPPDATA%\Netwend\data`. It changes system settings only when you ask:
+`%LOCALAPPDATA%\Netwend\data`. On macOS the Proxy route also adds a login
+item, `~/Library/LaunchAgents/com.netwend.desktop.restore.plist`. It changes
+system settings only when you ask:
 the DNS servers, and the proxy settings while the Proxy route is on, each
 recorded and put back. The WARP profile changes WARP's own settings and puts
 them back.
 
 **Diagnostics → Remove Netwend's files** lists those folders with their sizes
-and deletes them after you confirm. It stops the running profile first, and
+and deletes them with the login item after you confirm. It stops the running
+profile first, and
 refuses while the WARP profile or a DNS change still has settings to put back. The app itself
 is not removed.
 
