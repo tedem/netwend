@@ -19,7 +19,7 @@ use crate::diag::{self, LatencyStats};
 pub struct Interface {
     /// The system's name for it, such as `en1`.
     pub name: String,
-    /// `Wi-Fi`, `Ethernet` or what the system calls it.
+    /// `Wi-Fi`, `Ethernet`, or what the system calls it.
     pub kind: String,
     pub mtu: Option<u32>,
     pub ipv4: Option<String>,
@@ -496,14 +496,14 @@ pub struct PublicInfo {
     pub ip: Option<String>,
     /// Country code, as Cloudflare places the address.
     pub country: Option<String>,
-    /// The Cloudflare data centre that answered, such as `IST`.
+    /// The Cloudflare data center that answered, such as `IST`.
     pub colo: Option<String>,
     /// Whether the request arrived through WARP.
     pub warp: Option<bool>,
     pub error: Option<String>,
 }
 
-/// Asks Cloudflare's trace page which address and data centre it sees. One
+/// Asks Cloudflare's trace page which address and data center it sees. One
 /// request to 1.1.1.1 over HTTPS with the system's curl, which macOS and
 /// Windows 10 and later both have; nothing about this computer is sent.
 pub fn public_info(timeout: Duration) -> PublicInfo {

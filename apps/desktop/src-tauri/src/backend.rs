@@ -33,7 +33,7 @@ pub struct Backend {
     /// app is open, and quitting turns a WARP profile off.
     engine: Mutex<Engine<ProxyAdapter>>,
     /// Apps opened through a route that has since stopped, each with the
-    /// proxy it was given: they cannot connect until started again.
+    /// proxy it was given: They can't connect until started again.
     left_behind: Mutex<Vec<(String, PathBuf, String)>>,
     /// Puts the proxy settings back at login when a shutdown cut a stop
     /// short; macOS only.
@@ -51,7 +51,7 @@ pub struct Snapshot {
     /// Whether Cloudflare WARP's client is installed, for WARP profiles.
     warp_installed: bool,
     /// Whether Netwend's built-in WARP client is here, for WARP profiles
-    /// with chosen apps when the WARP app is not installed.
+    /// with chosen apps when the WARP app isn't installed.
     warp_builtin: bool,
     /// Whether the built-in client has a WARP registration.
     warp_registered: bool,
@@ -206,7 +206,7 @@ impl Backend {
             return Ok(());
         }
         let mut config = Config::load_or_default(&self.paths.config)?;
-        // A profile for chosen apps on WARP does not count: the Overview
+        // A profile for chosen apps on WARP doesn't count: The Overview
         // needs one for the whole computer.
         let has_warp = config.profiles.contains_key(WARP_PROFILE)
             || config
@@ -237,7 +237,7 @@ impl Backend {
         let config = Config::load_or_default(&self.paths.config)?;
         // Read the state file only while holding the engine, so a start or
         // stop in progress (the built-in WARP client takes seconds to start)
-        // has saved its state first, and is not mistaken for the CLI's doing.
+        // has saved its state first, and isn't mistaken for the CLI's doing.
         let mut engine = self.engine.lock().unwrap();
         let mut on_disk = live_state(&self.paths.state);
         // Netwend stopped without putting the proxy settings back, such as
@@ -277,7 +277,7 @@ impl Backend {
         drop(engine);
         // This computer's proxy settings changed: should a shutdown cut
         // their stop short, the next login puts them back. The route runs
-        // without it, as before, if it cannot be written.
+        // without it, as before, if it can't be written.
         if let Some(item) = &self.login_item
             && self.warp().tunnels_everything()
         {
@@ -357,7 +357,7 @@ impl Backend {
         crate::apps::restart_direct(&apps)
     }
 
-    /// Called when the app quits: the proxy goes away with the process, so
+    /// Called when the app quits: The proxy goes away with the process, so
     /// the state file must not keep claiming it runs.
     pub fn shut_down(&self) {
         let mut engine = self.engine.lock().unwrap();
@@ -371,7 +371,7 @@ impl Backend {
     /// Netwend Tunnel, points the network this computer has moved to at it
     /// too. Holds the engine, so it never crosses a start or a stop.
     /// Returns whether that network refused, such as for want of an
-    /// administrator: its traffic then goes out directly.
+    /// administrator: Its traffic then goes out directly.
     pub fn follow_network(&self) -> bool {
         let engine = self.engine.lock().unwrap();
         let EngineState::Running {
@@ -697,7 +697,7 @@ impl Backend {
     }
 
     /// Stops the engine and deletes every folder `stored_data` lists. The app
-    /// itself is not touched: it carries on with default settings.
+    /// itself isn't touched: It carries on with default settings.
     pub fn remove_data(&self) -> CommandResult {
         if self.dns_settings().restore_pending() {
             // Deleting the record would lose the DNS servers to go back to.
@@ -822,7 +822,7 @@ fn app_rules(paths: &[String]) -> Result<Vec<AppRule>, CommandError> {
 }
 
 /// `name`, or where an app in `rules` already has it, `name` with the
-/// folder of `executable` added: a profile names each app once, and two
+/// folder of `executable` added: A profile names each app once, and two
 /// copies of one app are told apart by where they are.
 fn name_of_its_own(name: &str, executable: &Path, rules: &[AppRule]) -> String {
     let taken = |name: &str| rules.iter().any(|rule| rule.name == name);
@@ -1124,7 +1124,7 @@ executable = "/nonexistent/Discord.app"
         let dir = tempfile::tempdir().unwrap();
         let backend = backend(dir.path());
         backend.start(Some("chat")).unwrap();
-        // The app is not installed in the test, so it is reported, not started.
+        // The app isn't installed in the test, so it is reported, not started.
         let launched = backend.launch_apps(false).unwrap();
         assert_eq!(launched.len(), 1);
         assert_eq!(launched[0].name, "Discord");
@@ -1310,7 +1310,7 @@ executable = "/nonexistent/Discord.app"
         assert_eq!(backend.remove_data().unwrap_err().code, 3);
         assert!(window.exists());
 
-        // A lock left behind by a crash does not block.
+        // A lock left behind by a crash doesn't block.
         fs::remove_file(&lock).unwrap();
         std::os::unix::fs::symlink("host-999999999", &lock).unwrap();
         backend.remove_data().unwrap();

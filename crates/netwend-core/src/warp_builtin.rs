@@ -1,4 +1,4 @@
-//! Netwend's built-in WARP client, for when Cloudflare's WARP app is not
+//! Netwend's built-in WARP client, for when Cloudflare's WARP app isn't
 //! installed. It runs usque (github.com/Diniboy1123/usque, MIT), an open
 //! source client for WARP's MASQUE protocol, as a separate process that serves
 //! an HTTP proxy on 127.0.0.1. Apps of a profile are pointed at it, as they are
@@ -210,7 +210,7 @@ pub(crate) const NOT_REGISTERED: &str = "Netwend Tunnel needs a WARP registratio
 
 /// The usque next to Netwend's own executable, where the app bundle puts it,
 /// or the one `NETWEND_USQUE` names. An empty file is a stand-in left by a
-/// build without it, and does not count.
+/// build without it, and doesn't count.
 fn find_exe() -> Option<PathBuf> {
     let name = if cfg!(windows) { "usque.exe" } else { "usque" };
     let candidates = std::env::var_os(EXE_ENV)
@@ -237,7 +237,7 @@ pub(crate) fn free_port() -> Result<u16, String> {
 
 /// Waits until `child` listens at `address`. The port was free when it was
 /// picked, but another program may take it before `child` does: `child`
-/// then ends, and an answer from that port is not its own. So a `child`
+/// then ends, and an answer from that port isn't its own. So a `child`
 /// that has ended never counts as started, whoever answers.
 pub(crate) fn wait_until_listening(
     address: SocketAddr,
@@ -250,7 +250,7 @@ pub(crate) fn wait_until_listening(
             return Err("Netwend Tunnel didn't start".into());
         }
         if listens {
-            // A client that could not take the port needs a moment to end.
+            // A client that couldn't take the port needs a moment to end.
             thread::sleep(Duration::from_millis(300));
             return match child.try_wait() {
                 Ok(None) => Ok(()),
@@ -507,7 +507,7 @@ esac
 
     #[test]
     fn a_port_someone_else_answers_is_not_the_client() {
-        // Another program holds the port; the client could not take it and
+        // Another program holds the port; the client couldn't take it and
         // has ended.
         let other = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let address = other.local_addr().unwrap();
@@ -527,7 +527,7 @@ esac
     fn a_stale_record_is_cleared_without_touching_other_processes() {
         let dir = tempfile::tempdir().unwrap();
         let builtin = Builtin::with_exe(None, dir.path());
-        // This test's own process is not usque, so it must survive.
+        // This test's own process isn't usque, so it must survive.
         let run = Run {
             pid: std::process::id(),
             port: 1,

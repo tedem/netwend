@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
-    /// The engine does not process any traffic. This is the safe default.
+    /// The engine doesn't process any traffic. This is the safe default.
     #[default]
     Direct,
     /// All supported traffic is processed.

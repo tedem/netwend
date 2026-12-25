@@ -148,7 +148,7 @@ impl Config {
         Ok(config)
     }
 
-    /// Loads the config at `path`, or the default config if the file does not
+    /// Loads the config at `path`, or the default config if the file doesn't
     /// exist yet.
     pub fn load_or_default(path: &Path) -> Result<Self> {
         match fs::read_to_string(path) {
@@ -367,7 +367,7 @@ executable = "/Applications/Discord.app"
         let config = Config::default();
         config.save(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
-        // `warp` and `tunnel` write theirs; `default` and `proxy` do not.
+        // `warp` and `tunnel` write theirs; `default` and `proxy` don't.
         assert_eq!(text.matches("route").count(), 2, "{text}");
         assert!(text.contains("route = \"tunnel\""), "{text}");
         assert_eq!(Config::load_or_default(&path).unwrap(), config);

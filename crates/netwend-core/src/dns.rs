@@ -2,7 +2,7 @@
 //!
 //! Each query is a plain DNS message over UDP port 53 to the resolver's own
 //! address, so the system resolver and its cache are bypassed and nothing on
-//! the system changes. Resolvers keep their own caches: popular names usually
+//! the system changes. Resolvers keep their own caches: Popular names usually
 //! come back from cache, which is what everyday browsing sees too.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -53,7 +53,7 @@ pub struct Answer {
     /// Time to the answer; `None` when no answer came.
     pub ms: Option<f64>,
     pub addresses: Vec<String>,
-    /// DNS response code; 0 is success, 3 is "no such name".
+    /// DNS response code; Success is 0, and 3 is "no such name".
     pub rcode: Option<u8>,
     pub error: Option<String>,
 }
@@ -154,7 +154,7 @@ pub fn ask(server: SocketAddr, name: &str, timeout: Duration) -> Answer {
         let mut buffer = [0u8; 1500];
         loop {
             let read = socket.recv(&mut buffer)?;
-            // A late answer to an earlier query is not this one.
+            // A late answer to an earlier query isn't this one.
             if read >= 2 && u16::from_be_bytes([buffer[0], buffer[1]]) == id {
                 return Ok((
                     started.elapsed().as_secs_f64() * 1000.0,

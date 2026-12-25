@@ -19,7 +19,7 @@ fn main() {
 }
 
 /// Tauri refuses to build without the files `externalBin` names. When the
-/// script that builds `name` has not been run, an empty stand-in lets the
+/// script that builds `name` hasn't been run, an empty stand-in lets the
 /// app build anyway; Netwend treats an empty file as missing.
 ///
 /// A universal macOS build compiles each architecture on its own, but

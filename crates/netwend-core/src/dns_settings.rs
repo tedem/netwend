@@ -115,7 +115,7 @@ impl DnsSettings {
     }
 
     /// Whether a change of Netwend's is in place that Restore can undo. A
-    /// record that cannot be read undoes nothing, so it does not count.
+    /// record that can't be read undoes nothing, so it doesn't count.
     pub fn restore_pending(&self) -> bool {
         self.saved().is_some()
     }
@@ -147,7 +147,7 @@ impl DnsSettings {
             return Err(Error::InvalidConfig("at most four DNS servers".into()));
         }
         let service = self.active_service()?;
-        // A change made on another network is put back first: the record
+        // A change made on another network is put back first: The record
         // holds one service, and the screen shows the active one.
         if let Some(saved) = self.saved()
             && saved.service != service
@@ -178,8 +178,8 @@ impl DnsSettings {
     pub fn restore(&self) -> Result<DnsState> {
         self.ensure_supported()?;
         let Some(saved) = self.saved() else {
-            // A record that cannot be read says nothing about what was
-            // there: it is dropped, and the servers stay as they are.
+            // A record that can't be read says nothing about what was
+            // there: It is dropped, and the servers stay as they are.
             if self.restore_path.exists() {
                 self.remove_saved()?;
             }
@@ -200,7 +200,7 @@ impl DnsSettings {
     }
 
     /// Whether this computer still has `service`, enabled or not. It counts
-    /// as there when the list of services cannot be read.
+    /// as there when the list of services can't be read.
     fn exists(&self, service: &str) -> bool {
         let Ok(order) = run(&self.networksetup, &["-listnetworkserviceorder".into()]) else {
             return true;
@@ -228,7 +228,7 @@ impl DnsSettings {
 
     fn write_saved(&self, saved: &SavedDns) -> Result<()> {
         let text = serde_json::to_string(saved).expect("saved DNS serializes");
-        // Whole or not at all: a record cut short could not be read, and the
+        // Whole or not at all: A record cut short couldn't be read, and the
         // servers to go back to would be lost.
         crate::config::write_atomic(&self.restore_path, text.as_bytes())
     }
@@ -581,7 +581,7 @@ esac
             "1.1.1.1\n"
         );
 
-        // With a list that cannot be read the service counts as there, and
+        // With a list that can't be read the service counts as there, and
         // gets its servers back.
         settings.set(&ips(&["9.9.9.9"])).unwrap();
         fs::write(dir.path().join("order"), "").unwrap();

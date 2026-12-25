@@ -15,7 +15,7 @@ const MAIN: &str = "main";
 /// Puts the icon in the menu bar or notification area.
 pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Result<()> {
     let words = Words::of(language);
-    // The first line of the menu says what Netwend is doing; it is not a command.
+    // The first line of the menu says what Netwend is doing; it isn't a command.
     let status = MenuItem::with_id(app, "status", words.off, false, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", words.open, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", words.quit, true, None::<&str>)?;
@@ -192,7 +192,7 @@ impl Glyph {
 }
 
 /// The N route of the app's 24-unit mark, scaled so that the whole glyph,
-/// nodes included, is `GLYPH_PT` tall and centred on the canvas.
+/// nodes included, is `GLYPH_PT` tall and centered on the canvas.
 fn glyph(size: u32, weight: Weight) -> Glyph {
     let mut route = vec![(7.5, 16.6), (7.5, 10.3)];
     route.extend(quadratic((7.5, 10.3), (7.5, 7.6), (9.4, 9.6)));
@@ -201,7 +201,7 @@ fn glyph(size: u32, weight: Weight) -> Glyph {
     route.push((16.5, 7.4));
 
     let ring_outer = weight.ring_radius + weight.ring_stroke / 2.0;
-    // Points per grid unit: the route's 9.2 units plus the dot above and the
+    // Points per grid unit: The route's 9.2 units plus the dot above and the
     // ring below make up the glyph's height.
     let unit = (GLYPH_PT - weight.dot_radius - ring_outer) / (16.6 - 7.4);
     let left = (7.5 - 12.0) * unit - ring_outer;
@@ -250,7 +250,7 @@ fn draw(size: u32, weight: Weight, connected: bool) -> Vec<u8> {
     let halo_half = HALO_STROKE_PT / 2.0 * pixels_per_point;
     let in_halo = |x: f64, y: f64| {
         let from_end = distance((x, y), end);
-        // An open arc: it leaves room where the route arrives from below.
+        // An open arc: It leaves room where the route arrives from below.
         let facing_route = (y - end.1) / from_end.max(f64::EPSILON) > 0.45;
         (from_end - halo_radius).abs() <= halo_half && !facing_route
     };
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn the_glyph_is_sixteen_points_tall_and_centred_on_twenty_two() {
-        // Measured at rest: the halo is extra light round the glyph.
+        // Measured at rest: The halo is extra light round the glyph.
         let pixels = mark(TEMPLATE_SIZE, false);
         let (left, top, right, bottom) = inked_box(&pixels, TEMPLATE_SIZE);
         let points = |pixels: u32| pixels as f64 / 2.0;

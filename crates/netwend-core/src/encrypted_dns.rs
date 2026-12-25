@@ -89,8 +89,8 @@ pub fn provider(id: &str) -> Option<&'static DohProvider> {
 pub struct EncryptedDnsState {
     /// This system takes Netwend's profile.
     pub supported: bool,
-    /// The provider of Netwend's installed profile, by id; `None` when it is
-    /// not installed.
+    /// The provider of Netwend's installed profile, by id; `None` when it isn't
+    /// installed.
     pub installed: Option<String>,
     /// The profile file Netwend wrote last, waiting to be installed.
     pub downloaded: Option<String>,
@@ -149,7 +149,7 @@ impl EncryptedDns {
             .map_err(|error| Error::Adapter(format!("can't list profiles: {error}")))?;
         state.installed = installed_provider(&String::from_utf8_lossy(&output.stdout));
         if state.installed.is_some() {
-            // Installed: the file has done its job.
+            // Installed: The file has done its job.
             let _ = std::fs::remove_file(&downloaded);
             state.downloaded = None;
         }

@@ -6,7 +6,7 @@ import type { Mode, Profile, Snapshot } from "../types";
 import { Button } from "./ui";
 
 /**
- * Whether WARP can carry a profile of this mode here: the WARP app carries
+ * Whether WARP can carry a profile of this mode here: The WARP app carries
  * every profile, Netwend Tunnel only those with chosen apps, on Cloudflare's
  * network through the built-in client or out through the user's own way.
  */

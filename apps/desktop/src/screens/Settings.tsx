@@ -190,7 +190,7 @@ const field =
 
 /**
  * Where Netwend Tunnel goes out: Cloudflare's WARP network, or the user's
- * own proxy or WireGuard server. Discord, Apps and Proxy all use it.
+ * own proxy or WireGuard server. Discord, Apps, and Proxy all use it.
  */
 function TunnelSection({ backend }: { backend: Backend }) {
   const [saved, setSaved] = useState<TunnelSettings | null>(null);
@@ -659,7 +659,7 @@ export function CloseDialog({
 }
 
 /**
- * Asked when Netwend is quit while apps are open through its route: they
+ * Asked when Netwend is quit while apps are open through its route: They
  * can't connect once it is gone, so they can be restarted without it first.
  */
 export function QuitDialog({

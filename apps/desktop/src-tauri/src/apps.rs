@@ -70,7 +70,7 @@ pub fn installed() -> Vec<InstalledApp> {
             .map(|path| describe(&path))
             .collect()
     };
-    // The same program can have several shortcuts: the first one stays.
+    // The same program can have several shortcuts: The first one stays.
     let mut seen = std::collections::HashSet::new();
     found.retain(|app| seen.insert(app.path.to_lowercase()));
     found.sort_by_key(|app| app.name.to_lowercase());
@@ -112,7 +112,7 @@ fn start_menu_apps() -> Vec<InstalledApp> {
 }
 
 /// The programs in [`START_MENU`]'s list worth offering: shortcuts to an
-/// `.exe`, without uninstallers, Windows' own tools in `windows`, and
+/// `.exe`, without uninstallers, Windows's own tools in `windows`, and
 /// Squirrel's updater, which [`squirrel_apps`] finds the apps of.
 fn shortcut_apps(json: &str, windows: &str) -> Vec<(String, PathBuf)> {
     let windows = format!("{}\\", windows.trim_end_matches(['\\', '/']).to_lowercase());
@@ -309,7 +309,7 @@ fn proxy_env(url: &str) -> Vec<(String, String)> {
 pub fn command(app: &Path, url: &str) -> Launch {
     let flag = format!("--proxy-server={url}");
     if cfg!(target_os = "macos") {
-        // `open` does not pass Netwend's environment on; `--env` does.
+        // `open` doesn't pass Netwend's environment on; `--env` does.
         let mut args = vec!["-a".to_owned(), app.display().to_string()];
         for (name, value) in proxy_env(url) {
             args.push("--env".into());
@@ -345,7 +345,7 @@ fn processes(app: &Path) -> Vec<String> {
         let name = app.file_name().unwrap_or_default().to_string_lossy();
         let inside = format!("/{name}/Contents/MacOS/");
         // By the program alone, which `comm` gives whole: where a command
-        // line's program ends and its arguments begin cannot be told.
+        // line's program ends and its arguments begin can't be told.
         let ids = ids_inside(&ps("pid=,comm="), &inside);
         if ids.is_empty() {
             return Vec::new();
@@ -373,7 +373,7 @@ fn processes(app: &Path) -> Vec<String> {
     lines
         .lines()
         .map(str::trim)
-        // Windows quotes a program path, and does not care about case.
+        // Windows quotes a program path, and doesn't care about case.
         .filter(|line| {
             line.trim_start_matches('"')
                 .to_lowercase()
@@ -527,9 +527,9 @@ const NEWER_VERSIONS: u64 = 200;
 /// `support`. The folder is the bundle's name in lowercase without spaces:
 /// `discord` for Discord, `discordptb` for Discord PTB.
 ///
-/// macOS does not let one app list another's data folder without asking,
+/// macOS doesn't let one app list another's data folder without asking,
 /// but opening a path it names is allowed. So the copies are looked up by
-/// name, from the version in the app's own `Info.plist` upward: the updater
+/// name, from the version in the app's own `Info.plist` upward: The updater
 /// only ever adds newer ones.
 fn newest_copy(app: &Path, support: &Path) -> Option<PathBuf> {
     let bundle = app.file_name()?;
@@ -607,8 +607,8 @@ fn quit_if(open: bool, app: &Path) -> Result<(), String> {
 }
 
 /// Starts `launch`. On macOS that is `open`, which ends as soon as it has
-/// handed the app to the system: its answer is waited for, so an app that
-/// could not be opened is reported, and no finished process is left behind.
+/// handed the app to the system: Its answer is waited for, so an app that
+/// couldn't be opened is reported, and no finished process is left behind.
 /// Elsewhere the program is the app itself, which keeps running.
 fn spawn(launch: &Launch) -> Result<(), String> {
     let mut command = Command::new(&launch.program);
@@ -663,7 +663,7 @@ mod tests {
         if cfg!(target_os = "macos") {
             assert_eq!(launch.args, ["-a", "/Applications/Discord.app"]);
         }
-        // An app that does not run through the proxy is not touched.
+        // An app that doesn't run through the proxy isn't touched.
         let gone = (
             "Nowhere".to_owned(),
             PathBuf::from("/nonexistent/Nowhere.app"),
@@ -786,7 +786,7 @@ mod tests {
             "Discord",
             &["1.0.9174", "1.0.10000", "1.0.9175"],
         );
-        // A folder without the updater is not an app Squirrel installed.
+        // A folder without the updater isn't an app Squirrel installed.
         fs::create_dir_all(local.path().join("Temp/app-1.0.0")).unwrap();
         let found = squirrel_apps(local.path());
         assert_eq!(

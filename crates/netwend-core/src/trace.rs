@@ -3,8 +3,8 @@
 //! This runs the system's own tool (`traceroute` on macOS and Linux, `tracert`
 //! on Windows), which needs no special privileges, and reads its output hop by
 //! hop. Routers often refuse to answer these probes or answer them slowly
-//! while forwarding traffic quickly, so a silent or slow hop in the middle is
-//! not by itself a problem; only what continues to the end matters.
+//! while forwarding traffic quickly, so a silent or slow hop in the middle isn't
+//! by itself a problem; only what continues to the end matters.
 
 use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, ToSocketAddrs};
@@ -137,7 +137,7 @@ fn tool(address: IpAddr, options: &TraceOptions) -> Command {
             "traceroute"
         };
         let mut command = crate::process::command(program);
-        // ICMP echo, as Windows' tracert sends: the default UDP probes go
+        // ICMP echo, as Windows's tracert sends: The default UDP probes go
         // unanswered through tunnels such as WARP and through many
         // firewalls, which made every hop look silent. macOS's traceroute
         // sends ICMP without administrator rights.

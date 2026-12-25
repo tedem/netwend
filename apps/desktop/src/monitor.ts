@@ -26,14 +26,14 @@ export interface SeriesStats {
   min: number | null;
   avg: number | null;
   max: number | null;
-  /** Mean change between neighbouring answered samples. */
+  /** Mean change between neighboring answered samples. */
   jitter: number | null;
   p95: number | null;
 }
 
 /** Seconds between rounds of probes. */
 export const INTERVAL_MS = 1000;
-/** Samples kept per host: ten minutes at one a second. */
+/** Samples kept per host: 10 minutes at one a second. */
 export const KEEP = 600;
 /** Samples the summary numbers cover: the last minute. */
 export const WINDOW = 60;
@@ -70,7 +70,7 @@ export function summarize(samples: Sample[]): SeriesStats {
   };
 }
 
-/** How a series reads to a person, for colour and one word. */
+/** How a series reads to a person, for color and one word. */
 export type Quality = "good" | "fair" | "poor" | "none";
 
 export function quality(stats: SeriesStats): Quality {
@@ -116,7 +116,7 @@ export function useMonitor(backend: Backend | null, route: string) {
     if (!running || !backend) return;
     const round = () => {
       for (const host of hostsRef.current) {
-        // A probe that is still waiting (up to its 2 s timeout) is not doubled.
+        // A probe that is still waiting (up to its 2 s timeout) isn't doubled.
         if (busy.current.has(host)) continue;
         busy.current.add(host);
         const routeNow = routeRef.current;

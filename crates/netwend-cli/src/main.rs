@@ -207,7 +207,7 @@ enum EncryptedCommand {
     Remove,
 }
 
-/// Exit code when a network test ran but could not reach its target.
+/// Exit code when a network test ran but couldn't reach its target.
 const UNREACHABLE: u8 = 7;
 
 #[derive(Subcommand)]
@@ -263,7 +263,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let interrupted = || interrupted.load(Ordering::SeqCst);
             let state = engine.start(&config, profile.as_deref())?.clone();
             save_state(&paths.state, &state)?;
-            // Asked to end while it was starting: nothing stays on.
+            // Asked to end while it was starting: Nothing stays on.
             if interrupted() {
                 save_state(&paths.state, &EngineState::Stopped)?;
                 engine.stop()?;
@@ -357,7 +357,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 if rounds.is_multiple_of(25)
                     && let Some(tunnel) = tunnel
                 {
-                    // Refused: the next round tries again.
+                    // Refused: The next round tries again.
                     let _ = Warp::new(data_dir).follow_network(tunnel);
                 }
             }
@@ -370,7 +370,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 engine.stop()?;
                 println!("Stopped. Connections are direct.");
             } else {
-                // Another profile took over: close this proxy and leave
+                // Another profile took over: Close this proxy and leave
                 // whatever that profile set up, WARP included, alone.
                 drop(engine);
                 println!("Another profile started, so this proxy has closed.");
@@ -747,7 +747,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Turns a provider name, `automatic` or a list of addresses into servers.
+/// Turns a provider name, `automatic`, or a list of addresses into servers.
 fn dns_targets(words: &[String]) -> Result<Vec<std::net::IpAddr>> {
     if let [word] = words {
         let word = word.to_ascii_lowercase();

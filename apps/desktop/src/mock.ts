@@ -278,7 +278,7 @@ export const mockBackend: Backend = {
       url: latest ? `https://github.com/tedem/netwend/releases/tag/v${latest}` : null,
     };
   },
-  // Plays the download, then fails: a browser tab has nothing to replace.
+  // Plays the download, then fails: A browser tab has nothing to replace.
   installUpdate: async () => {
     for (let percent = 0; percent <= 100; percent += 10) {
       updateProgress?.(percent);
@@ -340,7 +340,7 @@ export const mockBackend: Backend = {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   },
-  // A browser tab is not quit; Shift+Backspace plays a quit with Discord open.
+  // A browser tab isn't quit; Shift+Backspace plays a quit with Discord open.
   onQuitRequested: async (handler) => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Backspace" && event.shiftKey) handler(["Discord"]);

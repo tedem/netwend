@@ -1,7 +1,7 @@
 //! Replaces Netwend with its latest release: downloads it from GitHub, checks
 //! that it was signed with Netwend's key, and opens it in place of this one.
 //! The address and the public key are in `tauri.conf.json`; a download that
-//! does not carry the matching signature is never installed.
+//! doesn't carry the matching signature is never installed.
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -12,7 +12,7 @@ use crate::backend::Backend;
 /// How far the download is, sent to the window as it grows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 struct Progress {
-    /// 0 to 100, or `None` when the size is not known.
+    /// 0 to 100, or `None` when the size isn't known.
     percent: Option<u8>,
 }
 
@@ -57,7 +57,7 @@ pub async fn install(app: AppHandle) -> Result<(), String> {
     let installing = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         update.install(bytes).map_err(|error| error.to_string())?;
-        // Reached on macOS only: the new app is in place, so the route can go.
+        // Reached on macOS only: The new app is in place, so the route can go.
         leave_route(&installing);
         Ok::<(), String>(())
     })
@@ -67,7 +67,7 @@ pub async fn install(app: AppHandle) -> Result<(), String> {
 }
 
 /// Stops a running route, and opens the apps that went through it again
-/// without it: they could not connect once this process is gone.
+/// without it: They couldn't connect once this process is gone.
 fn leave_route(app: &AppHandle) {
     let backend = app.state::<Backend>();
     let _ = backend.stop();

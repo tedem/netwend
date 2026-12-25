@@ -10,7 +10,7 @@ use serde::Serialize;
 /// reported as a failure while the user is still looking.
 const TIMEOUT: Duration = Duration::from_secs(8);
 
-/// What each check fetches. Any HTTP answer counts: it proves the TLS
+/// What each check fetches. Any HTTP answer counts: It proves the TLS
 /// connection to that host got through.
 const TARGETS: [(&str, &str); 2] = [
     ("Discord", "https://discord.com/api/v9/gateway"),
@@ -44,7 +44,7 @@ pub struct TargetCheck {
 pub struct ConnectionCheck {
     pub path: Path,
     pub targets: Vec<TargetCheck>,
-    /// `None` when WARP isn't installed or its client did not answer.
+    /// `None` when WARP isn't installed or its client didn't answer.
     pub warp: Option<WarpStatus>,
     /// Milliseconds since the Unix epoch.
     pub checked_at: u64,
@@ -125,7 +125,7 @@ fn explain(error: &ureq::Error) -> String {
         ureq::Error::Io(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {
             "Connection was cut".into()
         }
-        // The certificate is trusted, but for another name: the answer came
+        // The certificate is trusted, but for another name: The answer came
         // from some other server, usually because DNS sent the name there.
         other if other.to_string().contains("not valid for name") => {
             "The server that answered isn't this site; DNS may send its name elsewhere".into()
@@ -141,7 +141,7 @@ mod tests {
     use std::net::TcpListener;
 
     /// A proxy that refuses every request, as Netwend's does when the
-    /// target cannot be reached.
+    /// target can't be reached.
     fn refusing_proxy() -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();

@@ -32,7 +32,7 @@ export interface Snapshot {
   profiles: Profile[];
   /** Whether Cloudflare WARP's client is installed, for WARP profiles. */
   warpInstalled: boolean;
-  /** Whether Netwend's built-in WARP client is here: it carries profiles with chosen apps when the WARP app isn't installed. */
+  /** Whether Netwend's built-in WARP client is here: It carries profiles with chosen apps when the WARP app isn't installed. */
   warpBuiltin: boolean;
   /** Whether the built-in client has a WARP registration. */
   warpRegistered: boolean;
@@ -171,7 +171,7 @@ export interface DnsAnswer {
   name: string;
   ms: number | null;
   addresses: string[];
-  /** 0 is success, 3 is "no such name". */
+  /** Success is 0, and 3 is "no such name". */
   rcode: number | null;
   error: string | null;
 }
@@ -198,7 +198,7 @@ export interface DnsPreset {
 /** What a network service had before Netwend first changed its DNS. */
 export interface SavedDns {
   service: string;
-  /** Empty: the servers came from the network. */
+  /** Empty: The servers came from the network. */
   servers: string[];
 }
 
@@ -277,7 +277,7 @@ export interface Backend {
   releaseInfo(): Promise<ReleaseInfo>;
   /** Downloads the latest release, puts it in place of this one and opens it. Comes back only on a failure. */
   installUpdate(): Promise<void>;
-  /** How much of the update has arrived, 0 to 100; null when its size is not known. */
+  /** How much of the update has arrived, 0 to 100; null when its size isn't known. */
   onUpdateProgress(handler: (percent: number | null) => void): Promise<() => void>;
   /** The names of the apps open through the running route. */
   appsOnRoute(): Promise<string[]>;
@@ -310,7 +310,7 @@ export interface Backend {
   quit(restart: boolean): Promise<void>;
   /** Says the quit question was dismissed, so the next quit asks again. */
   cancelQuit(): Promise<void>;
-  /** Hears that the Proxy route could not be turned on for the network this computer moved to. */
+  /** Hears that the Proxy route couldn't be turned on for the network this computer moved to. */
   onNetworkNotFollowed(handler: () => void): Promise<() => void>;
   /** Shows in the menu bar or notification area whether a connection is up. */
   setTrayState(connected: boolean, status: string): Promise<void>;
@@ -393,7 +393,7 @@ export type OnClose = "ask" | "tray" | "quit";
 /** What is known about Netwend's releases on GitHub. */
 export type ReleaseInfo = {
   current: string;
-  /** null when GitHub could not say (no release yet, offline). */
+  /** null when GitHub couldn't say (no release yet, offline). */
   latest: string | null;
   newer: boolean;
   url: string | null;

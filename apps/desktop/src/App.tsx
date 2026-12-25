@@ -129,7 +129,7 @@ export default function App() {
     setUpdating((await backend.current?.appsOnRoute().catch(() => [])) ?? []);
   }
 
-  // A slider sends many changes a second: show each at once, save the last.
+  // A slider sends many changes a second: Show each at once, save the last.
   const saveTimer = useRef<number | undefined>(undefined);
   function changeSettings(next: AppSettings) {
     setSettings(next);
@@ -240,7 +240,7 @@ export default function App() {
   const withDiscord = discordInstalled || (snapshot !== null && discordProfile(snapshot) !== undefined);
 
   const current = snapshot ? status(snapshot, check, pending, withDiscord) : null;
-  // Netwend's own connections follow this computer's route: only a whole-computer WARP profile changes it.
+  // Netwend's own connections follow this computer's route: Only a whole-computer WARP profile changes it.
   const running = snapshot ? activeProfile(snapshot) : undefined;
   const measuredRoute = running?.mode === "global" && running.route === "warp" ? "Cloudflare WARP" : "Direct";
   const monitor = useMonitor(snapshot ? backend.current : null, measuredRoute);

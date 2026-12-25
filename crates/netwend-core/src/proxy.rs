@@ -191,7 +191,7 @@ impl NetworkAdapter for ProxyAdapter {
     }
 
     fn clear(&mut self) -> Result<()> {
-        // WARP first: when it cannot be put back, the proxy keeps running,
+        // WARP first: When it can't be put back, the proxy keeps running,
         // so what the engine reports as running still is.
         self.release_warp()?;
         if let Some(listening) = self.running.take() {
@@ -247,7 +247,7 @@ const NO_ROOM_REST: Duration = Duration::from_millis(100);
 /// Gives each connection to `listener` a thread that runs what `serve`
 /// makes of it, until `stop` is set. When the system is out of file
 /// descriptors or threads, the connection is dropped and accepting rests,
-/// so it neither spins nor ends: it carries on once there is room again.
+/// so it neither spins nor ends: It carries on once there is room again.
 pub(crate) fn accept_each<F, S>(listener: &TcpListener, stop: &AtomicBool, serve: F)
 where
     F: Fn(TcpStream) -> S,
@@ -372,7 +372,7 @@ fn client_speaks_first(client: &TcpStream, upstream: &TcpStream) -> io::Result<b
             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
         )
     };
-    // The client gets most of each turn: it is the one whose bytes matter.
+    // The client gets most of each turn: It is the one whose bytes matter.
     client.set_read_timeout(Some(Duration::from_millis(40)))?;
     upstream.set_read_timeout(Some(Duration::from_millis(10)))?;
     let started = Instant::now();
@@ -454,7 +454,7 @@ impl Request {
         // a client that reuses the connection for another host.
         let mut forwarded_head = format!("{method} {path} {version}\r\n");
         // A request to change protocol, as `ws://` makes, says so in
-        // `Connection`: the server refuses it without that.
+        // `Connection`: The server refuses it without that.
         let (mut asks_upgrade, mut names_protocol) = (false, false);
         for line in lines.filter(|line| !line.is_empty()) {
             let (name, value) = line.split_once(':').unwrap_or((line, ""));
@@ -521,7 +521,7 @@ pub(crate) fn tunnel(client: TcpStream, upstream: TcpStream) -> io::Result<(u64,
 /// A side that closes cleanly only ends its own direction: the other may
 /// still have bytes to send. It then has `idle` of silence, at least, and
 /// twice that at most, before the tunnel closes, so a peer that never closes
-/// its end cannot hold a thread for good. A direction that fails closes the
+/// its end can't hold a thread for good. A direction that fails closes the
 /// whole tunnel at once. While both sides are open, silence never ends it.
 fn tunnel_with(client: TcpStream, upstream: TcpStream, idle: Duration) -> io::Result<(u64, u64)> {
     client.set_read_timeout(Some(idle))?;
@@ -883,7 +883,7 @@ mod tests {
             .apply(&policy(Mode::Global, Strategy::TlsRecordSplit))
             .unwrap();
         let proxy = adapter.listening().unwrap();
-        // A change of WARP's still to undo, and a WARP that does not answer.
+        // A change of WARP's still to undo, and a WARP that doesn't answer.
         let record = dir.path().join("warp-restore.json");
         std::fs::write(&record, r#"{"mode":"dot"}"#).unwrap();
         let script = std::fs::read(&cli).unwrap();

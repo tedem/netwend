@@ -6,7 +6,7 @@
 //! (SQM) barely moves.
 //!
 //! The load comes from the system's curl, several transfers at once, so the
-//! line fills even when one transfer alone would not.
+//! line fills even when one transfer alone wouldn't.
 
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
