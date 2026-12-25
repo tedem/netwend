@@ -1,5 +1,6 @@
-// Git hooks and commit message rules. CONTRIBUTING.md explains each rule.
-import { defineConfig } from '@tedem/limon';
+// Git hooks and commit message rules, all run by Solo: https://github.com/tedem/solo#configure.
+// CONTRIBUTING.md explains them.
+import { defineConfig } from '@tedem/solo';
 
 export default defineConfig({
   commitMessage: {
@@ -7,7 +8,7 @@ export default defineConfig({
     rules: {
       // What each kind of file is in this project. The app is what people run: the Rust crates,
       // the desktop UI and its Tauri shell. The files a release changes (CONTRIBUTING.md,
-      // "Releases") are build files, so the release commit is `build: release x.y.z`.
+      // "Releases") are build files, so the release commit may change them.
       'type-fits-files': [
         2,
         'always',
@@ -46,8 +47,6 @@ export default defineConfig({
           server: false,
         },
       ],
-      // A breaking change is marked by `!` after the type, a `BREAKING CHANGE:` footer, or both.
-      'breaking-change-both': [0],
       'names-spelled-by-makers': [
         2,
         'always',
@@ -62,8 +61,15 @@ export default defineConfig({
   // Before each commit.
   secrets: true,
   conflicts: true,
+  debug: true,
+  whitespace: true,
+  fileNames: true,
   fileSize: '5 MB',
   lockfile: true,
+  author: true,
+  branch: { words: 5 },
+  // One writing style in the lines a commit adds to Markdown and text files.
+  text: { style: 'strict' },
   staged: {
     // Formats only the staged Rust files, in the workspace's edition.
     '*.rs': ['rustfmt --edition 2024'],
@@ -71,8 +77,14 @@ export default defineConfig({
     'apps/desktop/**/*.{ts,tsx}': () => 'npm --prefix apps/desktop exec -- tsc --noEmit -p apps/desktop/tsconfig.json',
   },
 
-  // Before each push: formatting, Clippy, the tests and the UI build.
-  prePush: 'npm run check',
+  // Before each push: formatting, Clippy, the tests, and the UI build.
+  prePush: ['npm run check'],
+  // Straight to main is fine; its history stays.
+  protect: { direct: true },
+  history: true,
+  tags: { name: true, keep: true, commit: true, verify: true },
+  release: { verbs: true },
 
-  agents: true,
+  // Written on this computer only. With `limits`, agents leave pushing to a person.
+  agents: { limits: true },
 });
