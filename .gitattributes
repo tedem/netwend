@@ -11,13 +11,12 @@
 
 # Development files stay out of source archives (`git archive`, GitHub downloads).
 /.github export-ignore
-/.husky export-ignore
 /.editorconfig export-ignore
 /.gitattributes export-ignore
 /.gitignore export-ignore
 /.npmrc export-ignore
-/commitlint.config.js export-ignore
 /CONTRIBUTING.md export-ignore
-/lint-staged.config.js export-ignore
 /package-lock.json export-ignore
 /package.json export-ignore
+/solo.config.js export-ignore
+/.solo export-ignore

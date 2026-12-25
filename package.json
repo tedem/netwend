@@ -6,12 +6,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "limon install",
+    "prepare": "solo install",
     "check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && npm --prefix apps/desktop run build",
     "fix": "cargo fmt --all"
-  },
-  "devDependencies": {
-    "@tedem/limon": "^0.2.0"
   },
   "repository": {
     "type": "git",
@@ -30,5 +27,8 @@
   "bugs": {
     "url": "https://github.com/tedem/netwend/issues"
   },
-  "homepage": "https://github.com/tedem/netwend#readme"
+  "homepage": "https://github.com/tedem/netwend#readme",
+  "devDependencies": {
+    "@tedem/solo": "^0.3.0"
+  }
 }
