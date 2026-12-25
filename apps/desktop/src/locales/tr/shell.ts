@@ -10,7 +10,7 @@ export const shell: Record<string, string> = {
   "Netwend v{version} is out": "Netwend v{version} çıktı",
   "It can be installed from here, without downloading Netwend again.": "Netwend'i yeniden indirmeden buradan kurabilirsiniz.",
   "Update Netwend to v{version}?": "Netwend v{version} sürümüne güncellensin mi?",
-  "Netwend downloads the new version, closes and opens again. Your settings and profiles stay.":
+  "Netwend downloads the new version, closes, and opens again. Your settings and profiles stay.":
     "Netwend yeni sürümü indirir, kapanır ve yeniden açılır. Ayarlarınız ve profilleriniz kalır.",
   "The route that is on now is turned off, so connect again afterwards.": "Şu an açık olan rota kapatılır; sonrasında yeniden bağlanın.",
   "{apps} closes and opens again without Netwend, so save your work there first.":
@@ -18,14 +18,14 @@ export const shell: Record<string, string> = {
   "What's new": "Yenilikler",
   "Later": "Daha sonra",
   "Update and reopen": "Güncelle ve yeniden aç",
-  "Downloading…": "İndiriliyor…",
-  "Downloading… {percent}%": "İndiriliyor… %{percent}",
-  "Installing…": "Kuruluyor…",
+  "Downloading...": "İndiriliyor...",
+  "Downloading... {percent}%": "İndiriliyor... %{percent}",
+  "Installing...": "Kuruluyor...",
   "The update didn't install": "Güncelleme kurulamadı",
   "You can still download it from its page on GitHub.": "Yine de GitHub'daki sayfasından indirebilirsiniz.",
   "Open its page": "Sayfasını aç",
   "Try again": "Yeniden dene",
-  "Checking GitHub for the latest version…": "En son sürüm GitHub'da kontrol ediliyor…",
+  "Checking GitHub for the latest version...": "En son sürüm GitHub'da kontrol ediliyor...",
   "Installed: v{current}. Latest version unknown.": "Yüklü: v{current}. En son sürüm bilinmiyor.",
   "Installed: v{current}. A new version is out: v{latest}.": "Yüklü: v{current}. Yeni sürüm var: v{latest}.",
   "Installed: v{current}. This is the latest version.": "Yüklü: v{current}. En son sürümü kullanıyorsunuz.",
@@ -98,8 +98,8 @@ export const shell: Record<string, string> = {
   "Per app": "Uygulama bazlı",
   "Rules": "Kurallar",
   "{first} and {second}": "{first} ve {second}",
-  "{first}, {second} and {count} more": "{first}, {second} ve {count} tane daha",
-  "Needs Cloudflare WARP. Install it from 1.1.1.1, open it once and finish its setup.":
+  "{first}, {second}, and {count} more": "{first}, {second} ve {count} tane daha",
+  "Needs Cloudflare WARP. Install it from 1.1.1.1, open it once, and finish its setup.":
     "Cloudflare WARP gerekli. 1.1.1.1 adresinden yükleyin, bir kez açıp kurulumunu tamamlayın.",
   "Every app connects directly. Netwend changes nothing.": "Tüm uygulamalar doğrudan bağlanır. Netwend hiçbir şeyi değiştirmez.",
   "All of this computer's traffic goes through WARP, voice and video included. Turning off puts your WARP settings back.":
@@ -191,11 +191,11 @@ export const shell: Record<string, string> = {
   "Starts in the menu bar, without the window.": "Pencere açılmadan menü çubuğunda başlar.",
   "Starts in the notification area, without the window.": "Pencere açılmadan bildirim alanında başlar.",
   "Open at login": "Oturum açılışında başlat",
-  "{value} percent": "yüzde {value}",
+  "{value}%": "yüzde {value}",
   "Keep Netwend running?": "Netwend çalışmaya devam etsin mi?",
-  "In the menu bar, a running profile keeps working and the icon brings the window back. Quitting stops it and puts your settings back.":
+  "In the menu bar, a running profile keeps working, and the icon brings the window back. Quitting stops it and puts your settings back.":
     "Menü çubuğundayken çalışan profil çalışmayı sürdürür ve simge pencereyi geri getirir. Çıkarsanız profil durur ve ayarlarınız eski haline döner.",
-  "In the notification area, a running profile keeps working and the icon brings the window back. Quitting stops it and puts your settings back.":
+  "In the notification area, a running profile keeps working, and the icon brings the window back. Quitting stops it and puts your settings back.":
     "Bildirim alanındayken çalışan profil çalışmayı sürdürür ve simge pencereyi geri getirir. Çıkarsanız profil durur ve ayarlarınız eski haline döner.",
   "Remember my choice; change it in Settings": "Seçimimi hatırla; Ayarlar'dan değiştirebilirsiniz",
   "Quit": "Çık",
@@ -216,7 +216,7 @@ export const shell: Record<string, string> = {
     "Kaydolmak Cloudflare'in koşullarını kabul etmek demektir. Cloudflare, Netwend Tüneli'ne hizmet vermeyi istediği zaman durdurabilir.",
   "Read Cloudflare's terms": "Cloudflare'in koşullarını oku",
   "Agree and register": "Kabul et ve kaydol",
-  "Registering…": "Kaydolunuyor…",
+  "Registering...": "Kaydolunuyor...",
   "WARP registration didn't work": "WARP kaydı yapılamadı",
 
   // Overview routes
@@ -266,7 +266,7 @@ export const shell: Record<string, string> = {
   "{name} restarted without Netwend": "{name}, Netwend olmadan yeniden başlatıldı",
   "{name} didn't restart": "{name} yeniden başlatılamadı",
   "Restart {apps} before quitting?": "Çıkmadan önce {apps} yeniden başlatılsın mı?",
-  "It is open through Netwend, and can't connect once Netwend quits. Restarting closes it and opens it again without Netwend.": "Netwend üzerinden açık ve Netwend kapanınca bağlanamaz. Yeniden başlatmak onu kapatır ve Netwend olmadan yeniden açar.",
+  "It's open through Netwend and can't connect once Netwend quits. Restarting closes it and opens it again without Netwend.": "Netwend üzerinden açık ve Netwend kapanınca bağlanamaz. Yeniden başlatmak onu kapatır ve Netwend olmadan yeniden açar.",
   "Quit without restarting": "Yeniden başlatmadan çık",
   "Restart and quit": "Yeniden başlat ve çık",
   "This network isn't going through Netwend": "Bu ağ Netwend üzerinden geçmiyor",
@@ -297,7 +297,7 @@ export const shell: Record<string, string> = {
     "Netwend'in veri klasöründe, yalnızca sizin kullanıcınızın okuyabileceği şekilde tutulur. Onu yalnızca Netwend'in kendi bağlantıları kullanır; bu bilgisayara WireGuard kurulmaz.",
   "Remove": "Kaldır",
   "Use WireGuard": "WireGuard'ı kullan",
-  "Discord, Apps and Proxy on the Overview go through it. A route that is on keeps its way until you connect again.":
+  "Discord, Apps, and Proxy on the Overview go through it. A route that is on keeps its way until you connect again.":
     "Genel Bakış'taki Discord, Uygulamalar ve Proxy bunun üzerinden geçer. Açık bir rota, yeniden bağlanana kadar eski yolunu korur.",
   "Saved.": "Kaydedildi.",
   "your own proxy": "kendi proxy'niz",

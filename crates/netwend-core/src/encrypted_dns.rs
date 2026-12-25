@@ -64,7 +64,7 @@ pub const PROVIDERS: [DohProvider; 4] = [
         name: "Quad9",
         url: "https://dns.quad9.net/dns-query",
         servers: &["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"],
-        note: "Blocks known malware domains; a Swiss non-profit.",
+        note: "Blocks known malware domains; a Swiss nonprofit.",
     },
     DohProvider {
         id: "adguard",
@@ -146,7 +146,7 @@ impl EncryptedDns {
         let output = crate::process::command(&self.system_profiler)
             .args(["-json", "SPConfigurationProfileDataType"])
             .output()
-            .map_err(|error| Error::Adapter(format!("cannot list profiles: {error}")))?;
+            .map_err(|error| Error::Adapter(format!("can't list profiles: {error}")))?;
         state.installed = installed_provider(&String::from_utf8_lossy(&output.stdout));
         if state.installed.is_some() {
             // Installed: the file has done its job.
@@ -176,9 +176,9 @@ impl EncryptedDns {
         let opened = crate::process::command(&self.open)
             .arg(&file)
             .status()
-            .map_err(|error| Error::Adapter(format!("cannot open the profile: {error}")))?;
+            .map_err(|error| Error::Adapter(format!("can't open the profile: {error}")))?;
         if !opened.success() {
-            return Err(Error::Adapter("macOS did not take the profile".into()));
+            return Err(Error::Adapter("macOS didn't take the profile".into()));
         }
         // Straight to the page where it waits for approval.
         let _ = crate::process::command(&self.open)
@@ -207,7 +207,7 @@ impl EncryptedDns {
         let output = crate::process::command(osascript)
             .args(["-e", &script])
             .output()
-            .map_err(|error| Error::Adapter(format!("cannot ask for permission: {error}")))?;
+            .map_err(|error| Error::Adapter(format!("can't ask for permission: {error}")))?;
         if !output.status.success() {
             let message = String::from_utf8_lossy(&output.stderr);
             return Err(if message.contains("-128") {
@@ -431,7 +431,7 @@ fn ask(provider: &DohProvider, name: &str, timeout: Duration) -> DohResult {
                 _ => "It couldn't be reached".into(),
             })
         }
-        Err(error) => result.error = Some(format!("cannot run curl: {error}")),
+        Err(error) => result.error = Some(format!("can't run curl: {error}")),
     }
     result
 }

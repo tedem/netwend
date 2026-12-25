@@ -70,7 +70,7 @@ function snapshot(): Snapshot {
 function find(name: string): Profile {
   const profile = profiles.find((candidate) => candidate.name === name);
   if (!profile) {
-    const error: CommandError = { code: 5, message: `profile \`${name}\` does not exist` };
+    const error: CommandError = { code: 5, message: `profile \`${name}\` doesn't exist` };
     throw error;
   }
   return profile;
@@ -81,7 +81,7 @@ const noLatency = { port: 443, address: null, samplesMs: [], sent: 0, connected:
 const MOCK_DOH: DohProvider[] = [
   { id: "cloudflare", name: "Cloudflare", url: "https://cloudflare-dns.com/dns-query", servers: ["1.1.1.1"], note: "Fast nearly everywhere; keeps no logs that identify you." },
   { id: "google", name: "Google", url: "https://dns.google/dns-query", servers: ["8.8.8.8"], note: "Widely reachable; Google keeps short-lived logs." },
-  { id: "quad9", name: "Quad9", url: "https://dns.quad9.net/dns-query", servers: ["9.9.9.9"], note: "Blocks known malware domains; a Swiss non-profit." },
+  { id: "quad9", name: "Quad9", url: "https://dns.quad9.net/dns-query", servers: ["9.9.9.9"], note: "Blocks known malware domains; a Swiss nonprofit." },
   { id: "adguard", name: "AdGuard", url: "https://dns.adguard-dns.com/dns-query", servers: ["94.140.14.14"], note: "Blocks ads and trackers for every app." },
 ];
 let mockEncrypted: EncryptedDnsState = { supported: true, installed: null, downloaded: null };
@@ -101,7 +101,7 @@ export const mockBackend: Backend = {
   start: async (name) => {
     const profile = find(name);
     if (profile.mode === "rule-based") {
-      const error: CommandError = { code: 8, message: "rule-based mode is not available yet" };
+      const error: CommandError = { code: 8, message: "rule-based mode isn't available yet" };
       throw error;
     }
     if (profile.route !== "direct") await pause(1200);
@@ -145,7 +145,7 @@ export const mockBackend: Backend = {
   createProfile: async (name, route, apps) => {
     await pause(200);
     if (!/^[a-z0-9-]{1,32}$/.test(name)) {
-      const error: CommandError = { code: 4, message: "Use lowercase letters, digits and dashes for the name, up to 32" };
+      const error: CommandError = { code: 4, message: "Use lowercase letters, digits, and dashes for the name, up to 32" };
       throw error;
     }
     if (profiles.some((profile) => profile.name === name)) {
@@ -284,7 +284,7 @@ export const mockBackend: Backend = {
       updateProgress?.(percent);
       await pause(150);
     }
-    throw "a browser preview cannot be updated";
+    throw "a browser preview can't be updated";
   },
   onUpdateProgress: async (handler) => {
     updateProgress = handler;

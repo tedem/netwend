@@ -5,7 +5,7 @@
 export const backend: Record<string, string> = {
   "No answer in time": "Zamanında yanıt gelmedi",
   "Name not found": "Ad bulunamadı",
-  "Could not connect": "Bağlanılamadı",
+  "Couldn't connect": "Bağlanılamadı",
   "Connection was cut": "Bağlantı kesildi",
   "The server that answered isn't this site; DNS may send its name elsewhere":
     "Yanıt veren sunucu bu site değil; DNS bu adı başka bir yere yönlendiriyor olabilir",

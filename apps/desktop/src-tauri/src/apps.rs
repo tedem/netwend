@@ -494,7 +494,7 @@ fn quit(app: &Path) -> Result<(), String> {
     let started = Instant::now();
     while running(app) {
         if started.elapsed() > QUIT_WAIT {
-            return Err("it did not quit".into());
+            return Err("it didn't quit".into());
         }
         thread::sleep(Duration::from_millis(250));
     }
@@ -627,7 +627,7 @@ fn spawn(launch: &Launch) -> Result<(), String> {
     }
     let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     Err(if said.is_empty() {
-        "macOS could not open it".into()
+        "macOS couldn't open it".into()
     } else {
         said
     })

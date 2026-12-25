@@ -119,7 +119,7 @@ impl SystemProxy {
             return self.set_windows(proxy);
         }
         if !Self::supported() && self.osascript.is_some() {
-            return Err("setting this computer's proxy is not supported on this system".into());
+            return Err("setting this computer's proxy isn't supported on this system".into());
         }
         // A change already in place keeps the original record: that is what
         // goes back.
@@ -382,7 +382,7 @@ impl SystemProxy {
             return Ok(());
         }
         let Some(osascript) = self.osascript.as_ref().filter(|_| ask) else {
-            return Err(format!("the proxy settings of {service} did not change"));
+            return Err(format!("the proxy settings of {service} didn't change"));
         };
         let script = commands
             .iter()
@@ -403,7 +403,7 @@ impl SystemProxy {
         let output = crate::process::command(osascript)
             .args(["-e", &script])
             .output()
-            .map_err(|error| format!("cannot ask for permission: {error}"))?;
+            .map_err(|error| format!("can't ask for permission: {error}"))?;
         if !output.status.success() {
             let message = String::from_utf8_lossy(&output.stderr);
             return Err(if message.contains("-128") {
@@ -415,7 +415,7 @@ impl SystemProxy {
         if took()? {
             Ok(())
         } else {
-            Err(format!("the proxy settings of {service} did not change"))
+            Err(format!("the proxy settings of {service} didn't change"))
         }
     }
 
@@ -500,8 +500,7 @@ impl SystemProxy {
 
     fn read_windows(&self) -> Result<SavedWindowsProxy, String> {
         let output = self.powershell(WINDOWS_READ)?;
-        parse_windows(&output)
-            .ok_or_else(|| "cannot read this computer's proxy settings".to_owned())
+        parse_windows(&output).ok_or_else(|| "can't read this computer's proxy settings".to_owned())
     }
 
     /// Writes `wanted`, tells Windows, and reads it back.
@@ -511,7 +510,7 @@ impl SystemProxy {
         if found.enabled == wanted.enabled && (!wanted.enabled || found.server == wanted.server) {
             Ok(())
         } else {
-            Err("this computer's proxy settings did not change".into())
+            Err("this computer's proxy settings didn't change".into())
         }
     }
 
@@ -527,7 +526,7 @@ impl SystemProxy {
         ]);
         let output = command
             .output()
-            .map_err(|error| format!("cannot run PowerShell: {error}"))?;
+            .map_err(|error| format!("can't run PowerShell: {error}"))?;
         if !output.status.success() {
             let message = String::from_utf8_lossy(&output.stderr);
             return Err(format!(
@@ -622,7 +621,7 @@ fn run(program: &Path, args: &[String]) -> Result<String, String> {
     let output = crate::process::command(program)
         .args(args)
         .output()
-        .map_err(|error| format!("cannot run {}: {error}", program.display()))?;
+        .map_err(|error| format!("can't run {}: {error}", program.display()))?;
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
@@ -877,7 +876,7 @@ esac
 
         fs::write(dir.path().join("state/refuse"), "").unwrap();
         assert!(proxy.follow(tunnel).is_err());
-        assert_eq!(proxy.saved().len(), 1, "Ethernet did not change");
+        assert_eq!(proxy.saved().len(), 1, "Ethernet didn't change");
 
         fs::remove_file(dir.path().join("state/refuse")).unwrap();
         assert_eq!(proxy.follow(tunnel), Ok(true));
@@ -898,7 +897,7 @@ esac
         fs::write(dir.path().join("state/device"), "en0").unwrap();
         fs::write(dir.path().join("state/gone"), "").unwrap();
         fs::write(dir.path().join("state/refuse-secure"), "").unwrap();
-        assert!(proxy.restore().is_err(), "Wi-Fi could not go back yet");
+        assert!(proxy.restore().is_err(), "Wi-Fi couldn't go back yet");
         assert_eq!(proxy.saved().len(), 1);
         assert_eq!(proxy.saved()[0].service, "Wi-Fi");
 

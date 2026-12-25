@@ -201,7 +201,7 @@ function Connection({ report }: { report: NetworkReport | null }) {
 }
 
 const routerBlockedHint =
-  "macOS keeps apps off the local network until allowed: turn Netwend on in System Settings, Privacy & Security, Local Network. Some routers also ignore ping.";
+  "macOS keeps apps off the local network until allowed: Turn Netwend on in System Settings, Privacy & Security, Local Network. Some routers also ignore ping.";
 
 function RouterPing({ router }: { router: NetworkReport["router"] }) {
   if (!router) return null;
@@ -239,7 +239,7 @@ function SeenFromOutside({ info }: { info: PublicInfo | null }) {
           {info.colo && (
             <Fact label={t("Cloudflare site")}>
               <Mono className="text-fg">{info.colo}</Mono>
-              <span className="text-[12px] text-fg-3">{t("the data centre that answered")}</span>
+              <span className="text-[12px] text-fg-3">{t("the data center that answered")}</span>
             </Fact>
           )}
           {info.warp !== null && (
@@ -291,10 +291,10 @@ function PathMtu({ backend, tunnelMtu }: { backend: Backend; tunnelMtu: number |
   if (mtu !== null) {
     if (mtu >= 1500) verdict = t("Full-size packets get through, as on an ordinary connection.");
     else if (tunnelMtu !== null && mtu <= tunnelMtu)
-      verdict = t("The tunnel sets this: it wraps each packet in its own, so it carries {mtu} bytes at most. That's expected and nothing to fix.", { mtu });
+      verdict = t("The tunnel sets this: It wraps each packet in its own, so it carries {mtu} bytes at most. That's expected and nothing to fix.", { mtu });
     else
       verdict = t(
-        "Something on the way only carries {mtu} bytes. Larger packets are split or dropped, which some sites and games handle badly. Usually a VPN, a PPPoE line (1492) or a mobile network is the cause.",
+        "Something on the way only carries {mtu} bytes. Larger packets are split or dropped, which some sites and games handle badly. Usually a VPN, a PPPoE line (1492), or a mobile network is the cause.",
         { mtu },
       );
   }

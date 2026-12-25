@@ -469,7 +469,7 @@ function RemoveData({ backend, onSnapshot }: Pick<Props, "backend" | "onSnapshot
           <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 px-3 py-2">
             <p className="max-w-[56ch] text-[12.5px] text-fg-2">
               {removal.step === "removed"
-                ? t("Netwend's files are deleted. It is running with default settings.")
+                ? t("Netwend's files are deleted. It's running with default settings.")
                 : removal.step === "empty"
                   ? t("Netwend has no files on this computer.")
                   : t("Settings, and files left by earlier versions. You'll see the list before anything is deleted.")}
@@ -565,7 +565,7 @@ export function ClearCaches({ backend }: { backend: Backend }) {
         })}
         <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 px-3 py-2">
           <p className="text-[12px] text-fg-3">
-            {t("Caches fill again on their own, so there is nothing to undo. macOS asks for your password.")}
+            {t("Caches fill again on their own, so there's nothing to undo. macOS asks for your password.")}
           </p>
           <Button size="sm" busy={busy} disabled={chosen.length === 0} onClick={() => setConfirming(true)}>
             {!busy && <Eraser className="size-3.5" aria-hidden />}
@@ -602,7 +602,7 @@ function effects(cache: NetworkCache): { title: string; does: string; after: str
       : t("Netwend runs netsh interface ip delete arpcache, which deletes every entry in the table that links addresses on your network to devices, the router included."),
     after: [
       t("This computer asks again which device has each address; for a moment, usually under a second, traffic may pause."),
-      t("A game, call or stream may stutter briefly; downloads carry on."),
+      t("A game, call, or stream may stutter briefly; downloads carry on."),
       t("Useful after changing routers or networks, or when a device on your network can't be reached."),
     ],
   };
@@ -661,8 +661,8 @@ function ConfirmClear({
             </h2>
             <p id="clear-text" className="mt-1.5 text-[12.5px] leading-relaxed text-fg-2">
               {isMac
-                ? t("This changes nothing in your settings: it only empties lists the system keeps to save time, and they fill again on their own. macOS asks for your administrator password first.")
-                : t("This changes nothing in your settings: it only empties lists the system keeps to save time, and they fill again on their own. Windows may ask to allow the change first.")}
+                ? t("This changes nothing in your settings: It only empties lists the system keeps to save time, and they fill again on their own. macOS asks for your administrator password first.")
+                : t("This changes nothing in your settings: It only empties lists the system keeps to save time, and they fill again on their own. Windows may ask to allow the change first.")}
             </p>
 
             <div className="mt-4 space-y-3">
@@ -687,7 +687,7 @@ function ConfirmClear({
             </div>
 
             <p className="mt-3 text-[12px] leading-relaxed text-fg-3">
-              {t("Nothing is deleted from your files, browsers or apps, and no setting needs putting back.")}
+              {t("Nothing is deleted from your files, browsers, or apps, and no setting needs putting back.")}
             </p>
 
             <div className="mt-5 flex justify-end gap-2">

@@ -201,7 +201,7 @@ pub fn build_query(id: u16, name: &str) -> Result<Vec<u8>, String> {
     message.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0]); // one question
     for label in name.trim_end_matches('.').split('.') {
         if label.is_empty() || label.len() > 63 {
-            return Err(format!("`{name}` is not a valid name"));
+            return Err(format!("`{name}` isn't a valid name"));
         }
         message.push(label.len() as u8);
         message.extend_from_slice(label.as_bytes());

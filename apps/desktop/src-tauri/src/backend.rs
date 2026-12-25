@@ -479,7 +479,7 @@ impl Backend {
         {
             return Err(CommandError::new(
                 4,
-                "Use lowercase letters, digits and dashes for the name, up to 32",
+                "Use lowercase letters, digits, and dashes for the name, up to 32",
             ));
         }
         if config.profiles.contains_key(name) {
@@ -686,7 +686,7 @@ impl Backend {
                 server
                     .trim()
                     .parse()
-                    .map_err(|_| CommandError::new(4, format!("`{server}` is not an IP address")))
+                    .map_err(|_| CommandError::new(4, format!("`{server}` isn't an IP address")))
             })
             .collect::<Result<Vec<std::net::IpAddr>, _>>()?;
         Ok(self.dns_settings().set(&parsed)?)
@@ -740,7 +740,7 @@ impl Backend {
         if !failures.is_empty() {
             return Err(CommandError::new(
                 3,
-                format!("Some files could not be removed. {}", failures.join("; ")),
+                format!("Some files couldn't be removed. {}", failures.join("; ")),
             ));
         }
         let config = Config::load_or_default(&self.paths.config)?;
@@ -1019,7 +1019,7 @@ executable = "/nonexistent/Discord.app"
 
         let error = backend.start(Some("nope")).unwrap_err();
         assert_eq!(error.code, 5);
-        assert_eq!(error.message, "profile `nope` does not exist");
+        assert_eq!(error.message, "profile `nope` doesn't exist");
 
         assert_eq!(backend.start(Some("rules")).unwrap_err().code, 8);
         assert_eq!(backend.snapshot().unwrap().engine, EngineState::Stopped);

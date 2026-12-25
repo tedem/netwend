@@ -108,7 +108,7 @@ impl OwnProxy {
         let host = host.trim_start_matches('[').trim_end_matches(']');
         if host.is_empty() || host.contains(|c: char| c.is_whitespace() || "/@?#".contains(c)) {
             return Err(format!(
-                "the proxy server `{}` is not a host name or address",
+                "the proxy server `{}` isn't a host name or address",
                 self.server
             ));
         }
@@ -127,7 +127,7 @@ impl OwnProxy {
             return Err("SOCKS5 takes a username and password of at most 255 bytes each".into());
         }
         if self.username.contains(':') && self.scheme == ProxyScheme::Http {
-            return Err("an HTTP proxy's username cannot contain `:`".into());
+            return Err("an HTTP proxy's username can't contain `:`".into());
         }
         Ok(())
     }
@@ -276,10 +276,10 @@ impl OwnTunnel {
         // The new way out is tried before anything stops, so one that does
         // not answer leaves the way out that runs as it is.
         let (upstream, wireproxy) = match exit {
-            Exit::Warp => return Err("Cloudflare WARP is not the user's own tunnel".into()),
+            Exit::Warp => return Err("Cloudflare WARP isn't the user's own tunnel".into()),
             Exit::Proxy(proxy) => {
                 relay::probe(proxy, PROXY_WAIT)
-                    .map_err(|error| format!("Your proxy did not answer: {error}"))?;
+                    .map_err(|error| format!("Your proxy didn't answer: {error}"))?;
                 (proxy.clone(), None)
             }
             Exit::Wireguard => {
@@ -288,10 +288,10 @@ impl OwnTunnel {
                     let said = self.log_tail();
                     stop_wireproxy(pid);
                     return Err(if said.is_empty() {
-                        format!("Your WireGuard server did not answer: {error}")
+                        format!("Your WireGuard server didn't answer: {error}")
                     } else {
                         format!(
-                            "Your WireGuard server did not answer: {error}. wireproxy said: {said}"
+                            "Your WireGuard server didn't answer: {error}. wireproxy said: {said}"
                         )
                     });
                 }
@@ -317,7 +317,7 @@ impl OwnTunnel {
             Ok(relay) => relay,
             Err(error) => {
                 let _ = self.stop();
-                return Err(format!("cannot open Netwend Tunnel's local proxy: {error}"));
+                return Err(format!("can't open Netwend Tunnel's local proxy: {error}"));
             }
         };
         let address = relay.address();
@@ -365,7 +365,7 @@ impl OwnTunnel {
             .stdout(log)
             .stderr(log_err)
             .spawn()
-            .map_err(|error| format!("cannot run wireproxy: {error}"))?;
+            .map_err(|error| format!("can't run wireproxy: {error}"))?;
         let pid = child.id();
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         if let Err(error) = wait_until_listening(address, &mut child) {
@@ -400,7 +400,7 @@ impl OwnTunnel {
     }
 }
 
-const NO_WIREPROXY: &str = "This build of Netwend cannot connect to WireGuard";
+const NO_WIREPROXY: &str = "This build of Netwend can't connect to WireGuard";
 const NO_WIREGUARD: &str =
     "Add your WireGuard configuration first: Settings, Netwend Tunnel, WireGuard";
 
@@ -444,7 +444,7 @@ fn configtest(exe: &Path, config: &Path) -> Result<(), String> {
         .arg(config)
         .stdin(Stdio::null())
         .output()
-        .map_err(|error| format!("cannot run wireproxy: {error}"))?;
+        .map_err(|error| format!("can't run wireproxy: {error}"))?;
     if output.status.success() {
         return Ok(());
     }
@@ -457,7 +457,7 @@ fn configtest(exe: &Path, config: &Path) -> Result<(), String> {
         .unwrap_or("it gave no reason")
         .trim()
         .to_owned();
-    Err(format!("wireproxy cannot use this configuration: {line}"))
+    Err(format!("wireproxy can't use this configuration: {line}"))
 }
 
 /// Writes a file only the user can read, from the moment it exists:
@@ -486,7 +486,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }
-    written.map_err(|error| format!("cannot write {}: {error}", path.display()))
+    written.map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 
 /// The wireproxy next to Netwend's own executable, where the app bundle
@@ -549,9 +549,9 @@ fn kill(pid: u32) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map_err(|error| format!("cannot stop wireproxy: {error}"))?;
+        .map_err(|error| format!("can't stop wireproxy: {error}"))?;
     if !status.success() && is_wireproxy(pid) {
-        return Err("wireproxy did not stop".into());
+        return Err("wireproxy didn't stop".into());
     }
     Ok(())
 }
@@ -626,7 +626,7 @@ mod tests {
         let own = OwnTunnel::with_exe(None, dir.path());
         // Nothing listens on this port, so the proxy never answers.
         let error = own.start(&Exit::Proxy(proxy("127.0.0.1:9"))).unwrap_err();
-        assert!(error.starts_with("Your proxy did not answer"), "{error}");
+        assert!(error.starts_with("Your proxy didn't answer"), "{error}");
         assert!(!own.holds());
         assert!(own.start(&Exit::Wireguard).is_err());
         assert!(!own.holds());

@@ -360,7 +360,7 @@ impl Warp {
             }
             if started.elapsed() >= CONNECT_WAIT {
                 return Err(format!(
-                    "WARP did not connect within {} seconds (it says: {}). Check the WARP app",
+                    "WARP didn't connect within {} seconds (it says: {}). Check the WARP app",
                     CONNECT_WAIT.as_secs(),
                     status.status
                 ));
@@ -437,9 +437,9 @@ impl Warp {
 }
 
 const NOT_INSTALLED: &str =
-    "Cloudflare WARP is not installed. Install it from 1.1.1.1, open it once and finish its setup";
+    "Cloudflare WARP isn't installed. Install it from 1.1.1.1, open it once, and finish its setup";
 const NOT_INSTALLED_FOR_ALL: &str = "Netwend Tunnel carries chosen apps only. For the whole \
-     computer, install Cloudflare WARP from 1.1.1.1, open it once and finish its setup";
+     computer, install Cloudflare WARP from 1.1.1.1, open it once, and finish its setup";
 /// What [`WarpStatus::mode`] says while the built-in client runs.
 pub const BUILTIN_MODE: &str = "built-in";
 
@@ -456,7 +456,7 @@ fn mode(cli: &Path) -> Result<String, String> {
     settings["settings"]["operation_mode"]
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| "WARP did not report its mode".into())
+        .ok_or_else(|| "WARP didn't report its mode".into())
 }
 
 fn json(cli: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
@@ -464,7 +464,7 @@ fn json(cli: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
     all.extend(args);
     let text = run(cli, &all)?;
     serde_json::from_str(&text)
-        .map_err(|_| format!("WARP gave an answer Netwend cannot read: {text}"))
+        .map_err(|_| format!("WARP gave an answer Netwend can't read: {text}"))
 }
 
 /// Runs warp-cli and returns what it printed, or why it failed.
@@ -477,7 +477,7 @@ fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
         .stderr(Stdio::piped());
     let mut child = command
         .spawn()
-        .map_err(|error| format!("cannot run warp-cli: {error}"))?;
+        .map_err(|error| format!("can't run warp-cli: {error}"))?;
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
     let out = thread::spawn(move || {
@@ -503,7 +503,7 @@ fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
         if started.elapsed() >= COMMAND_TIMEOUT {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("WARP did not answer. Check the WARP app".into());
+            return Err("WARP didn't answer. Check the WARP app".into());
         }
         thread::sleep(Duration::from_millis(50));
     };
@@ -516,7 +516,7 @@ fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
     if said.to_lowercase().contains("terms of service")
         || said.to_lowercase().contains("registration")
     {
-        return Err("WARP is not set up yet. Open the WARP app once, accept its terms and finish its setup, then try again".into());
+        return Err("WARP isn't set up yet. Open the WARP app once, accept its terms, and finish its setup, then try again".into());
     }
     Err(if said.is_empty() {
         format!("warp-cli {} failed", args.join(" "))
@@ -703,7 +703,7 @@ esac
         assert!(warp.turn_on().is_err());
         assert_eq!(read(dir.path(), "mode"), "dot");
         assert!(!warp.restore_file.exists());
-        assert!(run_file.exists(), "the tunnel was not stopped");
+        assert!(run_file.exists(), "the tunnel wasn't stopped");
     }
 
     #[test]
@@ -791,7 +791,7 @@ esac
             own: OwnTunnel::with_exe(None, dir.path()),
         };
         assert!(!warp.status().unwrap().installed);
-        assert!(warp.turn_on().unwrap_err().contains("not installed"));
+        assert!(warp.turn_on().unwrap_err().contains("isn't installed"));
         assert!(!warp.available_for(Scope::Apps));
     }
 

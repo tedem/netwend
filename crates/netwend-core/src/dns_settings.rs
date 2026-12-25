@@ -248,7 +248,7 @@ impl DnsSettings {
         }
         let Some(osascript) = &self.osascript else {
             return Err(Error::Adapter(format!(
-                "the DNS servers of {service} did not change"
+                "the DNS servers of {service} didn't change"
             )));
         };
         let command = std::iter::once(self.networksetup.display().to_string())
@@ -264,7 +264,7 @@ impl DnsSettings {
         let output = crate::process::command(osascript)
             .args(["-e", &script])
             .output()
-            .map_err(|error| Error::Adapter(format!("cannot ask for permission: {error}")))?;
+            .map_err(|error| Error::Adapter(format!("can't ask for permission: {error}")))?;
         if !output.status.success() {
             let message = String::from_utf8_lossy(&output.stderr);
             return Err(if message.contains("-128") {
@@ -277,7 +277,7 @@ impl DnsSettings {
             Ok(())
         } else {
             Err(Error::Adapter(format!(
-                "the DNS servers of {service} did not change"
+                "the DNS servers of {service} didn't change"
             )))
         }
     }
@@ -317,7 +317,7 @@ fn run(program: &Path, args: &[String]) -> Result<String> {
     let output = crate::process::command(program)
         .args(args)
         .output()
-        .map_err(|error| Error::Adapter(format!("cannot run {}: {error}", program.display())))?;
+        .map_err(|error| Error::Adapter(format!("can't run {}: {error}", program.display())))?;
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 

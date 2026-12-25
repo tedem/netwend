@@ -91,7 +91,7 @@ fn output(program: &str, args: &[&str]) -> Option<String> {
 
 fn macos(info: &mut NetworkInfo) {
     let Some(route) = output("/sbin/route", &["-n", "get", "default"]) else {
-        info.error = Some("cannot run route".into());
+        info.error = Some("can't run route".into());
         return;
     };
     let (gateway, device) = parse_route(&route);
@@ -153,7 +153,7 @@ fn windows(info: &mut NetworkInfo) {
         "powershell",
         &["-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT],
     ) else {
-        info.error = Some("cannot run PowerShell".into());
+        info.error = Some("can't run PowerShell".into());
         return;
     };
     match parse_windows(&text) {
@@ -352,7 +352,7 @@ pub fn ping(host: &str, count: u32) -> PingReport {
                 });
             }
         }
-        Err(error) => report.error = Some(format!("cannot run ping: {error}")),
+        Err(error) => report.error = Some(format!("can't run ping: {error}")),
     }
     report
 }
@@ -524,8 +524,8 @@ pub fn public_info(timeout: Duration) -> PublicInfo {
             }
             info
         }
-        Ok(_) => PublicInfo::failed("cannot reach 1.1.1.1"),
-        Err(error) => PublicInfo::failed(&format!("cannot run curl: {error}")),
+        Ok(_) => PublicInfo::failed("can't reach 1.1.1.1"),
+        Err(error) => PublicInfo::failed(&format!("can't run curl: {error}")),
     }
 }
 
