@@ -11,7 +11,8 @@
     "fix": "cargo fmt --all"
   },
   "devDependencies": {
-    "@tedem/limon": "^0.2.0"
+    "@tedem/limon": "^0.2.0",
+    "@tedem/solo": "^0.3.0"
   },
   "repository": {
     "type": "git",
