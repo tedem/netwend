@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-25
+
+### Fixed
+
+- On macOS, the internet works after a restart that came while the Proxy route was on. A shutdown cut Netwend off while it put the proxy settings back, so they pointed at a tunnel that was gone until Netwend was opened. Netwend now puts them back as soon as it opens, and the Proxy route adds a login item that does so at the next login, without a window.
+- The English texts of the app and the `netwend` command now follow one writing style, with a comma before the last item of a list, common contractions, and American spelling. The Turkish texts use the same characters.
+
 ## [0.5.1] - 2026-12-19
 
 ### Fixed
@@ -99,7 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - About: the maker, and whether a newer release is out on GitHub.
 - The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.
 
-[Unreleased]: https://github.com/tedem/netwend/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/tedem/netwend/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/tedem/netwend/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/tedem/netwend/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/tedem/netwend/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/tedem/netwend/compare/v0.3.0...v0.4.0
