@@ -104,7 +104,13 @@ netwend warp register --accept-terms
 netwend diagnose
 netwend diagnose latency [HOST] [--port N] [-n COUNT] [--json]
 netwend diagnose dns [HOST] [--json]
+netwend diagnose strategies HOST [-n COUNT] [--tls12] [--json]
 ```
+
+`netwend diagnose strategies` tries a site directly and with each
+[strategy](#config), and shows which ones it answered and how fast. It changes
+no system settings, and contacts only the site you name. `--tls12` offers no
+TLS 1.3, as some older apps do.
 
 `--config FILE` and `--data-dir DIR` override the default locations.
 

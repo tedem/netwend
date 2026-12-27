@@ -14,6 +14,7 @@ use netwend_core::encrypted_dns::{self, EncryptedDns};
 use netwend_core::loaded;
 use netwend_core::netinfo;
 use netwend_core::store::{Paths, begin_start, live_state, load_state, save_state};
+use netwend_core::strategy_test;
 use netwend_core::trace::{self, Hop, TraceOptions};
 use netwend_core::tunnel::{Exit, Provider};
 use netwend_core::warp::Warp;
@@ -153,6 +154,20 @@ enum DiagnoseCommand {
     Public,
     /// Measure bufferbloat: latency while idle, then while the line is busy downloading and uploading
     Load {
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Try each strategy of the local proxy on a site this network cuts off
+    Strategies {
+        /// The site to open, such as one that doesn't open directly
+        host: String,
+        /// Requests for each strategy
+        #[arg(short = 'n', long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=20))]
+        count: u32,
+        /// Offer TLS 1.2 at most, as some app updaters do
+        #[arg(long)]
+        tls12: bool,
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
@@ -710,6 +725,43 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
         }
         Command::Diagnose {
+            test:
+                Some(DiagnoseCommand::Strategies {
+                    host,
+                    count,
+                    tls12,
+                    json,
+                }),
+        } => {
+            let options = strategy_test::Options {
+                tries: *count,
+                tls12: *tls12,
+                ..strategy_test::Options::default()
+            };
+            if !*json {
+                println!("Opening https://{host}/ directly, then with each strategy");
+            }
+            let report = strategy_test::run(host, &options, |outcome| {
+                if !*json {
+                    print_strategy(outcome);
+                }
+            })?;
+            if *json {
+                println!("{}", to_json(&report));
+            } else if report.direct.reliable() {
+                println!("{host} opens directly, so it needs no strategy here.");
+            } else if let Some(best) = report.best {
+                println!("Best here: {}", best.name());
+            } else {
+                println!(
+                    "No strategy opened {host} every time. A tunnel may: The `tunnel` and `warp` profiles use one."
+                );
+            }
+            if report.best.is_none() && !report.direct.reliable() {
+                return Ok(ExitCode::from(UNREACHABLE));
+            }
+        }
+        Command::Diagnose {
             test: Some(DiagnoseCommand::Public),
         } => {
             let info = netinfo::public_info(Duration::from_secs(4));
@@ -922,6 +974,21 @@ fn print_network(info: &netinfo::NetworkInfo, router: Option<&netinfo::PingRepor
     {
         println!("Internet     through {via} (a tunnel)");
     }
+}
+
+fn print_strategy(outcome: &strategy_test::Outcome) {
+    let name = outcome
+        .strategy
+        .map_or("direct", |strategy| strategy.name());
+    let time = outcome
+        .median_ms
+        .map_or("-".to_owned(), |ms| format!("{ms:.0} ms"));
+    println!(
+        "{name:<20} {}/{} opened {time:>8}  {}",
+        outcome.opened,
+        outcome.tried,
+        outcome.error.as_deref().unwrap_or("")
+    );
 }
 
 fn print_hop(hop: &Hop) {

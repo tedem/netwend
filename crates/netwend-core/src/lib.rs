@@ -1,8 +1,8 @@
 //! Netwend core: the engine shared by the CLI and the desktop app.
 //!
 //! Traffic handling lives behind [`adapter::NetworkAdapter`]. The one real
-//! adapter so far is [`proxy::ProxyAdapter`], a local proxy; the platform
-//! adapters that work below the app level come later.
+//! adapter is [`proxy::ProxyAdapter`]: a local proxy, and the routes that
+//! take its place (Cloudflare WARP, Netwend Tunnel, the user's own way out).
 
 pub mod adapter;
 mod admin;
@@ -25,6 +25,7 @@ pub mod proxy;
 pub mod relay;
 pub mod store;
 pub mod strategy;
+pub mod strategy_test;
 pub mod system_proxy;
 pub mod trace;
 pub mod tunnel;
