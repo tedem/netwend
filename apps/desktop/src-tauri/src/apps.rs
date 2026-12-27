@@ -880,6 +880,8 @@ mod tests {
         assert!(!error.is_empty());
     }
 
+    // The paths of macOS, which Windows would join with `\`.
+    #[cfg(unix)]
     #[test]
     fn processes_are_matched_by_program_not_by_arguments() {
         let programs = "\
@@ -943,6 +945,8 @@ mod tests {
         assert!(runs_from(copied, first, false, None));
     }
 
+    // The paths of macOS, which Windows would join with `\`.
+    #[cfg(unix)]
     #[test]
     fn a_running_updated_copy_shows_where_it_is() {
         let support = Path::new("/Users/me/Library/Application Support");
