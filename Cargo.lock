@@ -2231,6 +2231,8 @@ version = "0.5.2"
 dependencies = [
  "directories",
  "netwend-core",
+ "objc2",
+ "objc2-app-kit",
  "plist",
  "serde",
  "serde_json",
