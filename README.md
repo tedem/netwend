@@ -103,11 +103,15 @@ netwend warp [status]            # the WARP app and Netwend Tunnel
 netwend warp register --accept-terms
 netwend diagnose
 netwend diagnose latency [HOST] [--port N] [-n COUNT] [--json]
-netwend diagnose dns [HOST] [--json]
+netwend diagnose lookup [HOST] [--json]
 netwend diagnose strategies HOST [-n COUNT] [--tls12] [--json]
+netwend diagnose resolvers | network | public | mtu | ports | route | load
+netwend dns                      # DNS servers and encrypted DNS, macOS only
+netwend flush                    # clears the DNS cache
 ```
 
-On macOS, `netwend start` with the `tunnel` profile keeps running,
+`netwend diagnose lookup` was `netwend diagnose dns` before, and the old name
+still works. On macOS, `netwend start` with the `tunnel` profile keeps running,
 so that it can follow you to another network. With `no-tunnel` it keeps running
 everywhere, since it serves the proxy itself. Ctrl-C, or
 `netwend stop`, ends either one and puts the proxy settings back.
@@ -365,7 +369,8 @@ they are looked up afresh. The DNS screen offers it after a DNS change.
 
 ```sh
 netwend flush              # the DNS cache
-netwend flush --all        # the DNS and the local network caches
+netwend flush --neighbors  # the local network cache
+netwend flush --all        # both
 ```
 
 The caches fill again on their own, so there's nothing to undo. macOS asks

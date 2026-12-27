@@ -62,12 +62,12 @@ enum Command {
         #[command(subcommand)]
         command: ProfileCommand,
     },
-    /// Clear this computer's network caches so names are looked up afresh
+    /// Clear this computer's DNS cache so names are looked up afresh
     Flush {
-        /// The DNS cache (the default when nothing is chosen)
-        #[arg(long)]
+        /// The DNS cache. Not listed: It is what `flush` clears anyway.
+        #[arg(long, hide = true)]
         dns: bool,
-        /// The local network (ARP) cache
+        /// The local network (ARP) cache instead
         #[arg(long)]
         neighbors: bool,
         /// Both caches
@@ -93,7 +93,9 @@ enum Command {
 
 #[derive(Subcommand)]
 enum WarpCommand {
-    /// Show whether the WARP app is installed and whether the built-in client is ready
+    /// Show whether the WARP app is installed and whether the built-in client is ready.
+    /// Not listed: `netwend warp` alone shows the same.
+    #[command(hide = true)]
     Status,
     /// Register the built-in client with Cloudflare, for profiles with chosen apps
     Register {
@@ -120,7 +122,10 @@ enum DiagnoseCommand {
         json: bool,
     },
     /// Look a name up with the system resolver and time it
-    Dns {
+    // Once `diagnose dns`, which read as if it were about the DNS servers
+    // that `netwend dns` shows. The old name still works.
+    #[command(alias = "dns")]
+    Lookup {
         #[arg(default_value = "example.com")]
         host: String,
         /// Print machine-readable JSON
@@ -232,6 +237,18 @@ fn warn(warnings: Vec<String>) {
 }
 
 /// The caches `netwend flush` clears for its flags: the DNS cache unless
+/// only the other one is asked for.
+fn caches_to_flush(dns: bool, neighbors: bool, all: bool) -> Vec<Cache> {
+    let mut caches = Vec::new();
+    if dns || all || !neighbors {
+        caches.push(Cache::Dns);
+    }
+    if neighbors || all {
+        caches.push(Cache::Neighbors);
+    }
+    caches
+}
+
 /// Exit code when a network test ran but couldn't reach its target.
 const UNREACHABLE: u8 = 7;
 
@@ -542,13 +559,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             neighbors,
             all,
         } => {
-            let mut caches = Vec::new();
-            if *dns || *all || !*neighbors {
-                caches.push(Cache::Dns);
-            }
-            if *neighbors || *all {
-                caches.push(Cache::Neighbors);
-            }
+            let caches = caches_to_flush(*dns, *neighbors, *all);
             for cache in Flusher::default().flush(&caches)? {
                 println!("Cleared: {}", cache.name());
             }
@@ -648,7 +659,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
         }
         Command::Diagnose {
-            test: Some(DiagnoseCommand::Dns { host, json }),
+            test: Some(DiagnoseCommand::Lookup { host, json }),
         } => {
             let report = diag::dns_lookup(host);
             if *json {
@@ -1165,5 +1176,27 @@ fn diagnose(paths: &Paths, adapter: &impl NetworkAdapter) -> ExitCode {
             println!("         INVALID: {error}");
             ExitCode::from(error.exit_code())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flush_clears_the_dns_cache_unless_only_the_other_is_asked_for() {
+        assert_eq!(caches_to_flush(false, false, false), [Cache::Dns]);
+        assert_eq!(caches_to_flush(true, false, false), [Cache::Dns]);
+        assert_eq!(caches_to_flush(false, true, false), [Cache::Neighbors]);
+        let both = [Cache::Dns, Cache::Neighbors];
+        assert_eq!(caches_to_flush(true, true, false), both);
+        assert_eq!(caches_to_flush(false, false, true), both);
+    }
+
+    #[test]
+    fn the_commands_are_defined_without_contradictions() {
+        use clap::CommandFactory;
+
+        Cli::command().debug_assert();
     }
 }
