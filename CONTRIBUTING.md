@@ -62,7 +62,8 @@ apps/desktop/        Desktop app
 crates/
   netwend-cli/       The `netwend` command-line client
   netwend-core/      Shared engine: profiles, proxy, WARP, DNS, measurements, diagnostics
-scripts/             Builds usque, Netwend Tunnel's client, and wireproxy, for WireGuard
+scripts/             Builds usque, Netwend Tunnel's client, and wireproxy, for WireGuard;
+                     writes the list of updates for a release
 solo.config.js       The checks of commits and pushes
 ```
 
