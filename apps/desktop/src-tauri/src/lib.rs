@@ -232,17 +232,12 @@ fn open_website() -> Result<(), String> {
     open_in_browser(WEBSITE)
 }
 
-/// The installed version and the newest one on GitHub.
+/// The installed version and the newest one the updater can install. Asks
+/// GitHub, so the window calls this only when the settings say to look for
+/// new versions, or when the user asks.
 #[tauri::command]
-async fn release_info() -> release::ReleaseInfo {
-    tauri::async_runtime::spawn_blocking(release::check)
-        .await
-        .unwrap_or_else(|_| release::ReleaseInfo {
-            current: release::CURRENT.to_owned(),
-            latest: None,
-            newer: false,
-            url: None,
-        })
+async fn release_info(app: tauri::AppHandle) -> release::ReleaseInfo {
+    release::check(&app).await
 }
 
 /// Puts the latest release in place of this one and opens it.
