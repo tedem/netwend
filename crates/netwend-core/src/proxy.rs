@@ -121,6 +121,30 @@ impl ProxyAdapter {
         Ok(Some((listener, bound)))
     }
 
+    /// Runs the proxy with this computer's proxy settings pointed at it.
+    /// What another route changed goes back once they are.
+    fn carry_everything(&mut self, policy: &Policy) -> Result<()> {
+        let prepared = self.prepare_proxy(policy)?;
+        let address = prepared
+            .as_ref()
+            .map(|(_, bound)| *bound)
+            .or(self.running.as_ref().map(|listening| listening.bound));
+        let (Some(warp), Some(address)) = (&self.warp, address) else {
+            return Err(Error::Unsupported(
+                "this computer's proxy settings can't be changed here".into(),
+            ));
+        };
+        // Connections wait at the bound address until it is served.
+        warp.turn_on_proxy(address).map_err(Error::Adapter)?;
+        if let Err(error) = self.commit_proxy(policy, prepared) {
+            // Nothing serves the address: The settings mustn't stay on it.
+            let _ = self.release_warp();
+            return Err(error);
+        }
+        self.warp_proxy = None;
+        Ok(())
+    }
+
     /// Starts serving what [`Self::prepare_proxy`] bound, or gives the
     /// running proxy the policy's strategy.
     fn commit_proxy(
@@ -179,12 +203,20 @@ impl NetworkAdapter for ProxyAdapter {
             }
         }
 
-        if policy.tunnel {
+        let apps = policy.mode == Mode::Application;
+        // The user's own way out carries a WARP profile's chosen apps in
+        // place of WARP.
+        if policy.tunnel || (policy.warp && apps && policy.exit != Exit::Warp) {
             let warp = self
                 .warp
                 .as_ref()
                 .ok_or_else(|| Error::Unsupported("Netwend Tunnel isn't available here".into()))?;
-            let address = warp.turn_on_tunnel(&policy.exit).map_err(Error::Adapter)?;
+            let address = if apps {
+                warp.turn_on_tunnel_for_apps(&policy.exit)
+            } else {
+                warp.turn_on_tunnel(&policy.exit)
+            }
+            .map_err(Error::Adapter)?;
             self.warp_proxy = Some(address);
             if let Some(listening) = self.running.take() {
                 listening.shut_down();
@@ -197,22 +229,7 @@ impl NetworkAdapter for ProxyAdapter {
                 .warp
                 .as_ref()
                 .ok_or_else(|| Error::Unsupported("WARP profiles aren't available here".into()))?;
-            let scope = if policy.mode == Mode::Application {
-                Scope::Apps
-            } else {
-                Scope::All
-            };
-            // The user's own way out carries the chosen apps in place of WARP.
-            if scope == Scope::Apps && policy.exit != Exit::Warp {
-                let address = warp
-                    .turn_on_own_for_apps(&policy.exit)
-                    .map_err(Error::Adapter)?;
-                self.warp_proxy = Some(address);
-                if let Some(listening) = self.running.take() {
-                    listening.shut_down();
-                }
-                return Ok(());
-            }
+            let scope = if apps { Scope::Apps } else { Scope::All };
             warp.turn_on_for(scope).map_err(Error::Adapter)?;
             self.warp_proxy = (scope == Scope::Apps).then(|| warp.proxy_address());
             // WARP carries the traffic now; Netwend's proxy has nothing to do.
@@ -220,6 +237,10 @@ impl NetworkAdapter for ProxyAdapter {
                 listening.shut_down();
             }
             return Ok(());
+        }
+
+        if policy.system {
+            return self.carry_everything(policy);
         }
 
         // The new address is bound first and WARP let go second, and only
@@ -936,6 +957,7 @@ mod tests {
             proxy_listen: "127.0.0.1:0".parse().unwrap(),
             warp: false,
             tunnel: false,
+            system: false,
             exit: crate::tunnel::Exit::Warp,
         }
     }
@@ -1136,6 +1158,91 @@ mod tests {
         learned.worked("a:443", None);
         assert_eq!(learned.ways("a:443")[0], None);
     }
+
+    /// A no-tunnel policy, with stand-ins for the system's tools.
+    #[cfg(unix)]
+    fn system_policy() -> Policy {
+        Policy {
+            system: true,
+            ..policy(Mode::Global, Strategy::Auto)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_route_without_a_tunnel_points_the_system_at_the_proxy_and_puts_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let web = dir.path().join("state/Wi-Fi.web");
+        let mut adapter = ProxyAdapter::with_warp(Warp::with_stand_ins(dir.path(), false));
+        let before = std::fs::read_to_string(&web).unwrap();
+        adapter.apply(&system_policy()).unwrap();
+        let address = adapter.listening().unwrap();
+        let pointed = format!("Yes 127.0.0.1 {}", address.port());
+        assert_eq!(std::fs::read_to_string(&web).unwrap().trim(), pointed);
+        TcpStream::connect(address).unwrap();
+
+        // The plain proxy keeps running, and the settings go back.
+        adapter
+            .apply(&policy(Mode::Global, Strategy::Auto))
+            .unwrap();
+        assert!(std::fs::read_to_string(&web).unwrap().starts_with("No"));
+        assert_eq!(adapter.listening(), Some(address));
+
+        adapter.apply(&system_policy()).unwrap();
+        assert_eq!(std::fs::read_to_string(&web).unwrap().trim(), pointed);
+        adapter.clear().unwrap();
+        assert_eq!(std::fs::read_to_string(&web).unwrap(), before);
+        assert_eq!(adapter.listening(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_tunnel_for_chosen_apps_leaves_the_system_proxy_alone() {
+        // The user's own proxy: It says yes to every request.
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        thread::spawn(move || {
+            for mut client in server.incoming().flatten() {
+                read_until_blank_line(&mut client);
+                let _ = client.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let web = dir.path().join("state/Wi-Fi.web");
+        let mut adapter = ProxyAdapter::with_warp(Warp::with_stand_ins(dir.path(), false));
+        let before = std::fs::read_to_string(&web).unwrap();
+        // The whole internet went through Netwend before.
+        adapter.apply(&system_policy()).unwrap();
+        assert_ne!(std::fs::read_to_string(&web).unwrap(), before);
+        adapter
+            .apply(&Policy {
+                tunnel: true,
+                exit: Exit::Proxy(crate::tunnel::OwnProxy {
+                    scheme: crate::tunnel::ProxyScheme::Http,
+                    server: address.to_string(),
+                    username: String::new(),
+                    password: String::new(),
+                }),
+                ..policy(Mode::Application, Strategy::Auto)
+            })
+            .unwrap();
+        assert!(adapter.listening().is_some());
+        assert_eq!(std::fs::read_to_string(&web).unwrap(), before);
+        adapter.clear().unwrap();
+        assert_eq!(adapter.listening(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_system_that_refuses_its_proxy_leaves_nothing_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_stand_ins(dir.path(), true);
+        let mut adapter = ProxyAdapter::with_warp(warp);
+        assert!(adapter.apply(&system_policy()).is_err());
+        assert_eq!(adapter.listening(), None);
+        assert!(!Warp::with_stand_ins(dir.path(), true).tunnels_everything());
+    }
+
     #[test]
     fn plain_http_is_forwarded_in_origin_form() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

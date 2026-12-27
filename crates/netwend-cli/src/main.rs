@@ -317,6 +317,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             };
             println!("Started profile `{profile}` in {mode} mode.");
             let route = config.profile(profile)?.route;
+            // Netwend Tunnel for the whole internet, not for chosen apps.
+            let tunnels_everything = route == Route::Tunnel && *mode == Mode::Global;
             // The user's own way out runs inside this process, so this
             // command stays, as the local proxy does.
             let own = config.tunnel.exit() != Exit::Warp
@@ -326,7 +328,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     Provider::Wireguard => "your WireGuard server",
                     _ => "your own proxy",
                 };
-                if route == Route::Tunnel {
+                if tunnels_everything {
                     println!(
                         "Netwend Tunnel (through {via}) is on for the whole internet: this computer's proxy settings point at it."
                     );
@@ -339,15 +341,25 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 println!(
                     "It runs while this command does: `netwend stop` stops it and puts everything back."
                 );
-            } else if route == Route::Tunnel {
+            } else if tunnels_everything {
                 println!(
                     "Netwend Tunnel (Cloudflare's WARP network) is on for the whole internet: this computer's proxy settings point at it."
                 );
+                // Proxy settings belong to a network on macOS, so this
+                // command stays there, to bring the route along when the
+                // computer moves to another network. Elsewhere the settings
+                // hold for all of them, and nothing is left to do.
+                if !cfg!(target_os = "macos") {
+                    println!(
+                        "Apps that follow the system proxy go through it, TCP only. `netwend stop` puts the proxy settings back."
+                    );
+                    return Ok(ExitCode::SUCCESS);
+                }
+                println!("Apps that follow the system proxy go through it, TCP only.");
                 println!(
-                    "Apps that follow the system proxy go through it, TCP only. `netwend stop` puts the proxy settings back."
+                    "It follows this computer from one network to the next while this command runs: Press Ctrl-C, or run `netwend stop`, to stop it and put the proxy settings back."
                 );
-                return Ok(ExitCode::SUCCESS);
-            } else if route == Route::Warp {
+            } else if matches!(route, Route::Warp | Route::Tunnel) {
                 let warp = Warp::new(data_dir);
                 if warp.builtin().holds() {
                     let proxy = proxy.as_deref().unwrap_or_default();
@@ -369,7 +381,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 }
                 return Ok(ExitCode::SUCCESS);
             }
-            if !own {
+            if route == Route::NoTunnel {
+                println!(
+                    "This computer's proxy settings point at Netwend, which connects straight to each site and gets past filters that read the site's name."
+                );
+                println!(
+                    "It runs while this command does: Press Ctrl-C, or run `netwend stop`, to stop it and put the proxy settings back."
+                );
+            } else if !own && route != Route::Tunnel {
                 let Some(proxy) = proxy else {
                     println!(
                         "Nothing is processed in this mode, so there's nothing to keep running."
@@ -383,7 +402,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let mut now = load_state(&paths.state);
             // Proxy settings belong to a network on macOS, so the whole
             // internet's route follows the computer from one to the next.
-            let tunnel = (route == Route::Tunnel)
+            let system_proxy = config
+                .profile(profile)?
+                .uses_system_proxy()
                 .then(|| proxy.as_deref()?.parse().ok())
                 .flatten();
             let mut rounds = 0u32;
@@ -392,10 +413,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 now = load_state(&paths.state);
                 rounds = rounds.wrapping_add(1);
                 if rounds.is_multiple_of(25)
-                    && let Some(tunnel) = tunnel
+                    && let Some(address) = system_proxy
                 {
                     // Refused: The next round tries again.
-                    let _ = Warp::new(data_dir).follow_network(tunnel);
+                    let _ = Warp::new(data_dir).follow_network(address);
                 }
             }
             if now == state {
@@ -481,7 +502,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     }
                     builtin.register().map_err(netwend_core::Error::Adapter)?;
                     println!(
-                        "Registered. Profiles with chosen apps and route = \"warp\" now use Netwend Tunnel when the WARP app isn't installed."
+                        "Registered. Profiles with route = \"tunnel\" can start now, and so can those with chosen apps and route = \"warp\" when the WARP app isn't installed."
                     );
                 }
             }

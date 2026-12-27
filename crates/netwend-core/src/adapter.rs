@@ -19,9 +19,11 @@ pub struct Policy {
     /// in global mode, as a local proxy for the listed apps in application
     /// mode.
     pub warp: bool,
-    /// Use Netwend Tunnel for the whole computer, through its proxy
-    /// settings.
+    /// Use Netwend Tunnel: for the whole computer, through its proxy
+    /// settings, in global mode, and for the listed apps in application mode.
     pub tunnel: bool,
+    /// Point this computer's proxy settings at Netwend's own proxy.
+    pub system: bool,
     /// Where Netwend Tunnel goes out. Anything but WARP also carries the
     /// chosen apps of a WARP profile, in place of WARP.
     pub exit: Exit,
@@ -46,13 +48,14 @@ impl Policy {
             proxy_listen: config.proxy.listen,
             warp: profile.route == Route::Warp,
             tunnel: profile.route == Route::Tunnel,
+            system: profile.route == Route::NoTunnel,
             exit: config.tunnel.exit(),
         }
     }
 }
 
-/// The platform layer that actually handles traffic (WFP on Windows, Network
-/// Extension on macOS). The engine only talks to this trait.
+/// The layer that actually handles traffic: today the local proxy of
+/// [`crate::proxy`], on every system. The engine only talks to this trait.
 pub trait NetworkAdapter {
     fn name(&self) -> &'static str;
 

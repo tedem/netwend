@@ -37,9 +37,14 @@ pub enum Route {
     /// computer's traffic, UDP included, while the profile runs.
     Warp,
     /// Through Netwend Tunnel, which uses Cloudflare's WARP network without
-    /// the WARP app: this computer's proxy settings point at it while the
-    /// profile runs. Global mode only; TCP only.
+    /// the WARP app. In global mode this computer's proxy settings point at
+    /// it while the profile runs; in application mode only the listed apps
+    /// do. TCP only.
     Tunnel,
+    /// Through Netwend's local proxy, as [`Route::Direct`], with this
+    /// computer's proxy settings pointed at it while the profile runs:
+    /// straight to each site, with no tunnel. Global mode only; TCP only.
+    NoTunnel,
 }
 
 impl Route {
@@ -98,6 +103,19 @@ pub const WARP_PROFILE: &str = "warp";
 /// Netwend Tunnel.
 pub const TUNNEL_PROFILE: &str = "tunnel";
 
+/// The name of the built-in profile that sends the whole internet through
+/// Netwend's own proxy.
+pub const NO_TUNNEL_PROFILE: &str = "no-tunnel";
+
+/// The built-in profile without a tunnel.
+pub fn no_tunnel_profile() -> Profile {
+    Profile {
+        mode: Mode::Global,
+        route: Route::NoTunnel,
+        ..Profile::default()
+    }
+}
+
 /// The built-in Netwend Tunnel profile.
 pub fn tunnel_profile() -> Profile {
     Profile {
@@ -117,9 +135,10 @@ pub fn warp_profile() -> Profile {
 }
 
 impl Default for Config {
-    /// Three profiles: `default` in direct mode, which is active, so
-    /// installing Netwend changes nothing until the user asks; `proxy`, the
-    /// local proxy; and `warp`, which turns Cloudflare WARP on.
+    /// `default` in direct mode, which is active, so installing Netwend
+    /// changes nothing until the user asks; `proxy`, the local proxy;
+    /// `no-tunnel`, that proxy for the whole internet; `tunnel`, Netwend
+    /// Tunnel; and `warp`, which turns Cloudflare WARP on.
     fn default() -> Self {
         let proxy = Profile {
             mode: Mode::Global,
@@ -135,6 +154,7 @@ impl Default for Config {
                 ("proxy".to_owned(), proxy),
                 (WARP_PROFILE.to_owned(), warp_profile()),
                 (TUNNEL_PROFILE.to_owned(), tunnel_profile()),
+                (NO_TUNNEL_PROFILE.to_owned(), no_tunnel_profile()),
             ]),
         }
     }
@@ -207,6 +227,12 @@ impl Config {
 }
 
 impl Profile {
+    /// Whether this computer's proxy settings point at Netwend while the
+    /// profile runs.
+    pub fn uses_system_proxy(&self) -> bool {
+        self.mode == Mode::Global && matches!(self.route, Route::Tunnel | Route::NoTunnel)
+    }
+
     fn validate(&self) -> std::result::Result<(), String> {
         let mut seen = BTreeSet::new();
         for app in &self.apps {
@@ -223,12 +249,21 @@ impl Profile {
         if self.mode == Mode::Application && !self.apps.iter().any(|app| app.enabled) {
             return Err("application mode needs at least one enabled app".into());
         }
-        if self.route == Route::Warp && !matches!(self.mode, Mode::Global | Mode::Application) {
-            return Err("route = \"warp\" needs mode = \"global\" or \"application\"".into());
+        if !matches!(self.mode, Mode::Global | Mode::Application) {
+            let name = match self.route {
+                Route::Warp => Some("warp"),
+                Route::Tunnel => Some("tunnel"),
+                _ => None,
+            };
+            if let Some(name) = name {
+                return Err(format!(
+                    "route = \"{name}\" needs mode = \"global\" or \"application\""
+                ));
+            }
         }
-        if self.route == Route::Tunnel && self.mode != Mode::Global {
+        if self.route == Route::NoTunnel && self.mode != Mode::Global {
             return Err(
-                "route = \"tunnel\" needs mode = \"global\"; for chosen apps use route = \"warp\""
+                "route = \"no-tunnel\" needs mode = \"global\"; for chosen apps leave the route out"
                     .into(),
             );
         }
@@ -349,18 +384,33 @@ executable = "/Applications/Discord.app"
         let config = Config::default();
         config.save(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
-        // `warp` and `tunnel` write theirs; `default` and `proxy` don't.
-        assert_eq!(text.matches("route").count(), 2, "{text}");
+        // `warp`, `tunnel`, and `no-tunnel` write theirs; `default` and
+        // `proxy` don't.
+        assert_eq!(text.matches("route").count(), 3, "{text}");
+        assert!(text.contains("route = \"no-tunnel\""), "{text}");
         assert!(text.contains("route = \"tunnel\""), "{text}");
         assert_eq!(Config::load_or_default(&path).unwrap(), config);
     }
 
     #[test]
-    fn a_tunnel_route_is_for_global_mode_only() {
-        let mut profile = tunnel_profile();
-        assert!(profile.validate().is_ok());
-        profile.mode = Mode::Application;
-        assert!(profile.validate().is_err());
+    fn the_system_proxy_is_for_global_mode_only() {
+        let app = AppRule {
+            name: "Discord".into(),
+            executable: "/Applications/Discord.app".into(),
+            enabled: true,
+        };
+        for mut profile in [tunnel_profile(), no_tunnel_profile()] {
+            assert!(profile.validate().is_ok());
+            assert!(profile.uses_system_proxy());
+            profile.mode = Mode::Application;
+            profile.apps = vec![app.clone()];
+            assert!(!profile.uses_system_proxy());
+            // Chosen apps can take the tunnel; without one they leave the
+            // route out.
+            assert_eq!(profile.validate().is_ok(), profile.route == Route::Tunnel);
+            profile.mode = Mode::Direct;
+            assert!(profile.validate().is_err());
+        }
     }
 
     #[test]

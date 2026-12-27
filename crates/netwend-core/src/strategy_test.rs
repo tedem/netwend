@@ -86,6 +86,7 @@ pub fn run(host: &str, options: &Options, mut on_outcome: impl FnMut(&Outcome)) 
             proxy_listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             warp: false,
             tunnel: false,
+            system: false,
             exit: Exit::Warp,
         })?;
         let proxy = adapter.listening();

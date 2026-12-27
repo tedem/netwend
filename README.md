@@ -96,7 +96,7 @@ made in one shows up in the other.
 
 ```text
 netwend status [--json]
-netwend start [--profile NAME]   # runs the proxy until stopped
+netwend start [--profile NAME]   # runs the route until stopped
 netwend stop                     # from another terminal, or Ctrl-C in the first
 netwend profile list | show NAME | use NAME
 netwend warp [status]            # the WARP app and Netwend Tunnel
@@ -106,6 +106,11 @@ netwend diagnose latency [HOST] [--port N] [-n COUNT] [--json]
 netwend diagnose dns [HOST] [--json]
 netwend diagnose strategies HOST [-n COUNT] [--tls12] [--json]
 ```
+
+On macOS, `netwend start` with the `tunnel` profile keeps running,
+so that it can follow you to another network. With `no-tunnel` it keeps running
+everywhere, since it serves the proxy itself. Ctrl-C, or
+`netwend stop`, ends either one and puts the proxy settings back.
 
 `netwend diagnose strategies` tries a site directly and with each
 [strategy](#config), and shows which ones it answered and how fast. It changes

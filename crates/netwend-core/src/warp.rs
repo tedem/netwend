@@ -172,6 +172,20 @@ impl Warp {
         )
     }
 
+    /// Without the WARP app, and with stand-ins for the tools that change
+    /// this computer's proxy settings; with `refuse` they change nothing.
+    #[cfg(all(test, unix))]
+    pub(crate) fn with_stand_ins(data_dir: &Path, refuse: bool) -> Self {
+        let mut warp = Self::with_parts(
+            None,
+            Builtin::with_exe(None, data_dir),
+            OwnTunnel::with_exe(None, data_dir),
+            data_dir,
+        );
+        warp.system_proxy = crate::system_proxy::tests::tools(data_dir, refuse);
+        warp
+    }
+
     /// Whether Netwend has a change of WARP's to undo, or runs its built-in
     /// client.
     pub fn has_pending_restore(&self) -> bool {
@@ -232,11 +246,11 @@ impl Warp {
         result
     }
 
-    /// Runs the user's own way out for chosen apps, which are pointed at it.
+    /// Runs Netwend Tunnel for chosen apps, which are pointed at it.
     /// What another route changed goes back: the WARP app, and the proxy
     /// settings, in case the whole internet went through Netwend Tunnel
     /// before.
-    pub fn turn_on_own_for_apps(&self, exit: &Exit) -> Result<SocketAddr, String> {
+    pub fn turn_on_tunnel_for_apps(&self, exit: &Exit) -> Result<SocketAddr, String> {
         let _lock = self.lock()?;
         self.in_place_of_app(|| {
             let address = self.start_exit(exit)?;
@@ -279,6 +293,22 @@ impl Warp {
         })
     }
 
+    /// Points this computer's proxy settings at `proxy`, Netwend's own, so
+    /// browsers and apps that follow them go through it without a tunnel.
+    /// The WARP app goes back as Netwend found it, and Netwend Tunnel stops.
+    pub fn turn_on_proxy(&self, proxy: SocketAddr) -> Result<(), String> {
+        let _lock = self.lock()?;
+        self.in_place_of_app(|| self.system_proxy.set(proxy))?;
+        // The route is on: A tunnel that doesn't stop carries nothing any
+        // more, which is worth a word but no reason to undo it.
+        for stopped in [self.builtin.stop(), self.own.stop()] {
+            if let Err(error) = stopped {
+                self.warn(error);
+            }
+        }
+        Ok(())
+    }
+
     /// Keeps the whole internet going through the tunnel at `tunnel` when
     /// this computer has moved to another network, whose proxy settings are
     /// its own. Returns whether a network was added. Never asks for an
@@ -287,7 +317,8 @@ impl Warp {
         self.system_proxy.follow(tunnel)
     }
 
-    /// Whether the system proxy points at Netwend Tunnel.
+    /// Whether the system proxy points at Netwend: at Netwend Tunnel, or at
+    /// Netwend's own proxy.
     pub fn tunnels_everything(&self) -> bool {
         self.system_proxy.pending()
     }
@@ -712,7 +743,7 @@ esac
 
         // No tunnel in this build, so both fail.
         assert!(warp.turn_on_tunnel(&Exit::Warp).is_err());
-        assert!(warp.turn_on_own_for_apps(&Exit::Warp).is_err());
+        assert!(warp.turn_on_tunnel_for_apps(&Exit::Warp).is_err());
         assert_eq!(read(dir.path(), "mode"), "warp+doh");
         assert_eq!(read(dir.path(), "state"), "Connected");
 
@@ -761,7 +792,7 @@ esac
         warp.builtin().register().unwrap();
         warp.turn_on().unwrap();
 
-        let address = warp.turn_on_own_for_apps(&Exit::Warp).unwrap();
+        let address = warp.turn_on_tunnel_for_apps(&Exit::Warp).unwrap();
         assert_eq!(warp.builtin().running(), Some(address));
         assert!(!warp.restore_file.exists());
         assert_eq!(read(dir.path(), "mode"), "dot");
