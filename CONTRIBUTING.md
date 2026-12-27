@@ -50,6 +50,19 @@ cd apps/desktop && npx tauri dev
 - **A real tunnel:** With two wireproxy processes, one acting as the server with a `[TCPServerTunnel]` to a website, the ignored test `tunnel::tests::wireguard_end_to_end` runs a real WireGuard tunnel. Its comment lists what it needs.
 - **A newer wireproxy:** Change `COMMIT`, and check `licenses/wireproxy.txt`, as for usque.
 
+### The app icon
+
+The icon has two sources in `apps/desktop/src-tauri/icons/`, because the two systems ask for different things:
+
+- **`Netwend.icon`:** the macOS icon in layers, edited in Icon Composer, which comes with Xcode. macOS 26 and newer draws the shape, the light, and the shadows itself, so the layers are plain, square, and without effects.
+- **`icon-windows.svg`:** the mark alone on a clear background, for Windows. Its colors keep a contrast of 3:1 on a light and a dark taskbar.
+
+After changing either, build the files made from them, on a Mac with Xcode 26 or newer:
+
+```bash
+swift scripts/build-icons.swift
+```
+
 ## Project structure
 
 ```text
@@ -64,7 +77,7 @@ crates/
   netwend-cli/       The `netwend` command-line client
   netwend-core/      Shared engine: profiles, proxy, WARP, DNS, measurements, diagnostics
 scripts/             Builds usque, Netwend Tunnel's client, and wireproxy, for WireGuard;
-                     writes the list of updates for a release
+                     builds the icon files; writes the list of updates for a release
 solo.config.js       The checks of commits and pushes
 ```
 
