@@ -135,33 +135,40 @@ fn macos(info: &mut NetworkInfo) {
         .or(Some(device));
 }
 
+/// Sets `$r` to the default route Windows uses: Of several, such as Wi-Fi
+/// next to a cable or a VPN, the one with the lowest metric carries the
+/// traffic, not the first one listed.
+pub(crate) const WINDOWS_DEFAULT_ROUTE: &str = r"$r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+";
+
 /// PowerShell's own objects as JSON, so the words don't depend on the
 /// system's language.
-const WINDOWS_SCRIPT: &str = r#"$c = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | Select-Object -First 1
-if ($c) {
-  $i = Get-NetIPInterface -InterfaceIndex $c.InterfaceIndex -AddressFamily IPv4
-  $a = Get-NetAdapter -InterfaceIndex $c.InterfaceIndex
-  [pscustomobject]@{
+const WINDOWS_SCRIPT: &str = r#"if ($r) {
+  $c = Get-NetIPConfiguration -InterfaceIndex $r.InterfaceIndex
+  $i = Get-NetIPInterface -InterfaceIndex $r.InterfaceIndex -AddressFamily IPv4
+  $a = Get-NetAdapter -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue
+  Out-Ascii ([pscustomobject]@{
     name = $c.InterfaceAlias
-    media = $a.PhysicalMediaType
+    media = [string]$a.PhysicalMediaType
     ipv4 = @($c.IPv4Address)[0].IPAddress
     prefix = @($c.IPv4Address)[0].PrefixLength
     ipv6 = [bool]$c.IPv6Address
-    gateway = @($c.IPv4DefaultGateway)[0].NextHop
+    gateway = $r.NextHop
     mtu = $i.NlMtu
     dhcp = [string]$i.Dhcp
-  } | ConvertTo-Json -Compress
+  })
 }"#;
 
 fn windows(info: &mut NetworkInfo) {
-    let Some(text) = output(
-        "powershell",
-        &["-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT],
-    ) else {
+    let script = format!(
+        "{}{WINDOWS_DEFAULT_ROUTE}{WINDOWS_SCRIPT}",
+        process::POWERSHELL_JSON
+    );
+    let Ok(output) = process::run(&mut process::powershell(&script), TOOL_TIMEOUT) else {
         info.error = Some("can't run PowerShell".into());
         return;
     };
-    match parse_windows(&text) {
+    match parse_windows(&output.stdout_text()) {
         Some((interface, gateway, dhcp)) => {
             info.internet_via = Some(interface.name.clone());
             info.interface = Some(interface);
@@ -698,6 +705,18 @@ utun6: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1280
         assert!(report.error.unwrap().contains("isn't a host"));
         assert!(path_mtu("-s 9999").error.unwrap().contains("isn't a host"));
         assert!(ping("a b", 1).error.is_some());
+    }
+
+    #[test]
+    fn windows_picks_the_route_with_the_lowest_metric() {
+        assert!(WINDOWS_DEFAULT_ROUTE.contains("$_.RouteMetric + $_.InterfaceMetric"));
+        assert!(WINDOWS_SCRIPT.contains("$r.InterfaceIndex"));
+        assert!(WINDOWS_SCRIPT.contains("Out-Ascii"));
+        // A name outside ASCII comes escaped, as JSON allows.
+        let json = r#"{"name":"Kablosuz A\u011f","media":"Native 802.11","ipv4":"10.0.0.5","prefix":24,"ipv6":false,"gateway":"10.0.0.1","mtu":1500,"dhcp":"Disabled"}"#;
+        let (interface, _, dhcp) = parse_windows(json).unwrap();
+        assert_eq!(interface.name, "Kablosuz A\u{11f}");
+        assert!(!dhcp);
     }
 
     #[test]

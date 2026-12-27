@@ -354,7 +354,9 @@ fn skip_name(message: &[u8], mut at: usize) -> Option<usize> {
 ///
 /// On macOS that is the first name server of the first general resolver in
 /// `scutil --dns`; resolvers scoped to one domain, such as a local
-/// development server's, are left out.
+/// development server's, are left out. On Windows it is the first server
+/// of the interface the default route goes out of. Elsewhere, and where
+/// those give nothing, the first of `/etc/resolv.conf`.
 pub fn system_resolvers() -> Vec<IpAddr> {
     let mut found: Vec<IpAddr> = Vec::new();
     if cfg!(target_os = "macos") {
@@ -362,6 +364,15 @@ pub fn system_resolvers() -> Vec<IpAddr> {
         command.arg("--dns");
         if let Ok(output) = process::run(&mut command, TOOL_TIMEOUT) {
             found = general_resolver(&output.stdout_text());
+        }
+    } else if cfg!(windows) {
+        let script = format!(
+            "{}{}{WINDOWS_RESOLVERS}",
+            process::POWERSHELL_JSON,
+            crate::netinfo::WINDOWS_DEFAULT_ROUTE
+        );
+        if let Ok(output) = process::run(&mut process::powershell(&script), TOOL_TIMEOUT) {
+            found = parse_windows_resolvers(&output.stdout_text());
         }
     }
     if found.is_empty()
@@ -382,6 +393,25 @@ pub fn system_resolvers() -> Vec<IpAddr> {
             IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(address),
             v4 => v4,
         })
+        .collect()
+}
+
+/// Prints the IPv4 DNS servers of the default route's interface as a JSON
+/// list; `$r` is that route.
+const WINDOWS_RESOLVERS: &str = "if ($r) { Out-Ascii @((Get-DnsClientServerAddress -InterfaceIndex $r.InterfaceIndex -AddressFamily IPv4).ServerAddresses) }";
+
+/// Reads what [`WINDOWS_RESOLVERS`] prints: a list of addresses, or one
+/// address on its own.
+fn parse_windows_resolvers(text: &str) -> Vec<IpAddr> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text.trim()) else {
+        return Vec::new();
+    };
+    let one = [value.clone()];
+    value
+        .as_array()
+        .map_or(&one[..], Vec::as_slice)
+        .iter()
+        .filter_map(|address| address.as_str()?.parse().ok())
         .collect()
 }
 
@@ -482,6 +512,20 @@ mod tests {
             );
             assert!(build_query(1, name).is_ok());
         }
+    }
+
+    #[test]
+    fn reads_the_resolvers_windows_reports() {
+        let two: Vec<IpAddr> = vec!["192.168.1.1".parse().unwrap(), "1.1.1.1".parse().unwrap()];
+        assert_eq!(
+            parse_windows_resolvers("[\"192.168.1.1\",\"1.1.1.1\"]\r\n"),
+            two
+        );
+        assert_eq!(parse_windows_resolvers("\"192.168.1.1\""), two[..1]);
+        assert!(parse_windows_resolvers("[]").is_empty());
+        assert!(parse_windows_resolvers("").is_empty());
+        assert!(parse_windows_resolvers("null").is_empty());
+        assert!(WINDOWS_RESOLVERS.contains("$r.InterfaceIndex"));
     }
 
     #[test]
