@@ -309,12 +309,26 @@ fn open_release(url: String) -> Result<(), String> {
 }
 
 fn open_in_browser(url: &str) -> Result<(), String> {
-    let program = if cfg!(windows) { "explorer" } else { "open" };
-    std::process::Command::new(program)
+    let program = if cfg!(windows) {
+        // By its full path, in the Windows folder itself: A bare name would
+        // first be looked for next to Netwend's own program.
+        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        std::path::PathBuf::from(windows).join("explorer.exe")
+    } else if cfg!(target_os = "macos") {
+        "open".into()
+    } else {
+        "xdg-open".into()
+    };
+    let mut opener = std::process::Command::new(program)
         .arg(url)
         .spawn()
-        .map(drop)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    // Waited for out of the way, so the opener doesn't stay behind as a
+    // finished process for as long as Netwend runs.
+    std::thread::spawn(move || {
+        let _ = opener.wait();
+    });
+    Ok(())
 }
 
 /// Set once the window has answered what to do with the apps that are open
