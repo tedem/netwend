@@ -93,22 +93,36 @@ impl ProxyAdapter {
             .unwrap_or_default()
     }
 
-    fn apply_proxy(&mut self, policy: &Policy) -> Result<()> {
-        if let Some(listening) = &mut self.running
+    /// Binds the address `policy` asks for, unless the proxy already
+    /// listens there. Nothing that runs changes yet.
+    fn prepare_proxy(&self, policy: &Policy) -> Result<Option<(TcpListener, SocketAddr)>> {
+        if let Some(listening) = &self.running
             && listening.requested == policy.proxy_listen
         {
-            *listening.shared.strategy.lock().unwrap() = policy.strategy;
-            return Ok(());
+            return Ok(None);
         }
-
-        // Bind the new address before letting go of the old one, so a failure
-        // leaves the running proxy untouched.
         let listener = TcpListener::bind(policy.proxy_listen).map_err(|error| {
             Error::Adapter(format!("can't listen on {}: {error}", policy.proxy_listen))
         })?;
         let bound = listener
             .local_addr()
             .map_err(|error| Error::Adapter(error.to_string()))?;
+        Ok(Some((listener, bound)))
+    }
+
+    /// Starts serving what [`Self::prepare_proxy`] bound, or gives the
+    /// running proxy the policy's strategy.
+    fn commit_proxy(
+        &mut self,
+        policy: &Policy,
+        prepared: Option<(TcpListener, SocketAddr)>,
+    ) -> Result<()> {
+        let Some((listener, bound)) = prepared else {
+            if let Some(listening) = &self.running {
+                *listening.shared.strategy.lock().unwrap() = policy.strategy;
+            }
+            return Ok(());
+        };
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             strategy: Mutex::new(policy.strategy),
@@ -194,9 +208,14 @@ impl NetworkAdapter for ProxyAdapter {
             return Ok(());
         }
 
-        self.apply_proxy(policy)?;
+        // The new address is bound first and WARP let go second, and only
+        // then does the proxy switch: A failure at either step leaves what
+        // runs exactly as it was.
+        let prepared = self.prepare_proxy(policy)?;
+        self.release_warp()?;
+        self.commit_proxy(policy, prepared)?;
         self.warp_proxy = None;
-        self.release_warp()
+        Ok(())
     }
 
     fn clear(&mut self) -> Result<()> {
@@ -1011,6 +1030,51 @@ mod tests {
 
         adapter.clear().unwrap();
         assert_eq!(adapter.listening(), None);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("mode")).unwrap(),
+            "dot"
+        );
+    }
+
+    /// Moving from a WARP profile to a plain one while WARP can't be put
+    /// back fails, and leaves no proxy of the new profile listening.
+    #[cfg(unix)]
+    #[test]
+    fn a_warp_that_cannot_be_put_back_leaves_no_new_proxy() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = crate::warp::tests::fake_cli(dir.path(), "dot");
+        let mut adapter = ProxyAdapter::with_warp(Warp::with_cli(cli.clone(), dir.path()));
+        let mut warp = policy(Mode::Global, Strategy::TlsRecordSplit);
+        warp.warp = true;
+        adapter.apply(&warp).unwrap();
+
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut plain = policy(Mode::Global, Strategy::TlsRecordSplit);
+        plain.proxy_listen = free.local_addr().unwrap();
+        drop(free);
+        let script = std::fs::read(&cli).unwrap();
+        std::fs::write(&cli, "#!/bin/sh\nexit 1\n").unwrap();
+        assert!(matches!(adapter.apply(&plain), Err(Error::Adapter(_))));
+        assert_eq!(adapter.listening(), None);
+        // Nothing of the new profile stayed behind on its address.
+        assert_not_proxying(plain.proxy_listen);
+        assert!(dir.path().join("warp-restore.json").exists());
+
+        // An address that is taken fails before WARP is touched.
+        std::fs::write(&cli, script).unwrap();
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        plain.proxy_listen = taken.local_addr().unwrap();
+        assert!(adapter.apply(&plain).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("state")).unwrap(),
+            "Connected"
+        );
+        assert!(dir.path().join("warp-restore.json").exists());
+
+        // With room to listen and a WARP that answers, the move is made.
+        plain.proxy_listen = "127.0.0.1:0".parse().unwrap();
+        adapter.apply(&plain).unwrap();
+        assert!(adapter.listening().is_some());
         assert_eq!(
             std::fs::read_to_string(dir.path().join("mode")).unwrap(),
             "dot"
