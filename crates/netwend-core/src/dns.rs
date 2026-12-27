@@ -201,16 +201,108 @@ pub fn build_query(id: u16, name: &str) -> Result<Vec<u8>, String> {
     message.extend_from_slice(&id.to_be_bytes());
     message.extend_from_slice(&[0x01, 0x00]); // recursion desired
     message.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0]); // one question
+    let invalid = || format!("`{name}` isn't a valid name");
+    let start = message.len();
     for label in name.trim_end_matches('.').split('.') {
-        if label.is_empty() || label.len() > 63 {
-            return Err(format!("`{name}` isn't a valid name"));
+        // A label with letters outside ASCII, as in `münchen.de`, goes
+        // out the way the DNS spells it: `xn--mnchen-3ya`.
+        let label = if label.is_ascii() {
+            label.to_owned()
+        } else {
+            format!(
+                "xn--{}",
+                punycode(&label.to_lowercase()).ok_or_else(invalid)?
+            )
+        };
+        let plain = label
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && byte != b'.');
+        if label.is_empty() || label.len() > 63 || !plain {
+            return Err(invalid());
         }
         message.push(label.len() as u8);
         message.extend_from_slice(label.as_bytes());
     }
     message.push(0);
+    // A whole name is at most 255 bytes as it is sent, which is 253
+    // characters as it is written.
+    if message.len() - start > 255 {
+        return Err(invalid());
+    }
     message.extend_from_slice(&[0, 1, 0, 1]); // type A, class IN
     Ok(message)
+}
+
+/// Spells a label with letters outside ASCII in ASCII, as RFC 3492
+/// (Punycode) says, without the `xn--` in front. `None` when the label is
+/// too long to count.
+fn punycode(label: &str) -> Option<String> {
+    const BASE: u32 = 36;
+    const T_MIN: u32 = 1;
+    const T_MAX: u32 = 26;
+    let digit = |value: u32| -> char {
+        // 0 to 25 are the letters, 26 to 35 the digits.
+        (if value < 26 {
+            b'a' + value as u8
+        } else {
+            b'0' + (value - 26) as u8
+        }) as char
+    };
+    let adapt = |mut delta: u32, points: u32, first: bool| -> u32 {
+        delta /= if first { 700 } else { 2 };
+        delta += delta / points;
+        let mut k = 0;
+        while delta > ((BASE - T_MIN) * T_MAX) / 2 {
+            delta /= BASE - T_MIN;
+            k += BASE;
+        }
+        k + (BASE * delta) / (delta + 38)
+    };
+
+    let input: Vec<u32> = label.chars().map(u32::from).collect();
+    let mut output: String = label.chars().filter(char::is_ascii).collect();
+    let basic = output.len() as u32;
+    let mut handled = basic;
+    if basic > 0 {
+        output.push('-');
+    }
+    let (mut n, mut delta, mut bias) = (0x80u32, 0u32, 72u32);
+    while (handled as usize) < input.len() {
+        let next = input.iter().copied().filter(|point| *point >= n).min()?;
+        delta = delta.checked_add((next - n).checked_mul(handled + 1)?)?;
+        n = next;
+        for point in &input {
+            if *point < n {
+                delta = delta.checked_add(1)?;
+            }
+            if *point == n {
+                let mut q = delta;
+                let mut k = BASE;
+                loop {
+                    let t = if k <= bias {
+                        T_MIN
+                    } else if k >= bias + T_MAX {
+                        T_MAX
+                    } else {
+                        k - bias
+                    };
+                    if q < t {
+                        break;
+                    }
+                    output.push(digit(t + (q - t) % (BASE - t)));
+                    q = (q - t) / (BASE - t);
+                    k += BASE;
+                }
+                output.push(digit(q));
+                bias = adapt(delta, handled + 1, handled == basic);
+                delta = 0;
+                handled += 1;
+            }
+        }
+        delta = delta.checked_add(1)?;
+        n = n.checked_add(1)?;
+    }
+    Some(output)
 }
 
 /// Reads the response code and the IPv4 addresses in the answer section.
@@ -352,6 +444,30 @@ mod tests {
         assert_eq!(&query[..2], &[0x12, 0x34]);
         assert_eq!(&query[12..25], b"\x07discord\x03com\x00");
         assert_eq!(&query[25..], &[0, 1, 0, 1]);
+    }
+
+    /// RFC 3492's own way of spelling names outside ASCII.
+    #[test]
+    fn names_outside_ascii_are_spelled_in_punycode() {
+        assert_eq!(punycode("m\u{fc}nchen").as_deref(), Some("mnchen-3ya"));
+        assert_eq!(punycode("b\u{fc}cher").as_deref(), Some("bcher-kva"));
+        // No ASCII at all: no hyphen in front.
+        assert_eq!(punycode("\u{4f8b}\u{3048}").as_deref(), Some("r8jz45g"));
+        assert_eq!(punycode("t\u{fc}rkiye").as_deref(), Some("trkiye-3ya"));
+
+        let query = build_query(1, "M\u{dc}NCHEN.de").unwrap();
+        assert_eq!(&query[12..31], b"\x0exn--mnchen-3ya\x02de\x00");
+    }
+
+    #[test]
+    fn a_name_that_is_too_long_or_holds_a_blank_is_refused() {
+        let label = "a".repeat(63);
+        let fits = [label.as_str(); 3].join(".") + "." + &"a".repeat(61);
+        assert_eq!(fits.len(), 253);
+        assert!(build_query(1, &fits).is_ok());
+        assert!(build_query(1, &(fits + "a")).is_err());
+        assert!(build_query(1, "exa mple.com").is_err());
+        assert!(build_query(1, "example.com\n").is_err());
     }
 
     #[test]
