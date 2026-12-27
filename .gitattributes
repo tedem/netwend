@@ -7,7 +7,6 @@
 *.png binary
 *.icns binary
 *.ico binary
-*.woff2 binary
 
 # Development files stay out of source archives (`git archive`, GitHub downloads).
 /.github export-ignore
