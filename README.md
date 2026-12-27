@@ -12,6 +12,18 @@ to, and every change it makes can be undone. Nothing is sent to Netwend's
 servers: There are none. Results depend on your network, and nothing here is a
 guarantee.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/source/screenshot-dark.png">
+  <img src=".github/assets/source/screenshot-light.png" alt="The Connection screen: The whole computer is connected without a tunnel">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/source/monitor-dark.png">
+  <img src=".github/assets/source/monitor-light.png" alt="The Monitor screen: a live chart of the connection time, with jitter and loss for each host">
+</picture>
+
+The numbers in the pictures are examples.
+
 ## Download
 
 Get the latest version from
