@@ -17,8 +17,8 @@ guarantee.
 Get the latest version from
 [Releases](https://github.com/tedem/netwend/releases/latest):
 
-- **macOS** (Apple silicon and Intel): the `.dmg`. Open it and drag Netwend
-  into Applications.
+- **macOS 13 or later** (Apple silicon and Intel): the `.dmg`. Open it and drag
+  Netwend into Applications.
 - **Windows** (10 and 11, 64-bit): the `-setup.exe` installer, or the `.msi`.
 
 The builds aren't signed yet, so the system warns the first time:
