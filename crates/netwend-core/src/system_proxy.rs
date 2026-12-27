@@ -21,7 +21,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dns_settings::{applescript_escape, service_for_device, shell_quote};
+use crate::admin::{self, AdminError};
+use crate::netservice::{self, Tools};
 
 const RESTORE_FILE: &str = "system-proxy-restore.json";
 /// The address Netwend Tunnel's proxy listens on, as the settings show it.
@@ -59,8 +60,7 @@ struct SavedServices {
 
 #[derive(Debug, Clone)]
 pub struct SystemProxy {
-    networksetup: PathBuf,
-    route: PathBuf,
+    tools: Tools,
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
     /// Reads and writes the settings on Windows.
@@ -71,8 +71,7 @@ pub struct SystemProxy {
 impl SystemProxy {
     pub fn new(data_dir: &Path) -> Self {
         SystemProxy {
-            networksetup: PathBuf::from("/usr/sbin/networksetup"),
-            route: PathBuf::from("/sbin/route"),
+            tools: Tools::system(),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
             powershell: PathBuf::from("powershell"),
             restore_path: data_dir.join(RESTORE_FILE),
@@ -82,8 +81,7 @@ impl SystemProxy {
     /// Uses other programs in place of the system's, for tests.
     pub fn with_tools(networksetup: PathBuf, route: PathBuf, data_dir: &Path) -> Self {
         SystemProxy {
-            networksetup,
-            route,
+            tools: Tools::stand_ins(networksetup, route),
             osascript: None,
             powershell: PathBuf::from("powershell"),
             restore_path: data_dir.join(RESTORE_FILE),
@@ -125,7 +123,7 @@ impl SystemProxy {
         // goes back.
         let mut saved = self.saved();
         let fresh = saved.is_empty();
-        let active = match self.active_service() {
+        let active = match self.tools.active_service() {
             Ok(service) => Some(service),
             Err(error) if fresh => return Err(error),
             // No network right now: the services changed before still count.
@@ -169,7 +167,7 @@ impl SystemProxy {
             return Ok(false);
         }
         let mut saved = self.saved();
-        let Ok(service) = self.active_service() else {
+        let Ok(service) = self.tools.active_service() else {
             return Ok(false);
         };
         if saved.is_empty() || saved.iter().any(|saved| saved.service == service) {
@@ -195,7 +193,7 @@ impl SystemProxy {
     /// the user's own setting, so it is theirs to turn off.
     fn refuse_automatic(&self, service: &str) -> Result<(), String> {
         let output = run(
-            &self.networksetup,
+            &self.tools.networksetup,
             &["-getautoproxyurl".into(), service.to_owned()],
         )?;
         if parse_setting(&output).enabled {
@@ -212,7 +210,10 @@ impl SystemProxy {
     /// go back as it was.
     fn read_service(&self, service: &str) -> Result<SavedProxy, String> {
         let read = |which: &str| {
-            let output = run(&self.networksetup, &[which.to_owned(), service.to_owned()])?;
+            let output = run(
+                &self.tools.networksetup,
+                &[which.to_owned(), service.to_owned()],
+            )?;
             let setting = parse_setting(&output);
             if setting.enabled && signs_in(&output) {
                 return Err(format!(
@@ -258,26 +259,6 @@ impl SystemProxy {
         matches("-getwebproxy", &saved.web) && matches("-getsecurewebproxy", &saved.secure)
     }
 
-    /// The names of this computer's network services, or `None` when they
-    /// can't be listed.
-    fn services(&self) -> Option<Vec<String>> {
-        let order = run(&self.networksetup, &["-listnetworkserviceorder".into()]).ok()?;
-        // `(1) Wi-Fi`, then `(Hardware Port: Wi-Fi, Device: en0)`.
-        let names: Vec<String> = order
-            .lines()
-            .filter_map(|line| line.trim().split_once(") "))
-            .map(|(_, name)| name.to_owned())
-            .collect();
-        (!names.is_empty()).then_some(names)
-    }
-
-    /// Whether this computer still has a network service named `service`.
-    /// When that can't be told, it counts as there.
-    fn exists(&self, service: &str) -> bool {
-        self.services()
-            .is_none_or(|names| names.iter().any(|name| name == service))
-    }
-
     /// For a record that is there but can't be read: what the services had
     /// is lost, but not that Netwend pointed them at a tunnel on this
     /// computer, which is gone or no longer meant for them when this is
@@ -289,7 +270,7 @@ impl SystemProxy {
             enabled: setting.enabled && !stale(setting),
             ..setting.clone()
         };
-        for service in self.services().unwrap_or_default() {
+        for service in self.tools.services().unwrap_or_default() {
             let web = self.read(&service, "-getwebproxy")?;
             let secure = self.read(&service, "-getsecurewebproxy")?;
             let commands: Vec<Vec<String>> = [
@@ -323,7 +304,7 @@ impl SystemProxy {
         for saved in all {
             // A service that is gone, such as an adapter taken out, has
             // nothing to put back.
-            if !self.exists(&saved.service) {
+            if !self.tools.has_service(&saved.service) {
                 continue;
             }
             if let Err(error) = self.restore_service(&saved) {
@@ -389,7 +370,7 @@ impl SystemProxy {
                 && same(&self.read(service, "-getsecurewebproxy")?, secure))
         };
         for args in commands {
-            let _ = run(&self.networksetup, args);
+            let _ = run(&self.tools.networksetup, args);
         }
         if took()? {
             return Ok(());
@@ -397,34 +378,21 @@ impl SystemProxy {
         let Some(osascript) = self.osascript.as_ref().filter(|_| ask) else {
             return Err(format!("the proxy settings of {service} didn't change"));
         };
-        let script = commands
+        let lines: Vec<Vec<String>> = commands
             .iter()
             .map(|args| {
-                std::iter::once(self.networksetup.display().to_string())
+                std::iter::once(self.tools.networksetup.display().to_string())
                     .chain(args.iter().cloned())
-                    .map(|part| shell_quote(&part))
-                    .collect::<Vec<_>>()
-                    .join(" ")
+                    .collect()
             })
-            .collect::<Vec<_>>()
-            .join(" && ");
-        let script = format!(
-            "do shell script \"{}\" with prompt \"Netwend wants to change the proxy settings of {}.\" with administrator privileges",
-            applescript_escape(&script),
-            applescript_escape(service)
-        );
-        let output = crate::process::command(osascript)
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| format!("can't ask for permission: {error}"))?;
-        if !output.status.success() {
-            let message = String::from_utf8_lossy(&output.stderr);
-            return Err(if message.contains("-128") {
-                "Cancelled; the proxy settings were not changed".into()
-            } else {
-                format!("changing the proxy settings failed: {}", message.trim())
-            });
-        }
+            .collect();
+        let prompt = format!("Netwend wants to change the proxy settings of {service}.");
+        admin::run_as_admin(osascript, &admin::shell_line(&lines), &prompt).map_err(|error| {
+            match error {
+                AdminError::Canceled => "Canceled; the proxy settings were not changed".to_owned(),
+                AdminError::Failed(why) => format!("changing the proxy settings failed: {why}"),
+            }
+        })?;
         if took()? {
             Ok(())
         } else {
@@ -433,7 +401,10 @@ impl SystemProxy {
     }
 
     fn read(&self, service: &str, which: &str) -> Result<ProxySetting, String> {
-        let output = run(&self.networksetup, &[which.to_owned(), service.to_owned()])?;
+        let output = run(
+            &self.tools.networksetup,
+            &[which.to_owned(), service.to_owned()],
+        )?;
         Ok(parse_setting(&output))
     }
 
@@ -554,20 +525,6 @@ impl SystemProxy {
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
-
-    /// The service that owns the default route's interface.
-    fn active_service(&self) -> Result<String, String> {
-        let route = run(&self.route, &["-n".into(), "get".into(), "default".into()])?;
-        let device = route
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("interface:"))
-            .map(|device| device.trim().to_owned())
-            .ok_or("this computer has no default route")?;
-        let order = run(&self.networksetup, &["-listnetworkserviceorder".into()])?;
-        service_for_device(&order, &device).ok_or_else(|| {
-            format!("no network service uses {device}, the interface of the default route")
-        })
-    }
 }
 
 /// Where Windows keeps the current user's proxy settings.
@@ -654,11 +611,7 @@ fn signs_in(output: &str) -> bool {
 }
 
 fn run(program: &Path, args: &[String]) -> Result<String, String> {
-    let output = crate::process::command(program)
-        .args(args)
-        .output()
-        .map_err(|error| format!("can't run {}: {error}", program.display()))?;
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    netservice::run(program, args)
 }
 
 #[cfg(test)]

@@ -18,6 +18,7 @@ pub mod files;
 pub mod loaded;
 pub mod mode;
 pub mod netinfo;
+mod netservice;
 pub mod process;
 pub mod proxy;
 pub mod relay;

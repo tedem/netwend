@@ -7,7 +7,8 @@
 //! restart or from the CLI. Changing them needs an administrator; when
 //! `networksetup` alone is refused, macOS's own password dialog asks.
 //!
-//! Only macOS is supported so far.
+//! Only macOS is supported so far; on Windows the servers are changed in
+//! Settings.
 
 use std::fs;
 use std::net::IpAddr;
@@ -15,7 +16,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::admin::{self, AdminError};
+use crate::netservice::{self, Tools};
 use crate::{Error, Result};
+
+pub use crate::netservice::service_for_device;
 
 const RESTORE_FILE: &str = "dns-restore.json";
 
@@ -78,8 +83,7 @@ pub struct DnsState {
 }
 
 pub struct DnsSettings {
-    networksetup: PathBuf,
-    route: PathBuf,
+    tools: Tools,
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
     restore_path: PathBuf,
@@ -88,8 +92,7 @@ pub struct DnsSettings {
 impl DnsSettings {
     pub fn new(data_dir: &Path) -> Self {
         DnsSettings {
-            networksetup: PathBuf::from("/usr/sbin/networksetup"),
-            route: PathBuf::from("/sbin/route"),
+            tools: Tools::system(),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
             restore_path: data_dir.join(RESTORE_FILE),
         }
@@ -98,8 +101,7 @@ impl DnsSettings {
     /// Uses other programs in place of the system's, for tests.
     pub fn with_tools(networksetup: PathBuf, route: PathBuf, data_dir: &Path) -> Self {
         DnsSettings {
-            networksetup,
-            route,
+            tools: Tools::stand_ins(networksetup, route),
             osascript: None,
             restore_path: data_dir.join(RESTORE_FILE),
         }
@@ -193,20 +195,10 @@ impl DnsSettings {
     /// Gives the recorded service its servers back. A service that is gone,
     /// such as an adapter taken out, has nothing left to put back.
     fn put_back(&self, saved: &SavedDns) -> Result<()> {
-        if !self.exists(&saved.service) {
+        if !self.tools.has_service(&saved.service) {
             return Ok(());
         }
         self.apply(&saved.service, &saved.servers)
-    }
-
-    /// Whether this computer still has `service`, enabled or not. It counts
-    /// as there when the list of services can't be read.
-    fn exists(&self, service: &str) -> bool {
-        let Ok(order) = run(&self.networksetup, &["-listnetworkserviceorder".into()]) else {
-            return true;
-        };
-        let services = service_names(&order);
-        services.is_empty() || services.iter().any(|name| name == service)
     }
 
     fn remove_saved(&self) -> Result<()> {
@@ -242,7 +234,7 @@ impl DnsSettings {
         } else {
             args.extend(servers.iter().cloned());
         }
-        let _ = run(&self.networksetup, &args);
+        let _ = run(&self.tools.networksetup, &args);
         if self.servers_of(service)? == servers {
             return Ok(());
         }
@@ -251,28 +243,16 @@ impl DnsSettings {
                 "the DNS servers of {service} didn't change"
             )));
         };
-        let command = std::iter::once(self.networksetup.display().to_string())
+        let line: Vec<String> = std::iter::once(self.tools.networksetup.display().to_string())
             .chain(args.iter().cloned())
-            .map(|part| shell_quote(&part))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let script = format!(
-            "do shell script \"{}\" with prompt \"Netwend wants to change the DNS servers of {}.\" with administrator privileges",
-            applescript_escape(&command),
-            applescript_escape(service)
-        );
-        let output = crate::process::command(osascript)
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| Error::Adapter(format!("can't ask for permission: {error}")))?;
-        if !output.status.success() {
-            let message = String::from_utf8_lossy(&output.stderr);
-            return Err(if message.contains("-128") {
-                Error::Adapter("Cancelled; nothing was changed".into())
-            } else {
-                Error::Adapter(format!("changing DNS failed: {}", message.trim()))
-            });
-        }
+            .collect();
+        let prompt = format!("Netwend wants to change the DNS servers of {service}.");
+        admin::run_as_admin(osascript, &admin::shell_line(&[line]), &prompt).map_err(|error| {
+            Error::Adapter(match error {
+                AdminError::Canceled => "Canceled; nothing was changed".into(),
+                AdminError::Failed(why) => format!("changing DNS failed: {why}"),
+            })
+        })?;
         if self.servers_of(service)? == servers {
             Ok(())
         } else {
@@ -285,7 +265,7 @@ impl DnsSettings {
     /// Servers set by hand on `service`, in order; empty when automatic.
     fn servers_of(&self, service: &str) -> Result<Vec<String>> {
         let output = run(
-            &self.networksetup,
+            &self.tools.networksetup,
             &["-getdnsservers".to_owned(), service.to_owned()],
         )?;
         Ok(output
@@ -296,86 +276,21 @@ impl DnsSettings {
             .collect())
     }
 
-    /// The service that owns the default route's interface.
+    /// The service this computer reaches the internet through.
     fn active_service(&self) -> Result<String> {
-        let route = run(&self.route, &["-n".into(), "get".into(), "default".into()])?;
-        let device = route
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("interface:"))
-            .map(|device| device.trim().to_owned())
-            .ok_or_else(|| Error::Adapter("this computer has no default route".into()))?;
-        let order = run(&self.networksetup, &["-listnetworkserviceorder".into()])?;
-        service_for_device(&order, &device).ok_or_else(|| {
-            Error::Adapter(format!(
-                "no network service uses {device}, the interface of the default route"
-            ))
-        })
+        self.tools.active_service().map_err(Error::Adapter)
     }
 }
 
 fn run(program: &Path, args: &[String]) -> Result<String> {
-    let output = crate::process::command(program)
-        .args(args)
-        .output()
-        .map_err(|error| Error::Adapter(format!("can't run {}: {error}", program.display())))?;
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    netservice::run(program, args).map_err(Error::Adapter)
 }
 
-/// Reads `networksetup -listnetworkserviceorder`; disabled services, marked
-/// `(*)`, are skipped.
-pub fn service_for_device(order: &str, device: &str) -> Option<String> {
-    let mut current: Option<String> = None;
-    for line in order.lines().map(str::trim) {
-        if let Some(rest) = line.strip_prefix("(Hardware Port:") {
-            let found = rest
-                .split(',')
-                .find_map(|part| part.trim().strip_prefix("Device:"))
-                .map(|value| value.trim_end_matches(')').trim());
-            if found == Some(device)
-                && let Some(service) = current.take()
-            {
-                return Some(service);
-            }
-            current = None;
-        } else if line.starts_with('(')
-            && let Some((number, name)) = line.split_once(") ")
-            && number[1..].chars().all(|char| char.is_ascii_digit())
-        {
-            current = Some(name.to_owned());
-        }
-    }
-    None
-}
-
-/// Every service `networksetup -listnetworkserviceorder` lists, disabled
-/// ones too.
-fn service_names(order: &str) -> Vec<String> {
-    order
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with('(') && !line.starts_with("(Hardware Port:"))
-        .filter_map(|line| line.split_once(") "))
-        .filter(|(number, _)| {
-            let number = &number[1..];
-            number == "*"
-                || (!number.is_empty() && number.chars().all(|char| char.is_ascii_digit()))
-        })
-        .map(|(_, name)| name.to_owned())
-        .collect()
-}
-
-pub(crate) fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
-}
-
-pub(crate) fn applescript_escape(text: &str) -> String {
-    text.replace('\\', r"\\").replace('"', "\\\"")
-}
-
-#[cfg(test)]
+// Every test fakes the system's tools with shell scripts, so they run on
+// Unix only.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     const ORDER: &str = "An asterisk (*) denotes that a network service is disabled.\n(1) Ethernet\n(Hardware Port: Ethernet, Device: en0)\n\n(*) Old VPN\n(Hardware Port: VPN, Device: en1)\n\n(2) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en1)\n\n(3) Kaspersky VPN\n(Hardware Port: com.example, Device: )\n";
@@ -384,8 +299,6 @@ mod tests {
     /// the file `servers` and another service's in `servers-<service>`. The
     /// default route uses Wi-Fi, or the device named in the file `device`. With `refuse`, setting servers does nothing, like a user
     /// without the right.
-    // Fakes the system tool with a shell script, so it runs on Unix only.
-    #[cfg(unix)]
     fn tools(dir: &Path, servers: &str, refuse: bool) -> DnsSettings {
         fs::write(dir.join("servers"), servers).unwrap();
         fs::write(dir.join("order"), ORDER).unwrap();
@@ -426,23 +339,11 @@ esac
         DnsSettings::with_tools(networksetup, route, dir)
     }
 
-    #[cfg(unix)]
     fn ips(list: &[&str]) -> Vec<IpAddr> {
         list.iter().map(|ip| ip.parse().unwrap()).collect()
     }
 
     #[test]
-    fn finds_the_service_of_a_device_and_skips_disabled_ones() {
-        assert_eq!(service_for_device(ORDER, "en1").as_deref(), Some("Wi-Fi"));
-        assert_eq!(
-            service_for_device(ORDER, "en0").as_deref(),
-            Some("Ethernet")
-        );
-        assert_eq!(service_for_device(ORDER, "utun3"), None);
-    }
-
-    #[test]
-    #[cfg(unix)]
     fn reads_automatic_and_manual_servers() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "", false);
@@ -453,7 +354,6 @@ esac
     }
 
     #[test]
-    #[cfg(unix)]
     fn a_change_is_recorded_and_restore_puts_the_original_back() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", false);
@@ -479,7 +379,6 @@ esac
     }
 
     #[test]
-    #[cfg(unix)]
     fn a_change_on_another_network_goes_to_that_network() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", false);
@@ -508,7 +407,6 @@ esac
     }
 
     #[test]
-    #[cfg(unix)]
     fn automatic_servers_come_back_as_automatic() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "", false);
@@ -518,7 +416,6 @@ esac
     }
 
     #[test]
-    #[cfg(unix)]
     fn a_refused_change_is_an_error_and_restore_changes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", true);
@@ -531,7 +428,6 @@ esac
     }
 
     #[test]
-    #[cfg(unix)]
     fn a_record_that_cannot_be_read_is_dropped() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "1.1.1.1\n", false);
@@ -550,16 +446,6 @@ esac
     }
 
     #[test]
-    fn lists_every_service_with_disabled_ones() {
-        assert_eq!(
-            service_names(ORDER),
-            ["Ethernet", "Old VPN", "Wi-Fi", "Kaspersky VPN"]
-        );
-        assert!(service_names("networksetup: command failed").is_empty());
-    }
-
-    #[test]
-    #[cfg(unix)]
     fn a_service_that_is_gone_does_not_block_restoring() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", false);
@@ -593,16 +479,9 @@ esac
     }
 
     #[test]
-    #[cfg(unix)]
     fn restore_without_a_change_does_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", false);
         assert_eq!(settings.restore().unwrap().servers, ["192.168.1.1"]);
-    }
-
-    #[test]
-    fn quoting_survives_odd_service_names() {
-        assert_eq!(shell_quote("Joe's Wi-Fi"), r"'Joe'\''s Wi-Fi'");
-        assert_eq!(applescript_escape(r#"a "b" \c"#), r#"a \"b\" \\c"#);
     }
 }
