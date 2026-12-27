@@ -14,12 +14,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::net;
-use crate::proxy::{Request, read_head, respond, tunnel};
+use crate::proxy::{
+    CONNECT_TIMEOUT, HANDSHAKE_TIMEOUT, HEAD_LIMIT, Request, read_head, respond, tunnel,
+};
 use crate::tunnel::{OwnProxy, ProxyScheme};
 
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const HEAD_LIMIT: usize = 16 * 1024;
 /// Where a test connection goes to see that the other proxy carries traffic.
 const PROBE: (&str, u16) = ("www.cloudflare.com", 443);
 /// Sends the test connection to another `host:port`, for development: A
@@ -93,17 +92,51 @@ fn serve(mut client: TcpStream, upstream: &OwnProxy) -> io::Result<()> {
     let Some(request) = Request::parse(&head) else {
         return respond(&mut client, "400 Bad Request");
     };
-    let Ok(mut remote) = open(upstream, &request.host, request.port) else {
+    // An HTTP proxy takes a plain request as it is, with the whole address
+    // in its first line. Many refuse `CONNECT` to anything but port 443, so
+    // asking for a tunnel to port 80 would fail there. A change of protocol
+    // still needs the tunnel.
+    let as_it_is = !request.tunnel && !request.upgrade && upstream.scheme == ProxyScheme::Http;
+    let opened = if as_it_is {
+        connect(&upstream.server)
+    } else {
+        open(upstream, &request.host, request.port)
+    };
+    let Ok(mut remote) = opened else {
         return respond(&mut client, "502 Bad Gateway");
     };
     if request.tunnel {
         client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
+    } else if as_it_is {
+        remote.write_all(with_sign_in(&request.absolute_head, upstream).as_bytes())?;
     } else {
         remote.write_all(request.forwarded_head.as_bytes())?;
     }
     remote.write_all(&rest)?;
     client.set_read_timeout(None)?;
     tunnel(client, remote).map(|_| ())
+}
+
+/// `head` with the sign-in `upstream` asks for added after its first line.
+fn with_sign_in(head: &str, upstream: &OwnProxy) -> String {
+    let Some(sign_in) = sign_in(upstream) else {
+        return head.to_owned();
+    };
+    match head.split_once("\r\n") {
+        Some((first, rest)) => format!("{first}\r\n{sign_in}{rest}"),
+        None => head.to_owned(),
+    }
+}
+
+/// The header that signs in to an HTTP proxy, when it has a username.
+fn sign_in(upstream: &OwnProxy) -> Option<String> {
+    (!upstream.username.is_empty()).then(|| {
+        let credentials = format!("{}:{}", upstream.username, upstream.password);
+        format!(
+            "Proxy-Authorization: Basic {}\r\n",
+            base64(credentials.as_bytes())
+        )
+    })
 }
 
 /// Opens a connection to `host:port` through `upstream`. The upstream
@@ -270,12 +303,8 @@ fn http_connect(
         format!("{host}:{port}")
     };
     let mut head = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n");
-    if !upstream.username.is_empty() {
-        let credentials = format!("{}:{}", upstream.username, upstream.password);
-        head.push_str(&format!(
-            "Proxy-Authorization: Basic {}\r\n",
-            base64(credentials.as_bytes())
-        ));
+    if let Some(sign_in) = sign_in(upstream) {
+        head.push_str(&sign_in);
     }
     head.push_str("\r\n");
     stream.write_all(head.as_bytes())?;
@@ -435,6 +464,42 @@ mod tests {
             443,
         )
         .unwrap();
+    }
+
+    /// An HTTP proxy gets a plain request as it is, with the whole address
+    /// and the relay's own sign-in, not a tunnel to port 80, which many
+    /// refuse. The client's sign-in to the relay never travels on.
+    #[test]
+    fn a_plain_request_goes_to_an_http_proxy_in_absolute_form() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = listener.local_addr().unwrap();
+        let proxy = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (head, rest) = read_head(&mut stream).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            (head, rest)
+        });
+        let relay = Relay::start(upstream(ProxyScheme::Http, server, "user")).unwrap();
+        let mut client = TcpStream::connect(relay.address()).unwrap();
+        client
+            .write_all(b"POST http://example.com/x?y HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic bm90LXlvdXJz\r\nContent-Length: 4\r\n\r\nbody")
+            .unwrap();
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        assert!(answer.ends_with("ok"), "{answer}");
+
+        let (head, _) = proxy.join().unwrap();
+        assert!(
+            head.starts_with(
+                "POST http://example.com/x?y HTTP/1.1\r\nProxy-Authorization: Basic dXNlcjpzZWNyZXQ=\r\n"
+            ),
+            "{head}"
+        );
+        assert!(!head.contains("bm90LXlvdXJz"), "{head}");
+        assert!(!head.contains("CONNECT"), "{head}");
+        assert!(head.contains("Content-Length: 4\r\n"), "{head}");
     }
 
     #[test]

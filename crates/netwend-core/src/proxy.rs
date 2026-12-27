@@ -3,7 +3,7 @@
 //! it only sees what an app chooses to send through a proxy: TCP, no UDP.
 
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -17,11 +17,11 @@ use crate::strategy::{self, Strategy};
 use crate::tunnel::Exit;
 use crate::warp::{Scope, Warp};
 
-const HEAD_LIMIT: usize = 16 * 1024;
+pub(crate) const HEAD_LIMIT: usize = 16 * 1024;
 /// A TLS record is at most 16 KiB of payload plus its header.
 const HELLO_LIMIT: usize = 5 + 16 * 1024;
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a tunnel one side has closed may stay silent.
 const HALF_CLOSED_IDLE: Duration = Duration::from_secs(120);
 
@@ -452,15 +452,47 @@ pub(crate) struct Request {
     pub(crate) port: u16,
     /// `CONNECT`: relay bytes both ways. Otherwise a plain HTTP request.
     pub(crate) tunnel: bool,
+    /// A plain HTTP request that asks to change protocol, as `ws://` does.
+    pub(crate) upgrade: bool,
     /// For plain HTTP: the head as the origin server expects it.
     pub(crate) forwarded_head: String,
+    /// For plain HTTP: the head as another proxy expects it, with the whole
+    /// address in its first line.
+    pub(crate) absolute_head: String,
 }
+
+/// Headers that are meant for the proxy, not for the server behind it. The
+/// client's sign-in to a proxy is among them and never travels on.
+const HOP_BY_HOP: [&str; 6] = [
+    "connection",
+    "proxy-connection",
+    "proxy-authorization",
+    "proxy-authenticate",
+    "keep-alive",
+    "te",
+];
 
 impl Request {
     pub(crate) fn parse(head: &str) -> Option<Self> {
+        // Control characters have no place in a request head; a line break
+        // on its own would let a client write lines of its own into what
+        // Netwend sends on.
+        if head
+            .chars()
+            .any(|char| char.is_control() && !matches!(char, '\r' | '\n' | '\t'))
+        {
+            return None;
+        }
         let mut lines = head.split("\r\n");
-        let mut parts = lines.next()?.split(' ');
+        let first = lines.next()?;
+        if first.contains(['\r', '\n', '\t']) {
+            return None;
+        }
+        let mut parts = first.split(' ');
         let (method, target, version) = (parts.next()?, parts.next()?, parts.next()?);
+        if parts.next().is_some() || method.is_empty() || !version.starts_with("HTTP/") {
+            return None;
+        }
 
         if method.eq_ignore_ascii_case("CONNECT") {
             let (host, port) = split_authority(target, None)?;
@@ -468,58 +500,130 @@ impl Request {
                 host,
                 port,
                 tunnel: true,
+                upgrade: false,
                 forwarded_head: String::new(),
+                absolute_head: String::new(),
             });
         }
 
-        let after_scheme = target.strip_prefix("http://")?;
-        let (authority, path) = match after_scheme.find('/') {
-            Some(slash) => after_scheme.split_at(slash),
+        let scheme = target.get(..7)?;
+        if !scheme.eq_ignore_ascii_case("http://") {
+            return None;
+        }
+        let after_scheme = &target[7..];
+        let (authority, path) = match after_scheme.find(['/', '?']) {
+            Some(at) => after_scheme.split_at(at),
             None => (after_scheme, "/"),
+        };
+        // `http://host?query` has an empty path.
+        let path = if path.starts_with('?') {
+            format!("/{path}")
+        } else {
+            path.to_owned()
         };
         let (host, port) = split_authority(authority, Some(80))?;
 
+        let mut headers: Vec<(&str, &str)> = Vec::new();
+        for line in lines.filter(|line| !line.is_empty()) {
+            if line.contains(['\r', '\n']) {
+                return None;
+            }
+            // A line that starts with a blank carries on the one before.
+            let name = if line.starts_with([' ', '\t']) {
+                ""
+            } else {
+                line.split_once(':')?.0.trim_end()
+            };
+            headers.push((name, line));
+        }
+        // `Connection` names what else is for this hop only. A request to
+        // change protocol, as `ws://` makes, says so there too, and names
+        // the protocol in `Upgrade`: The server refuses it without both.
+        let named: Vec<String> = headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("connection"))
+            .flat_map(|(_, line)| {
+                let value = line.split_once(':').map_or("", |(_, value)| value);
+                value.split(',')
+            })
+            .map(|token| token.trim().to_ascii_lowercase())
+            .filter(|token| !token.is_empty())
+            .collect();
+        let upgrade = named.iter().any(|token| token == "upgrade")
+            && headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("upgrade"));
+        let for_this_hop = |name: &str| {
+            let name = name.to_ascii_lowercase();
+            if name == "upgrade" {
+                return false;
+            }
+            HOP_BY_HOP.contains(&name.as_str()) || named.contains(&name)
+        };
+
         // One request per connection keeps this proxy from having to follow
         // a client that reuses the connection for another host.
-        let mut forwarded_head = format!("{method} {path} {version}\r\n");
-        // A request to change protocol, as `ws://` makes, says so in
-        // `Connection`: The server refuses it without that.
-        let (mut asks_upgrade, mut names_protocol) = (false, false);
-        for line in lines.filter(|line| !line.is_empty()) {
-            let (name, value) = line.split_once(':').unwrap_or((line, ""));
-            if name.eq_ignore_ascii_case("connection") {
-                asks_upgrade |= value
-                    .split(',')
-                    .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
-            } else if !name.eq_ignore_ascii_case("proxy-connection") {
-                names_protocol |= name.eq_ignore_ascii_case("upgrade");
-                forwarded_head.push_str(line);
-                forwarded_head.push_str("\r\n");
+        let mut rest = String::new();
+        let mut dropping = false;
+        for (name, line) in &headers {
+            if !name.is_empty() {
+                dropping = for_this_hop(name);
+            }
+            if !dropping {
+                rest.push_str(line);
+                rest.push_str("\r\n");
             }
         }
-        forwarded_head.push_str(if asks_upgrade && names_protocol {
+        rest.push_str(if upgrade {
             "Connection: Upgrade\r\n\r\n"
         } else {
             "Connection: close\r\n\r\n"
         });
+        let address = if host.contains(':') {
+            format!("[{host}]")
+        } else {
+            host.clone()
+        };
+        let address = if port == 80 {
+            address
+        } else {
+            format!("{address}:{port}")
+        };
         Some(Request {
+            forwarded_head: format!("{method} {path} {version}\r\n{rest}"),
+            absolute_head: format!("{method} http://{address}{path} {version}\r\n{rest}"),
             host,
             port,
             tunnel: false,
-            forwarded_head,
+            upgrade,
         })
     }
 }
 
-/// Splits `host:port`, `[v6]:port` or, with a default port, a bare host.
+/// Splits `host:port`, `[v6]:port` or, with a default port, a bare host or
+/// IPv6 address.
 fn split_authority(authority: &str, default_port: Option<u16>) -> Option<(String, u16)> {
     let authority = authority.rsplit('@').next()?;
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((host, port)) if !port.contains(']') => (host, port.parse().ok()?),
-        _ => (authority, default_port?),
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let (host, after) = rest.split_once(']')?;
+        host.parse::<Ipv6Addr>().ok()?;
+        match after.strip_prefix(':') {
+            Some(port) => (host, port.parse().ok()?),
+            None if after.is_empty() => (host, default_port?),
+            None => return None,
+        }
+    } else if authority.matches(':').count() > 1 {
+        // An IPv6 address without its brackets: Every colon is its own.
+        authority.parse::<Ipv6Addr>().ok()?;
+        (authority, default_port?)
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) => (host, port.parse().ok()?),
+            None => (authority, default_port?),
+        }
     };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    (!host.is_empty()).then(|| (host.to_owned(), port))
+    let odd = |char: char| char.is_whitespace() || char.is_control() || "/\\?#@[]".contains(char);
+    (!host.is_empty() && !host.contains(odd)).then(|| (host.to_owned(), port))
 }
 
 pub(crate) fn respond(client: &mut TcpStream, status: &str) -> io::Result<()> {
@@ -1026,6 +1130,66 @@ mod tests {
         );
     }
 
+    /// What is meant for the proxy stays with it: the sign-in above all,
+    /// and what `Connection` names.
+    #[test]
+    fn headers_for_the_proxy_are_not_sent_on() {
+        let request = Request::parse(
+            "GET HTTP://Example.com:8080/a?b HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic c2VjcmV0\r\nkeep-alive: timeout=5\r\nTE: trailers\r\nConnection: keep-alive, X-Secret\r\nX-Secret: 1\r\n folded\r\nAccept: */*\r\n\r\n",
+        )
+        .unwrap();
+        assert_eq!((request.host.as_str(), request.port), ("Example.com", 8080));
+        let head = &request.forwarded_head;
+        assert_eq!(
+            head,
+            "GET /a?b HTTP/1.1\r\nHost: example.com\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+        );
+        // For another proxy the whole address stays in the first line.
+        assert_eq!(
+            request.absolute_head,
+            "GET http://Example.com:8080/a?b HTTP/1.1\r\nHost: example.com\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+        );
+        assert!(!request.upgrade);
+
+        let v6 = Request::parse("GET http://[::1]:8080/ HTTP/1.1\r\n\r\n").unwrap();
+        assert_eq!((v6.host.as_str(), v6.port), ("::1", 8080));
+        assert!(
+            v6.absolute_head
+                .starts_with("GET http://[::1]:8080/ HTTP/1.1\r\n")
+        );
+        let plain = Request::parse("GET http://example.com HTTP/1.1\r\n\r\n").unwrap();
+        assert!(
+            plain
+                .absolute_head
+                .starts_with("GET http://example.com/ HTTP/1.1\r\n")
+        );
+    }
+
+    /// A line break or another control character in a request would let a
+    /// client write lines of its own into what is sent on.
+    #[test]
+    fn control_characters_in_a_request_are_refused() {
+        for head in [
+            "CONNECT exa\nmple.com:443 HTTP/1.1\r\n\r\n",
+            "CONNECT example.com:443\rX: 1 HTTP/1.1\r\n\r\n",
+            "CONNECT example.com:443 HTTP/1.1\nEvil: 1\r\n\r\n",
+            "GET http://example.com/\u{0} HTTP/1.1\r\n\r\n",
+            "GET http://example.com/ HTTP/1.1\r\nX: 1\nEvil: 2\r\n\r\n",
+            "GET http://example.com/ HTTP/1.1\r\nX: \u{7f}\r\n\r\n",
+            "GET http://example.com/a b HTTP/1.1\r\n\r\n",
+            "GET http://example.com/ HTTP/1.1\r\nno colon here\r\n\r\n",
+            "GET ftp://example.com/ HTTP/1.1\r\n\r\n",
+            "GET http://example.com/ SPDY/3\r\n\r\n",
+        ] {
+            assert!(Request::parse(head).is_none(), "{head:?}");
+        }
+        // A tab inside a header's value is ordinary.
+        assert!(Request::parse("GET http://example.com/ HTTP/1.1\r\nX: a\tb\r\n\r\n").is_some());
+        assert!(
+            Request::parse("connect example.com:443 HTTP/1.1\r\n\r\n").is_some_and(|r| r.tunnel)
+        );
+    }
+
     /// Moving from a WARP profile to a plain one while WARP can't be put
     /// back fails, and leaves no proxy of the new profile listening.
     #[cfg(unix)]
@@ -1087,5 +1251,17 @@ mod tests {
         );
         assert_eq!(split_authority("[::1]", Some(80)), Some(("::1".into(), 80)));
         assert_eq!(split_authority("example.com", None), None);
+        // An IPv6 address without brackets is all host.
+        assert_eq!(split_authority("::1", Some(80)), Some(("::1".into(), 80)));
+        assert_eq!(
+            split_authority("2001:db8::2", Some(80)),
+            Some(("2001:db8::2".into(), 80))
+        );
+        assert_eq!(split_authority("::1", None), None);
+        assert_eq!(split_authority("[::1", Some(80)), None);
+        assert_eq!(split_authority("[example.com]:80", None), None);
+        assert_eq!(split_authority("a:b:c", Some(80)), None);
+        assert_eq!(split_authority("exa mple.com:80", None), None);
+        assert_eq!(split_authority(":80", None), None);
     }
 }
