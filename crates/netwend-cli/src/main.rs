@@ -232,6 +232,9 @@ enum ProfileCommand {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // The proxy takes two open files for each connection, more than a
+    // program gets by default on macOS. Without it Netwend still runs.
+    let _ = netwend_core::net::raise_descriptor_limit();
     match run(&cli) {
         Ok(code) => code,
         Err(error) => {

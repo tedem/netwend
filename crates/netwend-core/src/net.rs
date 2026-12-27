@@ -14,10 +14,23 @@ use socket2::{SockRef, TcpKeepalive};
 /// up the rest.
 const HEAD_START: Duration = Duration::from_millis(300);
 
+/// How many open files Netwend asks the system for. Each connection through
+/// the proxy takes two, and macOS starts an app with room for only 256.
+const WANTED_DESCRIPTORS: u64 = 10_240;
+
 /// A connection that has been silent this long is asked whether its other
 /// end is still there.
 const KEEPALIVE_AFTER: Duration = Duration::from_secs(60);
 const KEEPALIVE_EVERY: Duration = Duration::from_secs(15);
+
+/// Lets this process hold more open files, up to what the system allows,
+/// and returns how many it may hold now. The proxy and the relay take two
+/// for each connection, so call it once when the program starts: With the
+/// 256 that macOS gives an app, a browser alone runs out. Where the system
+/// has no such limit, as on Windows, nothing changes.
+pub fn raise_descriptor_limit() -> io::Result<u64> {
+    rlimit::increase_nofile_limit(WANTED_DESCRIPTORS)
+}
 
 /// Has the system ask a silent connection's other end whether it is still
 /// there, so one whose end vanished without a word (a computer that slept,
@@ -105,6 +118,13 @@ pub fn connect_any(addresses: &[SocketAddr], timeout: Duration) -> io::Result<Tc
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn the_descriptor_limit_only_goes_up() {
+        let first = raise_descriptor_limit().unwrap();
+        assert!(first > 256 || !cfg!(unix), "{first}");
+        assert_eq!(raise_descriptor_limit().unwrap(), first);
+    }
 
     #[test]
     fn a_connection_is_kept_alive() {

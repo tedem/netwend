@@ -472,6 +472,9 @@ fn lookup_dns(host: String) -> DnsReport {
 }
 
 pub fn run() {
+    // The proxy takes two open files for each connection; what an app gets
+    // by default runs out with one browser. Without it Netwend still runs.
+    let _ = netwend_core::net::raise_descriptor_limit();
     let backend = Backend::at_default_locations().expect("can't resolve Netwend's data folders");
     // The login item: put back what a shutdown left, and quit.
     if std::env::args().any(|arg| arg == login_item::RESTORE) {
