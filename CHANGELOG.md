@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A route trace and a load test can be canceled, and test results can be copied as text.
 - On macOS, the apps that come with the system, such as Mail and Music, and those in folders, such as Utilities, can be chosen.
 - On Windows, a green dot on the icon in the notification area shows that a route is on.
-- Each release has the `netwend` command as a download, a list of checksums, and a proof that its files were built from this repository.
+- Each release has the `netwend` command as a download and a list of checksums.
 
 ### Changed
 
