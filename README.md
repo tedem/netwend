@@ -313,7 +313,8 @@ These only measure; none of them changes a setting.
 - **DNS** (`netwend diagnose resolvers`) asks this computer's resolver and
   Cloudflare, Google, Quad9, and AdGuard directly over UDP port 53 for the same
   names, and warns when this computer's resolver points a name somewhere no
-  public resolver does.
+  public resolver does. The names are `www.wikipedia.org`, `www.google.com`,
+  `cloudflare.com`, `github.com`, and `www.microsoft.com`.
 
 ## Changing DNS servers (macOS)
 

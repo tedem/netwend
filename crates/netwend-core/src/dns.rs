@@ -38,12 +38,14 @@ pub const PROVIDERS: [Provider; 4] = [
 ];
 
 /// Names each resolver is asked for; the first one's answer is shown.
+/// Well-known sites only, so a comparison tells nobody which apps this
+/// computer runs, and asks nothing of Netwend's maker.
 pub const NAMES: [&str; 5] = [
-    "tedem.dev",
-    "gateway.discord.gg",
+    "www.wikipedia.org",
     "www.google.com",
     "cloudflare.com",
     "github.com",
+    "www.microsoft.com",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -350,6 +352,18 @@ mod tests {
         assert_eq!(&query[..2], &[0x12, 0x34]);
         assert_eq!(&query[12..25], b"\x07discord\x03com\x00");
         assert_eq!(&query[25..], &[0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn the_names_asked_for_are_well_known_sites() {
+        assert_eq!(NAMES[0], "www.wikipedia.org");
+        for name in NAMES {
+            assert!(
+                !name.contains("tedem") && !name.contains("discord"),
+                "{name}"
+            );
+            assert!(build_query(1, name).is_ok());
+        }
     }
 
     #[test]
