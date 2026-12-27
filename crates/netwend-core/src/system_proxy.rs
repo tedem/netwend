@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::admin::{self, AdminError};
 use crate::netservice::{self, Tools};
+use crate::process::{self, TOOL_TIMEOUT};
 
 const RESTORE_FILE: &str = "system-proxy-restore.json";
 /// The address Netwend Tunnel's proxy listens on, as the settings show it.
@@ -63,8 +64,6 @@ pub struct SystemProxy {
     tools: Tools,
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
-    /// Reads and writes the settings on Windows.
-    powershell: PathBuf,
     restore_path: PathBuf,
 }
 
@@ -73,7 +72,6 @@ impl SystemProxy {
         SystemProxy {
             tools: Tools::system(),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
-            powershell: PathBuf::from("powershell"),
             restore_path: data_dir.join(RESTORE_FILE),
         }
     }
@@ -83,7 +81,6 @@ impl SystemProxy {
         SystemProxy {
             tools: Tools::stand_ins(networksetup, route),
             osascript: None,
-            powershell: PathBuf::from("powershell"),
             restore_path: data_dir.join(RESTORE_FILE),
         }
     }
@@ -430,7 +427,7 @@ impl SystemProxy {
     /// Windows: points the web and secure web proxies at `proxy`, after
     /// saving what was there, unless a change of Netwend's is already in place.
     fn set_windows(&self, proxy: SocketAddr) -> Result<(), String> {
-        let output = self.powershell(WINDOWS_READ)?;
+        let output = self.powershell(process::powershell(&windows_read_script()))?;
         // Windows asks a setup script (PAC) first, as macOS does.
         if has_setup_script(&output) {
             return Err("this computer uses a proxy setup script, which comes before Netwend's proxy. Turn it off in Windows Settings, under Network & internet, Proxy, to use this route".into());
@@ -488,13 +485,13 @@ impl SystemProxy {
     }
 
     fn read_windows(&self) -> Result<SavedWindowsProxy, String> {
-        let output = self.powershell(WINDOWS_READ)?;
+        let output = self.powershell(process::powershell(&windows_read_script()))?;
         parse_windows(&output).ok_or_else(|| WINDOWS_UNREADABLE.to_owned())
     }
 
     /// Writes `wanted`, tells Windows, and reads it back.
     fn write_windows(&self, wanted: &SavedWindowsProxy) -> Result<(), String> {
-        self.powershell(&windows_write_script(wanted))?;
+        self.powershell(windows_write(wanted))?;
         let found = self.read_windows()?;
         if found.enabled == wanted.enabled && (!wanted.enabled || found.server == wanted.server) {
             Ok(())
@@ -503,27 +500,16 @@ impl SystemProxy {
         }
     }
 
-    fn powershell(&self, script: &str) -> Result<String, String> {
-        let mut command = crate::process::command(&self.powershell);
-        command.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-        ]);
-        let output = command
-            .output()
+    fn powershell(&self, mut command: std::process::Command) -> Result<String, String> {
+        let output = process::run(&mut command, TOOL_TIMEOUT)
             .map_err(|error| format!("can't run PowerShell: {error}"))?;
         if !output.status.success() {
-            let message = String::from_utf8_lossy(&output.stderr);
             return Err(format!(
                 "changing the proxy settings failed: {}",
-                message.trim()
+                output.stderr_text().trim()
             ));
         }
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        Ok(output.stdout_text())
     }
 }
 
@@ -532,42 +518,52 @@ const WINDOWS_KEY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Inte
 
 const WINDOWS_UNREADABLE: &str = "can't read this computer's proxy settings";
 
-/// Prints the settings as `{"enabled":true,"server":"...","script":"..."}`.
-const WINDOWS_READ: &str = r#"$p = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-[pscustomobject]@{ enabled = [bool]$p.ProxyEnable; server = $p.ProxyServer; script = $p.AutoConfigURL } | ConvertTo-Json -Compress"#;
+/// The environment names that carry what [`WINDOWS_WRITE`] writes.
+const ENABLE_ENV: &str = "NETWEND_PROXY_ENABLE";
+const SERVER_ENV: &str = "NETWEND_PROXY_SERVER";
+const HAS_SERVER_ENV: &str = "NETWEND_PROXY_HAS_SERVER";
 
-/// Tells Windows and the apps that follow it that the settings changed:
-/// `INTERNET_OPTION_SETTINGS_CHANGED` (39), then `INTERNET_OPTION_REFRESH` (37).
-const WINDOWS_NOTIFY: &str = r#"$sig = '[DllImport("wininet.dll")] public static extern bool InternetSetOption(IntPtr h, int option, IntPtr buffer, int length);'
+/// The PowerShell that prints the settings as
+/// `{"enabled":true,"server":"...","script":"..."}`.
+fn windows_read_script() -> String {
+    format!(
+        "{}$p = Get-ItemProperty -Path '{WINDOWS_KEY}'\nOut-Ascii ([pscustomobject]@{{ enabled = [bool]$p.ProxyEnable; server = $p.ProxyServer; script = $p.AutoConfigURL }})",
+        process::POWERSHELL_JSON
+    )
+}
+
+/// Writes the settings named in the environment, then tells Windows and the
+/// apps that follow it that they changed: `INTERNET_OPTION_SETTINGS_CHANGED`
+/// (39), then `INTERNET_OPTION_REFRESH` (37). The values come in through the
+/// environment, so nothing in a server's name is read as PowerShell.
+const WINDOWS_WRITE: &str = r#"$ErrorActionPreference = 'Stop'
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+Set-ItemProperty -Path $key -Name ProxyEnable -Value ([int]$env:NETWEND_PROXY_ENABLE) -Type DWord
+if ($env:NETWEND_PROXY_HAS_SERVER -eq '1') { Set-ItemProperty -Path $key -Name ProxyServer -Value ([string]$env:NETWEND_PROXY_SERVER) } else { Remove-ItemProperty -Path $key -Name ProxyServer -ErrorAction SilentlyContinue }
+$sig = '[DllImport("wininet.dll")] public static extern bool InternetSetOption(IntPtr h, int option, IntPtr buffer, int length);'
 $wininet = Add-Type -MemberDefinition $sig -Name WinInet -Namespace Netwend -PassThru
 $wininet::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0) | Out-Null
 $wininet::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0) | Out-Null"#;
 
-/// The PowerShell that writes `wanted` and tells Windows.
-fn windows_write_script(wanted: &SavedWindowsProxy) -> String {
-    let quote = |text: &str| format!("'{}'", text.replace('\'', "''"));
-    let key = quote(WINDOWS_KEY);
-    let server = match &wanted.server {
-        Some(server) => format!(
-            "Set-ItemProperty -Path {key} -Name ProxyServer -Value {}",
-            quote(server)
-        ),
-        None => format!(
-            "Remove-ItemProperty -Path {key} -Name ProxyServer -ErrorAction SilentlyContinue"
-        ),
-    };
-    format!(
-        "$ErrorActionPreference = 'Stop'\nSet-ItemProperty -Path {key} -Name ProxyEnable -Value {} -Type DWord\n{server}\n{WINDOWS_NOTIFY}",
-        u8::from(wanted.enabled)
-    )
+/// The PowerShell run that writes `wanted` and tells Windows.
+fn windows_write(wanted: &SavedWindowsProxy) -> std::process::Command {
+    let mut command = process::powershell(WINDOWS_WRITE);
+    command
+        .env(ENABLE_ENV, if wanted.enabled { "1" } else { "0" })
+        .env(
+            HAS_SERVER_ENV,
+            if wanted.server.is_some() { "1" } else { "0" },
+        )
+        .env(SERVER_ENV, wanted.server.as_deref().unwrap_or_default());
+    command
 }
 
-/// Reads what [`WINDOWS_READ`] prints.
+/// Reads what [`windows_read_script`] prints.
 fn parse_windows(output: &str) -> Option<SavedWindowsProxy> {
     serde_json::from_str(output.trim()).ok()
 }
 
-/// Whether what [`WINDOWS_READ`] prints names a setup script (PAC).
+/// Whether what [`windows_read_script`] prints names a setup script (PAC).
 fn has_setup_script(output: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(output.trim())
         .is_ok_and(|found| found["script"].as_str().is_some_and(|url| !url.is_empty()))
@@ -654,28 +650,57 @@ mod tests {
 
     #[test]
     fn windows_settings_are_written_and_announced() {
-        let on = windows_write_script(&SavedWindowsProxy {
-            enabled: true,
-            server: Some("http=127.0.0.1:41234;https=127.0.0.1:41234".into()),
-        });
-        assert!(on.contains("-Name ProxyEnable -Value 1 -Type DWord"));
+        let env = |command: &std::process::Command, name: &str| {
+            command
+                .get_envs()
+                .find(|(found, _)| *found == name)
+                .and_then(|(_, value)| value)
+                .map(|value| value.to_string_lossy().into_owned())
+        };
+        assert!(WINDOWS_WRITE.contains(&format!("$key = '{WINDOWS_KEY}'")));
         assert!(
-            on.contains("-Name ProxyServer -Value 'http=127.0.0.1:41234;https=127.0.0.1:41234'")
+            WINDOWS_WRITE.contains("-Name ProxyEnable -Value ([int]$env:NETWEND_PROXY_ENABLE)")
         );
-        assert!(on.contains("InternetSetOption([IntPtr]::Zero, 39"));
+        assert!(WINDOWS_WRITE.contains("InternetSetOption([IntPtr]::Zero, 39"));
+        assert!(WINDOWS_WRITE.contains("Remove-ItemProperty"));
+        for name in [ENABLE_ENV, SERVER_ENV, HAS_SERVER_ENV] {
+            assert!(WINDOWS_WRITE.contains(&format!("$env:{name}")), "{name}");
+        }
+
+        let server = "http=127.0.0.1:41234;https=127.0.0.1:41234";
+        let on = windows_write(&SavedWindowsProxy {
+            enabled: true,
+            server: Some(server.into()),
+        });
+        assert_eq!(env(&on, ENABLE_ENV).as_deref(), Some("1"));
+        assert_eq!(env(&on, HAS_SERVER_ENV).as_deref(), Some("1"));
+        assert_eq!(env(&on, SERVER_ENV).as_deref(), Some(server));
         // Nothing there before: The value goes away again.
-        let off = windows_write_script(&SavedWindowsProxy {
+        let off = windows_write(&SavedWindowsProxy {
             enabled: false,
             server: None,
         });
-        assert!(off.contains("-Name ProxyEnable -Value 0"));
-        assert!(off.contains("Remove-ItemProperty"));
-        // A quote in a saved value stays inside its string.
-        let quoted = windows_write_script(&SavedWindowsProxy {
+        assert_eq!(env(&off, ENABLE_ENV).as_deref(), Some("0"));
+        assert_eq!(env(&off, HAS_SERVER_ENV).as_deref(), Some("0"));
+
+        // A saved value never becomes part of the script, whatever quotes
+        // it holds; PowerShell reads the curly ones as quotes too.
+        let odd = "it's \u{2019}; Remove-Item x";
+        let quoted = windows_write(&SavedWindowsProxy {
             enabled: false,
-            server: Some("it's".into()),
+            server: Some(odd.into()),
         });
-        assert!(quoted.contains("'it''s'"));
+        assert_eq!(env(&quoted, SERVER_ENV).as_deref(), Some(odd));
+        let script = quoted
+            .get_args()
+            .last()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(script, WINDOWS_WRITE);
+        assert!(!quoted.get_args().any(|arg| arg == "Bypass"));
+        // What is read comes back as plain ASCII, whatever the code page.
+        assert!(windows_read_script().contains("Out-Ascii"));
     }
 
     #[test]
