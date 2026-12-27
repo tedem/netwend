@@ -497,6 +497,16 @@ pub fn run() {
     }
     let preferences = SettingsStore::open(&backend.data_dir());
     tauri::Builder::default()
+        // First, as it must be: A second Netwend ends here, before it sets
+        // anything up. The `--restore` and `--undo` runs above never get
+        // this far, so they run beside an open Netwend as they should.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _folder| {
+            // Opened again by hand: Bring the window back. The system
+            // opening Netwend at login asks for no window.
+            if !args.iter().any(|arg| arg == HIDDEN) {
+                tray::show(app);
+            }
+        }))
         .manage(backend)
         .manage(preferences)
         .invoke_handler(tauri::generate_handler![

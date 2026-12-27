@@ -77,6 +77,8 @@ A version before 0.5.0 can't do this: Download 0.5.0 or later once by hand.
 | Installing encrypted DNS | Yes, as a profile | Use **Settings -> Network & internet** |
 | Menu bar or notification area icon, open at login | Yes | Yes |
 
+Only one Netwend runs at a time, and opening it again brings its window forward.
+
 macOS is where Netwend is used every day. The Windows build has been tried
 far less; please [report](https://github.com/tedem/netwend/issues) what
 doesn't work.
