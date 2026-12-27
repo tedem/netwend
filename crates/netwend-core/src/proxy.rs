@@ -25,6 +25,10 @@ pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a tunnel one side has closed may stay silent.
 const HALF_CLOSED_IDLE: Duration = Duration::from_secs(120);
+/// How often a silent direction looks whether the other one has failed.
+/// Only Windows needs it: Shutting a socket down doesn't wake a read that
+/// already waits on it there.
+const FAILURE_CHECK: Duration = Duration::from_secs(5);
 /// How long one side may take nothing at all while the other has bytes for
 /// it. A slow transfer keeps taking some and is never cut; a side that has
 /// stopped reading for this long isn't coming back.
@@ -876,6 +880,15 @@ pub(crate) fn tunnel(client: TcpStream, upstream: TcpStream) -> io::Result<(u64,
     tunnel_with(client, upstream, HALF_CLOSED_IDLE, WRITE_STALL)
 }
 
+/// How far a tunnel has come to its end.
+#[derive(Default)]
+struct Ending {
+    /// One direction has ended, cleanly or not.
+    half_closed: AtomicBool,
+    /// One direction has failed, so the other has nothing left to do.
+    failed: AtomicBool,
+}
+
 /// [`tunnel`], with how long a half-closed tunnel may stay silent, and how
 /// long a side may take nothing of what the other sends.
 ///
@@ -892,31 +905,37 @@ fn tunnel_with(
     idle: Duration,
     stall: Duration,
 ) -> io::Result<(u64, u64)> {
+    let wake = if cfg!(windows) {
+        idle.min(FAILURE_CHECK)
+    } else {
+        idle
+    };
     for stream in [&client, &upstream] {
-        stream.set_read_timeout(Some(idle))?;
+        stream.set_read_timeout(Some(wake))?;
         stream.set_write_timeout(Some(stall))?;
         // Best effort: Without it the tunnel works as it did before.
         let _ = net::keep_alive(stream);
     }
-    // Set once one direction has ended.
-    let half_closed = AtomicBool::new(false);
+    let ending = Ending::default();
     // Both directions read and write the same two sockets, so neither
     // needs a copy of its own, which would cost two more open files.
     thread::scope(|scope| {
         let outbound = thread::Builder::new()
-            .spawn_scoped(scope, || relay_one_way(&client, &upstream, &half_closed))?;
-        let received = relay_one_way(&upstream, &client, &half_closed);
+            .spawn_scoped(scope, || relay_one_way(&client, &upstream, &ending, idle))?;
+        let received = relay_one_way(&upstream, &client, &ending, idle);
         let sent = outbound.join().unwrap_or(0);
         Ok((sent, received))
     })
 }
 
-/// Copies `from` to `to` until `from` closes, fails, or stays silent for a
-/// whole read timeout after the other direction has ended. Returns the bytes
-/// copied.
-fn relay_one_way(mut from: &TcpStream, mut to: &TcpStream, half_closed: &AtomicBool) -> u64 {
+/// Copies `from` to `to` until `from` closes or fails, the other direction
+/// fails, or `from` stays silent for `idle` after the other direction has
+/// ended. Returns the bytes copied.
+fn relay_one_way(mut from: &TcpStream, mut to: &TcpStream, ending: &Ending, idle: Duration) -> u64 {
     let mut buffer = [0; 16 * 1024];
     let mut copied = 0;
+    // Since when `from` has been silent with the other direction ended.
+    let mut silent_since: Option<Instant> = None;
     let clean = loop {
         match from.read(&mut buffer) {
             Ok(0) => break true,
@@ -926,18 +945,30 @@ fn relay_one_way(mut from: &TcpStream, mut to: &TcpStream, half_closed: &AtomicB
                     break false;
                 }
                 copied += read as u64;
+                silent_since = None;
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if net::is_timeout(&error) && !half_closed.load(Ordering::SeqCst) => {}
+            Err(error) if net::is_timeout(&error) => {
+                if ending.failed.load(Ordering::SeqCst) {
+                    break false;
+                }
+                if ending.half_closed.load(Ordering::SeqCst)
+                    && silent_since.get_or_insert_with(Instant::now).elapsed() >= idle
+                {
+                    break false;
+                }
+            }
             Err(_) => break false,
         }
     };
-    half_closed.store(true, Ordering::SeqCst);
+    ending.half_closed.store(true, Ordering::SeqCst);
     if clean {
         let _ = to.shutdown(Shutdown::Write);
     } else {
         // Nothing more can cross: wake the other direction instead of
-        // leaving it to wait for a peer that may never close.
+        // leaving it to wait for a peer that may never close. Where this
+        // doesn't wake it, it finds `failed` at its next look.
+        ending.failed.store(true, Ordering::SeqCst);
         let _ = from.shutdown(Shutdown::Both);
         let _ = to.shutdown(Shutdown::Both);
     }
