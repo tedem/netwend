@@ -29,7 +29,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Res
             &quit,
         ],
     )?;
-    app.manage(Items { status, open, quit });
+    let app_quit = replace_app_quit(app, words.quit)?;
+    app.manage(Items {
+        status,
+        open,
+        quit,
+        app_quit,
+    });
 
     let builder = TrayIconBuilder::with_id("netwend")
         .tooltip("Netwend")
@@ -67,11 +73,39 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Res
     Ok(())
 }
 
+/// Puts Netwend's own Quit in the app menu on macOS, in place of the one
+/// Tauri adds. That one ends the app without asking first about the apps open
+/// through the route; this one goes the way of the icon's Quit, whose
+/// identifier it shares, so the same handler takes both.
+fn replace_app_quit<R: Runtime>(
+    app: &AppHandle<R>,
+    text: &str,
+) -> tauri::Result<Option<MenuItem<R>>> {
+    if !cfg!(target_os = "macos") {
+        return Ok(None);
+    }
+    let menu = Menu::default(app)?;
+    let items = menu.items()?;
+    let Some(app_menu) = items.first().and_then(|item| item.as_submenu()) else {
+        return Ok(None);
+    };
+    // Quit is the app menu's last item.
+    if let Some(last) = app_menu.items()?.len().checked_sub(1) {
+        app_menu.remove_at(last)?;
+    }
+    let quit = MenuItem::with_id(app, "quit", text, true, Some("Cmd+Q"))?;
+    app_menu.append(&quit)?;
+    app.set_menu(menu)?;
+    Ok(Some(quit))
+}
+
 /// The menu's items, kept so their words can change.
 struct Items<R: Runtime> {
     status: MenuItem<R>,
     open: MenuItem<R>,
     quit: MenuItem<R>,
+    /// Quit in the app menu; macOS only.
+    app_quit: Option<MenuItem<R>>,
 }
 
 /// The menu's own words. The status line comes from the window, already in
@@ -105,6 +139,9 @@ pub fn set_language<R: Runtime>(app: &AppHandle<R>, language: Language) {
     if let Some(items) = app.try_state::<Items<R>>() {
         let _ = items.open.set_text(words.open);
         let _ = items.quit.set_text(words.quit);
+        if let Some(quit) = &items.app_quit {
+            let _ = quit.set_text(words.quit);
+        }
     }
 }
 
