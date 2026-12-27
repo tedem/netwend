@@ -357,24 +357,36 @@ pub fn ping(host: &str, count: u32) -> PingReport {
     report
 }
 
-/// Reply times from ping's output, macOS (`time=1.234 ms`) or Windows
-/// (`time=3ms`, `time<1ms`).
+/// Reply times from ping's output, in whatever language the system speaks:
+/// macOS writes `ttl=57 time=1.234 ms`, an English Windows `time=3ms TTL=64`
+/// or `time<1ms`, a German one `Zeit=3ms`, a Turkish one `süre=3ms`, a
+/// French one `temps=3 ms`. So the words aren't read at all: A reply is a
+/// line with `ttl=` in it, and its time the number that `=` or `<` comes
+/// before and `ms` after.
 pub fn parse_ping_times(text: &str) -> Vec<f64> {
     text.lines()
-        .filter_map(|line| {
-            let at = line
-                .find("time=")
-                .map(|at| (at + 5, false))
-                .or_else(|| line.find("time<").map(|at| (at + 5, true)))?;
-            let number: String = line[at.0..]
-                .chars()
-                .take_while(|char| char.is_ascii_digit() || *char == '.')
-                .collect();
-            let value: f64 = number.parse().ok()?;
-            // "<1ms" means under a millisecond.
-            Some(if at.1 { value / 2.0 } else { value })
-        })
+        .filter(|line| line.to_ascii_lowercase().contains("ttl="))
+        .filter_map(reply_time)
         .collect()
+}
+
+/// The first `=3ms`, `=1.234 ms` or `<1ms` of `line`, in milliseconds.
+fn reply_time(line: &str) -> Option<f64> {
+    line.char_indices()
+        .filter(|(_, char)| matches!(char, '=' | '<'))
+        .find_map(|(at, sign)| {
+            let rest = &line[at + 1..];
+            let digits = rest
+                .find(|char: char| !char.is_ascii_digit() && char != '.' && char != ',')
+                .unwrap_or(rest.len());
+            let unit = rest[digits..].trim_start().get(..2)?;
+            if !unit.eq_ignore_ascii_case("ms") {
+                return None;
+            }
+            let value: f64 = rest[..digits].replace(',', ".").parse().ok()?;
+            // "<1ms" means under a millisecond.
+            Some(if sign == '<' { value / 2.0 } else { value })
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -632,6 +644,24 @@ utun6: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1280
         assert_eq!(parse_ping_times(mac), [58.689, 61.268]);
         let windows = "Reply from 10.0.0.1: bytes=32 time=3ms TTL=64\nReply from 10.0.0.1: bytes=32 time<1ms TTL=64\nRequest timed out.\n";
         assert_eq!(parse_ping_times(windows), [3.0, 0.5]);
+    }
+
+    /// Windows writes ping's lines in the system's language, and in the
+    /// console's code page, so letters outside ASCII may arrive as
+    /// anything.
+    #[test]
+    fn reads_ping_times_in_other_languages() {
+        let german = "\nPing wird ausgef\u{fffd}hrt f\u{fffd}r 1.1.1.1 mit 32 Bytes Daten:\nAntwort von 1.1.1.1: Bytes=32 Zeit=14ms TTL=57\nAntwort von 1.1.1.1: Bytes=32 Zeit<1ms TTL=57\nZeit\u{fffd}berschreitung der Anforderung.\nAntwort von 192.168.1.1: Zielhost nicht erreichbar.\n\nPing-Statistik f\u{fffd}r 1.1.1.1:\n    Pakete: Gesendet = 4, Empfangen = 3, Verloren = 1\n    (25% Verlust),\nCa. Zeitangaben in Millisek.:\n    Minimum = 0ms, Maximum = 14ms, Mittelwert = 7ms\n";
+        assert_eq!(parse_ping_times(german), [14.0, 0.5]);
+
+        let turkish = "\n1.1.1.1 ping i\u{15f}lemi 32 bayt veri ile:\n1.1.1.1 cevab\u{131}: bayt=32 s\u{fc}re=21ms TTL=57\n1.1.1.1 cevab\u{131}: bayt=32 s\u{fffd}re<1ms TTL=57\n\u{130}stek zaman a\u{15f}\u{131}m\u{131}na u\u{11f}rad\u{131}.\n\n1.1.1.1 i\u{e7}in Ping istatisti\u{11f}i:\n    Paket: Giden = 3, Gelen = 2, Kaybolan = 1 (%33 kay\u{131}p),\nMilisaniye t\u{fc}r\u{fc}nden yakla\u{15f}\u{131}k tur s\u{fc}releri:\n    En D\u{fc}\u{15f}\u{fc}k = 0ms, En Y\u{fc}ksek = 21ms, Ortalama = 10ms\n";
+        assert_eq!(parse_ping_times(turkish), [21.0, 0.5]);
+
+        // French puts a space before the unit.
+        let french = "R\u{e9}ponse de 1.1.1.1 : octets=32 temps=9 ms TTL=57\nR\u{e9}ponse de 1.1.1.1 : octets=32 temps<1ms TTL=57\n";
+        assert_eq!(parse_ping_times(french), [9.0, 0.5]);
+        // A line without a reply in it is never one, whatever it counts.
+        assert!(parse_ping_times("Minimum = 0ms, Maximum = 14ms\nttl=64\n").is_empty());
     }
 
     #[test]
