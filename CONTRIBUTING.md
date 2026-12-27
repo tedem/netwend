@@ -139,7 +139,7 @@ Then start `.github/workflows/release.yml` on the tag. It builds the macOS app (
 gh workflow run release.yml --ref v0.6.0
 ```
 
-When it's done, read its log for errors and warnings, and check the downloads. `latest.json` must name the new version: The app updates itself from that file, which `scripts/update-manifest.sh` writes. `SHA256SUMS` lists the checksum of each file, and `gh attestation verify <file> --repo tedem/netwend` shows that this workflow built it.
+When it's done, read its log for errors and warnings, and check the downloads. `latest.json` must name the new version: The app updates itself from that file, which `scripts/update-manifest.sh` writes. `SHA256SUMS` lists the checksum of each file.
 
 Keep the MSI: A version installed from it updates only from the next MSI.
 

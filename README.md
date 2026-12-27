@@ -57,12 +57,21 @@ The builds aren't signed yet, so the system warns the first time:
 
 From the first release after 0.5.2 on, each release also has the `netwend`
 command for macOS and Windows, and a `SHA256SUMS` file with the checksum of
-every download. With the [GitHub CLI](https://cli.github.com), you can see
-that a file was built from this repository by its release workflow:
+every download. To see that a file arrived whole, put `SHA256SUMS` next to it:
 
-```sh
-gh attestation verify <file> --repo tedem/netwend
-```
+- **macOS:** Run this in Terminal, in the folder with both files. It says "OK"
+  after the name of the file.
+
+  ```sh
+  shasum -a 256 --ignore-missing -c SHA256SUMS
+  ```
+
+- **Windows:** Run this in PowerShell, and compare the result with the line of
+  the file in `SHA256SUMS`. Capital letters make no difference.
+
+  ```powershell
+  Get-FileHash "$env:USERPROFILE\Downloads\Netwend_*"
+  ```
 
 ### Updates
 
