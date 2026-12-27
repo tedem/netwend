@@ -14,7 +14,6 @@ publish.workspace = true
 # The `_lib` suffix keeps the library name distinct from the binary name,
 # which Windows requires (rust-lang/cargo#8519).
 name = "netwend_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build.workspace = true
@@ -32,7 +31,6 @@ ureq = { version = "3.6.0", features = ["socks-proxy"] }
 tauri-plugin-updater = "2"
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]
