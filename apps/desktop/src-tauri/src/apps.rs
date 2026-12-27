@@ -48,7 +48,8 @@ pub enum Outcome {
     Failed,
 }
 
-/// The apps in the usual folders, sorted by name. On Windows, the programs
+/// The apps in the usual folders and the folders right inside them, such as
+/// Utilities, sorted by name. On Windows, the programs
 /// in the Start menu, and the apps that install themselves for the user
 /// through Squirrel, Discord among them.
 pub fn installed() -> Vec<InstalledApp> {
@@ -64,10 +65,7 @@ pub fn installed() -> Vec<InstalledApp> {
     } else {
         roots()
             .iter()
-            .filter_map(|root| fs::read_dir(root).ok())
-            .flat_map(|entries| entries.flatten())
-            .map(|entry| entry.path())
-            .filter(|path| is_app_bundle(path))
+            .flat_map(|root| bundles_in(root, true))
             .map(|path| describe(&path))
             .collect()
     };
@@ -160,7 +158,27 @@ fn roots() -> Vec<PathBuf> {
     }
     let mut roots = vec![PathBuf::from("/Applications")];
     roots.extend(std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications")));
+    // The apps that come with macOS, such as Mail and Music.
+    roots.push(PathBuf::from("/System/Applications"));
     roots
+}
+
+/// The app bundles in `folder`, and with `deeper` those in the folders
+/// right inside it, such as Utilities. No further down: A bundle's own
+/// folders hold helpers, not apps to offer.
+fn bundles_in(folder: &Path, deeper: bool) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for path in entries.flatten().map(|entry| entry.path()) {
+        if is_app_bundle(&path) {
+            found.push(path);
+        } else if deeper && path.is_dir() && path.extension().is_none() {
+            found.extend(bundles_in(&path, false));
+        }
+    }
+    found
 }
 
 fn is_app_bundle(path: &Path) -> bool {
@@ -973,6 +991,25 @@ mod tests {
         assert!(listens(&format!("http://{address}")));
         assert!(listens(&format!("socks5://{address}")));
         assert!(!listens("http://not an address"));
+    }
+
+    #[test]
+    fn apps_are_found_one_folder_down_and_no_further() {
+        let dir = tempfile::tempdir().unwrap();
+        for app in [
+            "Top.app",
+            "Utilities/Tool.app",
+            "Utilities/More/Deep.app",
+            "Top.app/Contents/Helpers/Helper.app",
+        ] {
+            fs::create_dir_all(dir.path().join(app).join("Contents")).unwrap();
+        }
+        let mut found: Vec<_> = bundles_in(dir.path(), true)
+            .into_iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        assert_eq!(found, ["Tool.app", "Top.app"]);
     }
 
     #[cfg(target_os = "macos")]
