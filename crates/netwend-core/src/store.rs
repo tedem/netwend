@@ -25,7 +25,7 @@ pub const APP_NAME: &str = "Netwend";
 /// are renamed to `Netwend` first, keeping what is in them.
 pub fn project_dirs() -> Option<ProjectDirs> {
     let dirs = ProjectDirs::from("", "", APP_NAME)?;
-    for dir in [dirs.config_dir(), dirs.data_local_dir(), dirs.cache_dir()] {
+    for dir in [dirs.config_dir(), dirs.data_local_dir()] {
         fix_case(dir);
     }
     Some(dirs)

@@ -344,10 +344,8 @@ Netwend writes only to its own folders:
 
 - **macOS:** `~/Library/Application Support/Netwend` holds the config, the state,
   Netwend Tunnel's WARP registration, your WireGuard configuration, and the undo
-  records of WARP, DNS, and the proxy settings. Earlier versions, which opened
-  Discord in a browser window, also used `~/Library/Caches/Netwend`. The Proxy
-  route adds a login item,
-  `~/Library/LaunchAgents/com.netwend.desktop.restore.plist`.
+  records of WARP, DNS, and the proxy settings. The Proxy route adds a login
+  item, `~/Library/LaunchAgents/com.netwend.desktop.restore.plist`.
 - **Windows:** `%APPDATA%\Netwend\config` and `%LOCALAPPDATA%\Netwend\data`. The
   Proxy route adds an entry named `NetwendRestore` to the current user's
   `RunOnce` registry key, which Windows drops at the next login.

@@ -152,11 +152,6 @@ impl Backend {
 
     pub fn at_default_locations() -> netwend_core::Result<Self> {
         let mut backend = Backend::new(Paths::resolve(None, None)?);
-        // An earlier version opened Discord in a browser window, whose cache
-        // the browser kept here on macOS.
-        if let Some(dirs) = netwend_core::store::project_dirs() {
-            backend.folders.push(dirs.cache_dir().to_owned());
-        }
         backend.login_item = LoginItem::for_this_app();
         // A config that can't be read must not keep Netwend from opening, nor
         // the login item from putting settings back: The window says what is
@@ -728,12 +723,6 @@ impl Backend {
                 "Stop the WARP profile first, so Netwend can put your WARP settings back",
             ));
         }
-        if discord_window_open(&self.discord_profile_dir()) {
-            return Err(CommandError::new(
-                3,
-                "Close the Discord window first: it is still using its files",
-            ));
-        }
         self.stop()?;
         let mut failures = Vec::new();
         for folder in self.stored_data() {
@@ -760,11 +749,6 @@ impl Backend {
         }
         let config = Config::load_or_default(&self.paths.config)?;
         Ok(self.view(&config, EngineState::Stopped))
-    }
-
-    /// The browser profile an earlier version opened Discord's web app in.
-    fn discord_profile_dir(&self) -> PathBuf {
-        data_dir(&self.paths).join("discord-window")
     }
 
     fn view(&self, config: &Config, engine: EngineState) -> Snapshot {
@@ -877,34 +861,6 @@ fn size_of(path: &Path) -> u64 {
     fs::read_dir(path)
         .map(|entries| entries.flatten().map(|entry| size_of(&entry.path())).sum())
         .unwrap_or(0)
-}
-
-/// Whether a browser still has the Discord window's profile open. Chromium
-/// marks an open profile with a lock: a link naming the owning process on
-/// macOS and Linux, a file it holds open on Windows.
-fn discord_window_open(profile_dir: &Path) -> bool {
-    if cfg!(windows) {
-        let lock = profile_dir.join("lockfile");
-        lock.exists() && fs::remove_file(&lock).is_err()
-    } else {
-        let Ok(target) = fs::read_link(profile_dir.join("SingletonLock")) else {
-            return false;
-        };
-        // The link reads `<host>-<pid>`; a lock left by a crash names a
-        // process that is gone.
-        let pid = target
-            .to_string_lossy()
-            .rsplit('-')
-            .next()
-            .and_then(|pid| pid.parse::<u32>().ok());
-        pid.is_some_and(|pid| {
-            netwend_core::process::command("kill")
-                .args(["-0", &pid.to_string()])
-                .stderr(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success())
-        })
-    }
 }
 
 #[cfg(test)]
@@ -1249,8 +1205,8 @@ executable = "/nonexistent/Discord.app"
     fn stored_data_lists_netwend_folders_with_sizes() {
         let dir = tempfile::tempdir().unwrap();
         let backend = installed(dir.path());
-        fs::create_dir_all(dir.path().join("netwend/discord-window")).unwrap();
-        fs::write(dir.path().join("netwend/discord-window/data"), [0u8; 1000]).unwrap();
+        fs::create_dir_all(dir.path().join("netwend/logs")).unwrap();
+        fs::write(dir.path().join("netwend/logs/data"), [0u8; 1000]).unwrap();
 
         let stored = backend.stored_data();
         assert_eq!(stored.len(), 1);
@@ -1348,27 +1304,6 @@ executable = "/nonexistent/Discord.app"
         fs::write(&record, r#"{"service":"Wi-Fi","servers":[]}"#).unwrap();
         assert_eq!(backend.remove_data().unwrap_err().code, 3);
         assert!(record.exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn remove_data_waits_for_an_open_discord_window() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = installed(dir.path());
-        let window = dir.path().join("netwend/discord-window");
-        fs::create_dir_all(&window).unwrap();
-        let lock = window.join("SingletonLock");
-
-        // A lock naming a live process: this test's own.
-        std::os::unix::fs::symlink(format!("host-{}", std::process::id()), &lock).unwrap();
-        assert_eq!(backend.remove_data().unwrap_err().code, 3);
-        assert!(window.exists());
-
-        // A lock left behind by a crash doesn't block.
-        fs::remove_file(&lock).unwrap();
-        std::os::unix::fs::symlink("host-999999999", &lock).unwrap();
-        backend.remove_data().unwrap();
-        assert!(!window.exists());
     }
 
     #[test]
