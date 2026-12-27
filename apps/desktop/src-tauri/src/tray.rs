@@ -5,7 +5,7 @@
 
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use crate::settings::Language;
@@ -61,15 +61,14 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Res
         });
 
     // A template image on macOS: drawn in black and tinted by the system to
-    // suit a light or dark menu bar. Windows shows the app's own icon.
+    // suit a light or dark menu bar. Windows shows the mark in color.
     let builder = if cfg!(target_os = "macos") {
         builder.icon_templated(template(false))
-    } else if let Some(icon) = app.default_window_icon() {
-        builder.icon(icon.clone())
     } else {
-        builder
+        builder.icon(taskbar(app, false))
     };
-    builder.build(app)?;
+    let tray = builder.build(app)?;
+    appear_off(&tray, true);
     Ok(())
 }
 
@@ -145,26 +144,17 @@ pub fn set_language<R: Runtime>(app: &AppHandle<R>, language: Language) {
     }
 }
 
-fn template(connected: bool) -> Image<'static> {
-    Image::new_owned(mark(TEMPLATE_SIZE, connected), TEMPLATE_SIZE, TEMPLATE_SIZE)
-}
-
-/// Shows whether a connection is up: on macOS the icon is drawn solid with a
-/// halo round its destination while connected, and dimmed otherwise;
-/// elsewhere the app's icon gets a green dot while connected. The tooltip
-/// and the menu's first line say what Netwend is doing.
+/// Shows whether a connection is up: on macOS the destination is filled while
+/// connected, and otherwise it is open and the icon has the system's "off"
+/// look; elsewhere the icon gets a green dot while connected. The tooltip and
+/// the menu's first line say what Netwend is doing.
 pub fn set_state<R: Runtime>(app: &AppHandle<R>, connected: bool, status: &str) {
     if let Some(tray) = app.tray_by_id("netwend") {
         if cfg!(target_os = "macos") {
             let _ = tray.set_icon_templated(Some(template(connected)));
-        } else if let Some(icon) = app.default_window_icon() {
-            let shown = if connected {
-                let (width, height) = (icon.width(), icon.height());
-                Image::new_owned(with_dot(icon.rgba(), width, height), width, height)
-            } else {
-                icon.clone()
-            };
-            let _ = tray.set_icon(Some(shown));
+            appear_off(&tray, !connected);
+        } else {
+            let _ = tray.set_icon(Some(taskbar(app, connected)));
         }
         let _ = tray.set_tooltip(Some(format!("Netwend: {status}")));
     }
@@ -173,38 +163,23 @@ pub fn set_state<R: Runtime>(app: &AppHandle<R>, connected: bool, status: &str) 
     }
 }
 
-/// The dot that marks a connection: the green the system uses for "on".
-const DOT: [u8; 3] = [0x30, 0xD1, 0x58];
-
-/// The RGBA image `icon`, `width` by `height` pixels, with a dot in its
-/// lower right corner. A clear gap sets it apart from the mark on a light and
-/// a dark taskbar alike, and it is small enough to leave the N readable at 16
-/// pixels. Drawn here, from the icon the app already has, so there is no
-/// second icon file to keep in step with the first.
-fn with_dot(icon: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let mut pixels = icon.to_vec();
-    let size = width.min(height) as f64;
-    let radius = size * 0.19;
-    let gap = radius + size * 0.06;
-    let center = (width as f64 - gap, height as f64 - gap);
-    for y in 0..height {
-        for x in 0..width {
-            let from_center = distance((x as f64 + 0.5, y as f64 + 0.5), center);
-            let color = if from_center <= radius {
-                [DOT[0], DOT[1], DOT[2], 255]
-            } else if from_center <= gap {
-                [0; 4]
-            } else {
-                continue;
-            };
-            let at = ((y * width + x) * 4) as usize;
-            if let Some(pixel) = pixels.get_mut(at..at + 4) {
-                pixel.copy_from_slice(&color);
-            }
+/// Gives the menu bar icon the system's look for something that is off but
+/// still works. The system draws it, so it matches the icons next to it.
+#[cfg(target_os = "macos")]
+fn appear_off<R: Runtime>(tray: &TrayIcon<R>, off: bool) {
+    let _ = tray.with_inner_tray_icon(move |tray| {
+        if let Some(main_thread) = objc2::MainThreadMarker::new()
+            && let Some(item) = tray.ns_status_item()
+            && let Some(button) = item.button(main_thread)
+        {
+            button.setAppearsDisabled(off);
         }
-    }
-    pixels
+    });
 }
+
+/// Windows has no such look, and asks that these icons never seem disabled.
+#[cfg(not(target_os = "macos"))]
+fn appear_off<R: Runtime>(_: &TrayIcon<R>, _: bool) {}
 
 /// Brings the window back from the icon.
 pub fn show<R: Runtime>(app: &AppHandle<R>) {
@@ -225,154 +200,193 @@ pub fn hide<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 /// The menu bar icon's size in pixels: Tauri hands the image to macOS at one
-/// pixel a point, and macOS fits it into the menu bar's 22 points, so 44
-/// pixels give a sharp 2x image on a 22-point canvas.
-pub const TEMPLATE_SIZE: u32 = 44;
+/// pixel a point, and macOS fits it into 22 points, so 44 pixels give a sharp
+/// 2x image.
+const TEMPLATE_SIZE: u32 = 44;
 
-/// The canvas, and the glyph's height on it, in points. Apple's guidance for
-/// menu bar extras is artwork of about 16 points within the bar's 22, so it
-/// carries the same weight as the system's own icons.
-const CANVAS_PT: f64 = 22.0;
-const GLYPH_PT: f64 = 16.0;
-/// How heavy the glyph is drawn, in points.
-#[derive(Clone, Copy)]
-struct Weight {
-    stroke: f64,
-    ring_radius: f64,
-    ring_stroke: f64,
-    dot_radius: f64,
-}
-
-/// Matched to the system's own menu bar icons, which are SF Symbols at a
-/// medium weight: solid strokes and filled shapes rather than hairlines.
-const MENU_BAR: Weight = Weight {
-    stroke: 2.5,
-    ring_radius: 2.0,
-    ring_stroke: 1.9,
-    dot_radius: 2.7,
+/// The mark for the menu bar: 14 points tall with a stroke of 2, which are
+/// the measures of the system's own icons there (SF Symbols at the menu bar's
+/// font size are 11 to 14 points tall, with a stroke of 1.75).
+const MENU_BAR: Mark = Mark {
+    canvas: TEMPLATE_SIZE,
+    side: 28,
+    stroke: 4,
+    node: 10,
+    hole: 4,
 };
 
-/// The mark laid out on a canvas of `size` pixels.
-struct Glyph {
-    route: Vec<(f64, f64)>,
-    half_stroke: f64,
-    ring: (f64, f64),
-    dot: f64,
+fn template(connected: bool) -> Image<'static> {
+    let ink = |_, _| [0; 3];
+    let end = if connected { End::Filled } else { End::Open };
+    Image::new_owned(MENU_BAR.draw(end, ink), TEMPLATE_SIZE, TEMPLATE_SIZE)
 }
 
-impl Glyph {
-    fn origin(&self) -> (f64, f64) {
-        self.route[0]
+/// The icon for the notification area, drawn at the very size Windows shows
+/// there: 16 pixels at 100%, 20 at 125%, 24 at 150%, and so on. A size that
+/// Windows has to scale would be blurred.
+fn taskbar<R: Runtime>(app: &AppHandle<R>, connected: bool) -> Image<'static> {
+    let monitor = app.primary_monitor().ok().flatten();
+    let scale = monitor.map_or(2.0, |monitor| monitor.scale_factor());
+    let size = ((16.0 * scale).round() as u32).clamp(16, 64);
+    Image::new_owned(taskbar_pixels(size, connected), size, size)
+}
+
+/// The dot that marks a connection: the green the system uses for "on".
+const DOT: [u8; 3] = [0x30, 0xD1, 0x58];
+/// The mark's colors, from the open node to the destination, as in
+/// `icons/icon-windows.svg`. Each has a contrast of 3:1 on a light and on a
+/// dark taskbar.
+const ROUTE: [[u8; 3]; 3] = [[0x0F, 0x9B, 0x8E], [0x2F, 0x86, 0xC8], [0x5B, 0x6C, 0xF0]];
+const DESTINATION: [u8; 3] = [0x6A, 0x78, 0xF5];
+
+fn taskbar_pixels(size: u32, connected: bool) -> Vec<u8> {
+    let mark = Mark::filling(size);
+    let end = mark.end();
+    let side = size as f64;
+    let color = |x: f64, y: f64| {
+        if distance((x, y), end) <= mark.node as f64 / 2.0 {
+            return DESTINATION;
+        }
+        // Along the diagonal, from the lower left to the upper right.
+        let along = ((x + side - y) / side).clamp(0.0, 2.0);
+        let (from, to, part) = if along < 1.0 {
+            (ROUTE[0], ROUTE[1], along)
+        } else {
+            (ROUTE[1], ROUTE[2], along - 1.0)
+        };
+        std::array::from_fn(|i| (from[i] as f64 + (to[i] as f64 - from[i] as f64) * part) as u8)
+    };
+    let mut pixels = mark.draw(End::Filled, color);
+    if connected {
+        mark.add_dot(&mut pixels);
+    }
+    pixels
+}
+
+/// How the route's destination is drawn.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Open,
+    Filled,
+}
+
+/// Netwend's mark, the N route from an open node to its destination, in whole
+/// pixels. `stroke`, `node`, and `hole` are all odd or all even, so that the
+/// edges of the upright strokes fall between two pixels and stay sharp.
+struct Mark {
+    /// The image's side.
+    canvas: u32,
+    /// The mark's own side, centered on the canvas.
+    side: u32,
+    stroke: u32,
+    /// The diameter of a node, and of the hole in an open one.
+    node: u32,
+    hole: u32,
+}
+
+impl Mark {
+    /// The mark from edge to edge, as Microsoft's icon grid has it.
+    fn filling(size: u32) -> Self {
+        let stroke = (size as f64 / 6.0).round() as u32;
+        let node = (size as f64 * 3.0 / 8.0).round() as u32;
+        Self {
+            canvas: size,
+            side: size,
+            stroke,
+            node: node + (node + stroke) % 2,
+            hole: stroke,
+        }
+    }
+
+    /// The centers of the outer nodes: the least and the greatest coordinate.
+    fn span(&self) -> (f64, f64) {
+        let margin = (self.canvas - self.side) as f64 / 2.0;
+        let near = margin + self.node as f64 / 2.0;
+        (near, self.canvas as f64 - near)
+    }
+
+    fn start(&self) -> (f64, f64) {
+        let (near, far) = self.span();
+        (near, far)
     }
 
     fn end(&self) -> (f64, f64) {
-        *self.route.last().expect("the route has points")
+        let (near, far) = self.span();
+        (far, near)
     }
-}
 
-/// The N route of the app's 24-unit mark, scaled so that the whole glyph,
-/// nodes included, is `GLYPH_PT` tall and centered on the canvas.
-fn glyph(size: u32, weight: Weight) -> Glyph {
-    let mut route = vec![(7.5, 16.6), (7.5, 10.3)];
-    route.extend(quadratic((7.5, 10.3), (7.5, 7.6), (9.4, 9.6)));
-    route.push((14.6, 15.0));
-    route.extend(quadratic((14.6, 15.0), (16.5, 17.0), (16.5, 14.3)));
-    route.push((16.5, 7.4));
-
-    let ring_outer = weight.ring_radius + weight.ring_stroke / 2.0;
-    // Points per grid unit: The route's 9.2 units plus the dot above and the
-    // ring below make up the glyph's height.
-    let unit = (GLYPH_PT - weight.dot_radius - ring_outer) / (16.6 - 7.4);
-    let left = (7.5 - 12.0) * unit - ring_outer;
-    let right = (16.5 - 12.0) * unit + weight.dot_radius;
-    let top = (7.4 - 12.0) * unit - weight.dot_radius;
-    let bottom = (16.6 - 12.0) * unit + ring_outer;
-    let shift = (-(left + right) / 2.0, -(top + bottom) / 2.0);
-
-    let pixels_per_point = size as f64 / CANVAS_PT;
-    let to_pixels = |(x, y): (f64, f64)| {
-        (
-            ((x - 12.0) * unit + shift.0 + CANVAS_PT / 2.0) * pixels_per_point,
-            ((y - 12.0) * unit + shift.1 + CANVAS_PT / 2.0) * pixels_per_point,
-        )
-    };
-    Glyph {
-        route: route.into_iter().map(to_pixels).collect(),
-        half_stroke: weight.stroke / 2.0 * pixels_per_point,
-        ring: (
-            weight.ring_radius * pixels_per_point,
-            weight.ring_stroke / 2.0 * pixels_per_point,
-        ),
-        dot: weight.dot_radius * pixels_per_point,
+    /// The route in the proportions of the app icon.
+    fn route(&self) -> Vec<(f64, f64)> {
+        let (near, far) = self.span();
+        let at = |x: f64, y: f64| (near + (far - near) * x, near + (far - near) * y);
+        let mut route = vec![at(0.0, 1.0), at(0.0, 0.28)];
+        route.extend(quadratic(at(0.0, 0.28), at(0.0, 0.0), at(0.2, 0.2)));
+        route.push(at(0.8, 0.8));
+        route.extend(quadratic(at(0.8, 0.8), at(1.0, 1.0), at(1.0, 0.72)));
+        route.push(at(1.0, 0.0));
+        route
     }
-}
 
-/// How much of the ink is kept while not connected: the system's way of
-/// showing a menu bar item at rest.
-const DIMMED: f64 = 0.5;
-/// While connected, a halo round the destination, like light leaving it.
-const HALO_GAP_PT: f64 = 1.1;
-const HALO_STROKE_PT: f64 = 1.2;
-
-/// Netwend's mark as a black-on-clear RGBA image of `size` pixels: the N
-/// route from an open ring to a filled dot, without the tile behind it.
-/// Connected, it is solid with a halo; otherwise it is dimmed.
-pub fn mark(size: u32, connected: bool) -> Vec<u8> {
-    draw(size, MENU_BAR, connected)
-}
-
-fn draw(size: u32, weight: Weight, connected: bool) -> Vec<u8> {
-    let glyph = glyph(size, weight);
-    let (origin, end) = (glyph.origin(), glyph.end());
-    let pixels_per_point = size as f64 / CANVAS_PT;
-    let halo_radius = glyph.dot + (HALO_GAP_PT + HALO_STROKE_PT / 2.0) * pixels_per_point;
-    let halo_half = HALO_STROKE_PT / 2.0 * pixels_per_point;
-    let in_halo = |x: f64, y: f64| {
-        let from_end = distance((x, y), end);
-        // An open arc: It leaves room where the route arrives from below.
-        let facing_route = (y - end.1) / from_end.max(f64::EPSILON) > 0.45;
-        (from_end - halo_radius).abs() <= halo_half && !facing_route
-    };
-    let covered = |x: f64, y: f64| {
-        if connected && in_halo(x, y) {
-            return true;
-        }
-        let from_origin = distance((x, y), origin);
-        if from_origin < glyph.ring.0 - glyph.ring.1 {
-            return false; // the open centre of the origin ring
-        }
-        (from_origin - glyph.ring.0).abs() <= glyph.ring.1
-            || distance((x, y), end) <= glyph.dot
-            || glyph
-                .route
-                .windows(2)
-                .any(|pair| to_segment((x, y), pair[0], pair[1]) <= glyph.half_stroke)
-    };
-
-    // Four by four samples a pixel, for smooth edges.
-    const SAMPLES: u32 = 4;
-    let mut pixels = vec![0u8; (size * size * 4) as usize];
-    for py in 0..size {
-        for px in 0..size {
-            let mut hits = 0;
-            for sy in 0..SAMPLES {
-                for sx in 0..SAMPLES {
-                    let x = px as f64 + (sx as f64 + 0.5) / SAMPLES as f64;
-                    let y = py as f64 + (sy as f64 + 0.5) / SAMPLES as f64;
-                    if covered(x, y) {
-                        hits += 1;
-                    }
-                }
+    /// The mark as an RGBA image on a clear background.
+    fn draw(&self, end: End, color: impl Fn(f64, f64) -> [u8; 3]) -> Vec<u8> {
+        let route = self.route();
+        let (node, hole) = (self.node as f64 / 2.0, self.hole as f64 / 2.0);
+        let half_stroke = self.stroke as f64 / 2.0;
+        paint(self.canvas, |x, y| {
+            let from_start = distance((x, y), self.start());
+            let from_end = distance((x, y), self.end());
+            if from_start < hole || (end == End::Open && from_end < hole) {
+                return false;
             }
-            let mut alpha = (hits * 255 / (SAMPLES * SAMPLES)) as f64;
-            if !connected {
-                alpha *= DIMMED;
+            from_start <= node
+                || from_end <= node
+                || route
+                    .windows(2)
+                    .any(|pair| to_segment((x, y), pair[0], pair[1]) <= half_stroke)
+        })
+        .into_iter()
+        .enumerate()
+        .flat_map(|(at, alpha)| {
+            let (x, y) = (at as u32 % self.canvas, at as u32 / self.canvas);
+            let [red, green, blue] = color(x as f64 + 0.5, y as f64 + 0.5);
+            [red, green, blue, alpha]
+        })
+        .collect()
+    }
+
+    /// Puts the green dot over the route's last turn: the lower right corner,
+    /// where Windows puts such marks. It is as large as a node, and a clear
+    /// gap sets it apart from the route on a light and a dark taskbar alike.
+    fn add_dot(&self, pixels: &mut [u8]) {
+        let (_, far) = self.span();
+        let radius = self.node as f64 / 2.0;
+        let gap = radius + (self.canvas as f64 / 16.0).round();
+        let dot = paint(self.canvas, |x, y| distance((x, y), (far, far)) <= radius);
+        let clear = paint(self.canvas, |x, y| distance((x, y), (far, far)) <= gap);
+        for ((pixel, dot), clear) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(dot).zip(clear) {
+            if dot > 0 {
+                *pixel = [DOT[0], DOT[1], DOT[2], dot];
+            } else {
+                pixel[3] = pixel[3].min(255 - clear);
             }
-            let alpha = alpha.round() as u8;
-            pixels[((py * size + px) * 4 + 3) as usize] = alpha;
         }
     }
-    pixels
+}
+
+/// How much of each pixel `covered` covers, for a square of `size` pixels.
+fn paint(size: u32, covered: impl Fn(f64, f64) -> bool) -> Vec<u8> {
+    // Eight by eight samples a pixel, for smooth edges.
+    const SAMPLES: u32 = 8;
+    let sample = |pixel: u32, step: u32| pixel as f64 + (step as f64 + 0.5) / SAMPLES as f64;
+    (0..size * size)
+        .map(|at| {
+            let (x, y) = (at % size, at / size);
+            let hits = (0..SAMPLES * SAMPLES)
+                .filter(|step| covered(sample(x, step % SAMPLES), sample(y, step / SAMPLES)))
+                .count() as u32;
+            (hits * 255 / (SAMPLES * SAMPLES)) as u8
+        })
+        .collect()
 }
 
 fn quadratic(from: (f64, f64), control: (f64, f64), to: (f64, f64)) -> Vec<(f64, f64)> {
@@ -407,8 +421,9 @@ fn to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
 mod tests {
     use super::*;
 
-    fn alpha(pixels: &[u8], size: u32, x: u32, y: u32) -> u8 {
-        pixels[((y * size + x) * 4 + 3) as usize]
+    fn pixel(pixels: &[u8], size: u32, x: u32, y: u32) -> [u8; 4] {
+        let at = ((y * size + x) * 4) as usize;
+        pixels[at..at + 4].try_into().unwrap()
     }
 
     /// The rows and columns holding ink: (left, top, right, bottom).
@@ -416,7 +431,7 @@ mod tests {
         let mut found = (size, size, 0, 0);
         for y in 0..size {
             for x in 0..size {
-                if alpha(pixels, size, x, y) > 64 {
+                if pixel(pixels, size, x, y)[3] > 64 {
                     found = (
                         found.0.min(x),
                         found.1.min(y),
@@ -429,73 +444,74 @@ mod tests {
         found
     }
 
+    /// The sizes Windows uses in the notification area, from 100% to 400%.
+    const TASKBAR: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
+
     #[test]
-    fn a_connection_puts_a_dot_in_the_icons_corner() {
-        let (width, height) = (32, 32);
-        let icon = vec![7u8; (width * height * 4) as usize];
-        let marked = with_dot(&icon, width, height);
-        assert_eq!(marked.len(), icon.len());
-        let pixel = |x: u32, y: u32| {
-            let at = ((y * width + x) * 4) as usize;
-            marked[at..at + 4].to_vec()
+    fn the_menu_bar_icon_is_black_on_clear() {
+        for connected in [true, false] {
+            let image = template(connected);
+            assert_eq!(image.rgba().len(), (TEMPLATE_SIZE.pow(2) * 4) as usize);
+            assert!(image.rgba().chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]));
+        }
+    }
+
+    #[test]
+    fn the_menu_bar_icon_is_fourteen_points_and_centered() {
+        for connected in [true, false] {
+            let image = template(connected);
+            let last = TEMPLATE_SIZE - 1;
+            assert_eq!(
+                inked_box(image.rgba(), TEMPLATE_SIZE),
+                (8, 8, last - 8, last - 8)
+            );
+        }
+    }
+
+    #[test]
+    fn a_connection_fills_the_destination_in_the_menu_bar() {
+        let (on, off) = (template(true), template(false));
+        let at = |image: &Image, (x, y): (f64, f64)| {
+            pixel(image.rgba(), TEMPLATE_SIZE, x as u32, y as u32)[3]
         };
-        // The dot's middle is green and solid; the far corner is untouched.
-        assert_eq!(pixel(24, 24), [DOT[0], DOT[1], DOT[2], 255]);
-        // A clear gap surrounds it.
-        assert_eq!(pixel(16, 24), [0, 0, 0, 0]);
-        assert_eq!(pixel(24, 16), [0, 0, 0, 0]);
-        assert_eq!(pixel(2, 2), [7, 7, 7, 7]);
-        // Most of the icon stays as it was.
-        let changed = marked.iter().zip(&icon).filter(|(a, b)| a != b).count();
-        assert!(changed < icon.len() / 3, "{changed} bytes changed");
-        // An image shorter than its size says is left alone, not overrun.
-        assert_eq!(with_dot(&[1, 2, 3], 4, 4), [1, 2, 3]);
+        assert_eq!(at(&on, MENU_BAR.end()), 255);
+        assert_eq!(at(&off, MENU_BAR.end()), 0);
+        // The start is open either way.
+        assert_eq!(at(&on, MENU_BAR.start()), 0);
+        assert_eq!(at(&off, MENU_BAR.start()), 0);
     }
 
     #[test]
-    fn the_mark_is_black_on_clear() {
-        let pixels = mark(TEMPLATE_SIZE, true);
-        assert_eq!(pixels.len(), (TEMPLATE_SIZE * TEMPLATE_SIZE * 4) as usize);
-        assert!(pixels.chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]));
+    fn the_taskbar_icon_is_sharp_at_every_size() {
+        for size in TASKBAR {
+            let mark = Mark::filling(size);
+            assert_eq!(mark.stroke % 2, mark.node % 2, "{size} pixels");
+            let pixels = taskbar_pixels(size, false);
+            assert_eq!(inked_box(&pixels, size), (0, 0, size - 1, size - 1));
+            // Halfway up the left stroke, each pixel is either full or clear.
+            let left = (mark.node - mark.stroke) / 2;
+            for x in 0..left + mark.stroke {
+                let expected = if x < left { 0 } else { 255 };
+                assert_eq!(pixel(&pixels, size, x, size / 2)[3], expected);
+            }
+        }
     }
 
     #[test]
-    fn the_glyph_is_sixteen_points_tall_and_centred_on_twenty_two() {
-        // Measured at rest: The halo is extra light round the glyph.
-        let pixels = mark(TEMPLATE_SIZE, false);
-        let (left, top, right, bottom) = inked_box(&pixels, TEMPLATE_SIZE);
-        let points = |pixels: u32| pixels as f64 / 2.0;
-        let height = points(bottom - top + 1);
-        let width = points(right - left + 1);
-        assert!((15.0..=16.5).contains(&height), "{height} points tall");
-        assert!((14.5..=16.5).contains(&width), "{width} points wide");
-        // Even margins on every side, to the pixel.
-        assert!((top as i32 - (TEMPLATE_SIZE - 1 - bottom) as i32).abs() <= 1);
-        assert!((left as i32 - (TEMPLATE_SIZE - 1 - right) as i32).abs() <= 1);
-    }
-
-    #[test]
-    fn the_origin_ring_is_open_and_the_destination_filled() {
-        let size = 440;
-        let pixels = mark(size, true);
-        let glyph = glyph(size, MENU_BAR);
-        let at = |(x, y): (f64, f64)| alpha(&pixels, size, x as u32, y as u32);
-        assert_eq!(at(glyph.origin()), 0, "the ring's centre is clear");
-        assert_eq!(at(glyph.end()), 255, "the destination is a filled dot");
-        assert_eq!(at(glyph.route[1]), 255, "the left stroke is drawn");
-    }
-
-    #[test]
-    fn connected_is_solid_with_a_halo_and_off_is_dimmed() {
-        let on = mark(TEMPLATE_SIZE, true);
-        let off = mark(TEMPLATE_SIZE, false);
-        let strongest = |pixels: &[u8]| pixels.chunks(4).map(|pixel| pixel[3]).max().unwrap_or(0);
-        assert_eq!(strongest(&on), 255);
-        assert!(strongest(&off) <= 128, "off is dimmed");
-        let inked = |pixels: &[u8]| pixels.chunks(4).filter(|pixel| pixel[3] > 0).count();
-        assert!(inked(&on) > inked(&off), "the halo adds ink");
-        // The halo stays inside the 22-point canvas.
-        let (left, top, right, bottom) = inked_box(&on, TEMPLATE_SIZE);
-        assert!(left > 0 && top > 0 && right < TEMPLATE_SIZE - 1 && bottom < TEMPLATE_SIZE - 1);
+    fn a_connection_puts_a_dot_in_the_taskbar_icons_corner() {
+        for size in TASKBAR {
+            let (off, on) = (taskbar_pixels(size, false), taskbar_pixels(size, true));
+            let far = Mark::filling(size).span().1 as u32;
+            assert_eq!(
+                pixel(&on, size, far, far),
+                [DOT[0], DOT[1], DOT[2], 255],
+                "{size} pixels"
+            );
+            // The two nodes stay as they were.
+            let near = size - 1 - far;
+            for (x, y) in [(near, 0), (0, far), (far, near)] {
+                assert_eq!(pixel(&on, size, x, y), pixel(&off, size, x, y));
+            }
+        }
     }
 }
