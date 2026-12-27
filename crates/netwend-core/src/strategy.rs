@@ -22,15 +22,6 @@ pub enum Strategy {
     SplitSni,
 }
 
-impl Strategy {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Strategy::SplitSni => "split-sni",
-            Strategy::TlsRecordSplit => "tls-record-split",
-        }
-    }
-}
-
 const HANDSHAKE: u8 = 0x16;
 const CLIENT_HELLO: u8 = 0x01;
 const RECORD_HEADER: usize = 5;
@@ -105,7 +96,7 @@ pub fn offers_tls13(data: &[u8]) -> bool {
 /// Splits `data`, the first bytes a client sends, into the pieces to write
 /// one at a time. Anything that isn't a ClientHello comes back untouched.
 pub fn segments(strategy: Strategy, data: &[u8]) -> Vec<Vec<u8>> {
-    if !is_client_hello(data) || data.len() < 2 {
+    if !is_client_hello(data) {
         return vec![data.to_vec()];
     }
     // Without a readable server name, cutting the hello in half still keeps
@@ -164,9 +155,9 @@ impl Cursor<'_> {
     }
 }
 
-/// A minimal but well-formed ClientHello for `server_name`, for tests.
-#[doc(hidden)]
-pub fn sample_client_hello(server_name: &str) -> Vec<u8> {
+/// A minimal but well-formed ClientHello for `server_name`.
+#[cfg(test)]
+pub(crate) fn sample_client_hello(server_name: &str) -> Vec<u8> {
     let name = server_name.as_bytes();
     let be16 = |value: usize| u16::try_from(value).unwrap().to_be_bytes();
 

@@ -73,10 +73,6 @@ impl Relay {
     pub fn address(&self) -> SocketAddr {
         self.bound
     }
-
-    pub fn upstream(&self) -> &OwnProxy {
-        &self.upstream
-    }
 }
 
 impl Drop for Relay {

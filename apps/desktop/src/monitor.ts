@@ -101,7 +101,6 @@ function storedHosts(): string[] {
 export function useMonitor(backend: Backend | null, route: string) {
   const [targets, setTargets] = useState<Target[]>(() => storedHosts().map((host) => ({ host, samples: [] })));
   const [running, setRunning] = useState(false);
-  const [startedAt, setStartedAt] = useState<number | null>(null);
   const busy = useRef(new Set<string>());
   const routeRef = useRef(route);
   routeRef.current = route;
@@ -142,14 +141,10 @@ export function useMonitor(backend: Backend | null, route: string) {
     return () => window.clearInterval(timer);
   }, [running, backend]);
 
-  const start = useCallback(() => {
-    setRunning(true);
-    setStartedAt((previous) => previous ?? Date.now());
-  }, []);
+  const start = useCallback(() => setRunning(true), []);
   const pause = useCallback(() => setRunning(false), []);
   const clear = useCallback(() => {
     setTargets((current) => current.map((target) => ({ ...target, samples: [] })));
-    setStartedAt((previous) => (previous === null ? null : Date.now()));
   }, []);
   const add = useCallback((host: string) => {
     const clean = host.trim().toLowerCase();
@@ -162,7 +157,7 @@ export function useMonitor(backend: Backend | null, route: string) {
     setTargets((current) => current.filter((target) => target.host !== host));
   }, []);
 
-  return { targets, running, startedAt, start, pause, clear, add, remove };
+  return { targets, running, start, pause, clear, add, remove };
 }
 
 export type Monitor = ReturnType<typeof useMonitor>;

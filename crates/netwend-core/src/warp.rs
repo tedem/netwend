@@ -109,12 +109,6 @@ impl Warp {
         &self.own
     }
 
-    /// Whether WARP can carry `scope` here: The WARP app carries both, the
-    /// built-in client only chosen apps.
-    pub fn available_for(&self, scope: Scope) -> bool {
-        self.installed() || (scope == Scope::Apps && self.builtin.available())
-    }
-
     // Tests fake warp-cli with a shell script, so they run on Unix only.
     #[cfg(all(test, unix))]
     pub(crate) fn with_cli(cli: PathBuf, data_dir: &Path) -> Self {
@@ -282,7 +276,8 @@ impl Warp {
     }
 
     /// Switches WARP to a full tunnel and connects, saving what to undo.
-    pub fn turn_on(&self) -> Result<WarpStatus, String> {
+    #[cfg(test)]
+    fn turn_on(&self) -> Result<WarpStatus, String> {
         self.turn_on_for(Scope::All)
     }
 
@@ -792,7 +787,6 @@ esac
         };
         assert!(!warp.status().unwrap().installed);
         assert!(warp.turn_on().unwrap_err().contains("isn't installed"));
-        assert!(!warp.available_for(Scope::Apps));
     }
 
     #[test]
@@ -824,8 +818,6 @@ esac
     fn the_builtin_client_carries_chosen_apps_only() {
         let dir = tempfile::tempdir().unwrap();
         let warp = with_builtin(dir.path());
-        assert!(warp.available_for(Scope::Apps));
-        assert!(!warp.available_for(Scope::All));
         assert!(warp.turn_on().unwrap_err().contains("chosen apps only"));
         assert!(
             warp.turn_on_for(Scope::Apps)
