@@ -158,9 +158,12 @@ impl Backend {
             backend.folders.push(dirs.cache_dir().to_owned());
         }
         backend.login_item = LoginItem::for_this_app();
-        backend.add_warp_profile()?;
+        // A config that can't be read must not keep Netwend from opening, nor
+        // the login item from putting settings back: The window says what is
+        // wrong with it.
+        let _ = backend.add_warp_profile();
         if cfg!(target_os = "macos") {
-            backend.add_discord_profile(Path::new(DISCORD_APP))?;
+            let _ = backend.add_discord_profile(Path::new(DISCORD_APP));
         }
         Ok(backend)
     }
@@ -234,7 +237,6 @@ impl Backend {
     }
 
     pub fn snapshot(&self) -> CommandResult {
-        let config = Config::load_or_default(&self.paths.config)?;
         // Read the state file only while holding the engine, so a start or
         // stop in progress (the built-in WARP client takes seconds to start)
         // has saved its state first, and isn't mistaken for the CLI's doing.
@@ -251,6 +253,9 @@ impl Backend {
                 .turn_off()
                 .map_err(|message| CommandError::new(6, message))?;
         }
+        // Only now: What a crash left goes back even when the config can't
+        // be read.
+        let config = Config::load_or_default(&self.paths.config)?;
         if self.warp_let_go(&config, &on_disk) {
             save_state(&self.paths.state, &EngineState::Stopped)?;
             on_disk = EngineState::Stopped;
@@ -945,6 +950,27 @@ executable = "/nonexistent/Discord.app"
         assert_eq!(snapshot.engine, EngineState::Stopped);
         assert_eq!(snapshot.active_profile, "default");
         assert!(!snapshot.config_exists);
+    }
+
+    /// The run record of the user's own way out with no process in it, as a
+    /// crash leaves it.
+    fn leave_a_tunnel_behind(dir: &std::path::Path) -> PathBuf {
+        let record = dir.join("own-tunnel.json");
+        fs::write(&record, "{}").unwrap();
+        record
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_still_lets_a_crash_be_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        let record = leave_a_tunnel_behind(dir.path());
+        assert!(backend.warp().own().holds());
+        fs::write(&backend.paths.config, "not = [toml").unwrap();
+
+        // The config is what the window hears about; the record is gone.
+        assert_eq!(backend.snapshot().unwrap_err().code, 4);
+        assert!(!record.exists());
     }
 
     #[test]

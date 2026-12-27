@@ -55,6 +55,8 @@ export default function App() {
   const [checking, setChecking] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** The backend can be called; a snapshot may still fail. */
+  const [loaded, setLoaded] = useState(false);
   const [screen, setScreen] = useState<Screen>("Overview");
   const lastPhase = useRef<Phase | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -73,10 +75,12 @@ export default function App() {
   const lang: Language = !settings || settings.language === "system" ? (systemLanguage ?? "en") : settings.language;
   setLanguage(lang);
 
-  // The app's preferences, and the close button's question while they say to ask.
+  // The app's preferences, and the close button's question while they say to
+  // ask. Neither waits for a snapshot: With a config that can't be read there
+  // is none, and the window must still close.
   const ready = snapshot !== null;
   useEffect(() => {
-    if (!ready || !backend.current) return;
+    if (!loaded || !backend.current) return;
     const app = backend.current;
     void app.settings().then(setSettings, () => undefined);
     void app.systemLanguage().then(setSystemLanguage, () => setSystemLanguage("en"));
@@ -100,7 +104,7 @@ export default function App() {
       stopNetwork?.();
       stopQuit?.();
     };
-  }, [ready]);
+  }, [loaded]);
 
   // A newer release is announced once; the sidebar keeps saying so after that.
   const announced = useRef<string | null>(null);
@@ -162,6 +166,7 @@ export default function App() {
   const refresh = useCallback(async () => {
     try {
       backend.current ??= await loadBackend();
+      setLoaded(true);
       setSnapshot(await backend.current.snapshot());
       setLoadError(null);
     } catch (error) {
