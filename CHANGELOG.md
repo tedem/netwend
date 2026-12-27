@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+### Breaking changes
+
+- Netwend needs macOS 13 or later. On macOS 12 and earlier, don't accept the update that 0.5.2 offers, since the new version doesn't open there. Stay on 0.5.2, or update macOS first.
+- The app no longer makes, changes, or starts profiles of your own. They stay in the config file, where you can edit them, and `netwend start --profile NAME` starts them.
+- Netwend 0.5.2 and earlier can't read a config that connects the whole computer without a tunnel, or only chosen apps through Netwend Tunnel. Keep this in mind before going back to an older version.
+
+### Added
+
+- Connect without a tunnel: Netwend goes straight to each site and gets past blocks that read the site's name, with no server in between. Your IP address doesn't change, and voice connects directly. It works for the whole computer or only for chosen apps, on macOS and Windows.
+- When a site is cut or stays silent, the proxy tries several ways to reach it, unnoticed by the app, and remembers what worked for each site until Netwend stops. A config that already names a strategy keeps it.
+- `netwend diagnose strategies` tries a site directly and with each strategy, and names the one that works best on your network.
+- Netwend Tunnel can carry only chosen apps even when the WARP app is installed.
+- Status also asks the sites you add, up to eight, and says what may help when one doesn't answer.
+- A route trace and a load test can be canceled, and test results can be copied as text.
+- On macOS, the apps that come with the system, such as Mail and Music, and those in folders, such as Utilities, can be chosen.
+- On Windows, a green dot on the icon in the notification area shows that a route is on.
+- Each release has the `netwend` command as a download, a list of checksums, and a proof that its files were built from this repository.
+
+### Changed
+
+- The app has a new interface. **Connection**, its first screen, asks what to connect and how, and has one button. The measuring tools are together on **Tests**, and **Monitor** and **DNS** have screens of their own.
+- Discord no longer has a route of its own: It's one of the chosen apps now.
+- Only one Netwend runs at a time, and opening it again brings its window forward.
+- The DNS comparison asks for well-known sites, so the names no longer tell which apps you use.
+- `netwend diagnose dns` is now `netwend diagnose lookup`. The old name still works.
+- The app icon, the menu bar icon, and the icon in the notification area are redrawn. On macOS 26 and newer, the app icon follows the dark, clear, and tinted looks.
+
+### Fixed
+
+- Sites whose first address doesn't answer, such as on a network that only pretends to have IPv6, open without a long wait.
+- The proxy no longer runs out of open files on macOS, which a single browser could cause.
+- Connections whose other end is gone are closed instead of staying open for good.
+- Programs that send only a few bytes and then wait for the server can connect through the proxy.
+- When a route can't be stopped, quitting says so instead of leaving the settings changed without a word. On macOS, Cmd+Q also asks about the apps that are open through the route.
+- The records of the settings to put back are safe when the app and the `netwend` command change them at once. One that can't be read is kept, not dropped.
+- When switching profiles fails because WARP can't be put back, the new proxy no longer keeps listening.
+- On macOS, Netwend finds the network in use while a VPN is on, so it can change its DNS servers and proxy settings.
+- On macOS, Netwend adds its login item only when it runs from a folder it stays in. One added while the app was open from its disk image did nothing.
+- On Windows, the proxy settings come back after a restart that cut Netwend off, whatever letters your own proxy's name has.
+- On Windows, the network and its DNS servers are found, and ping replies and route traces are read in every language of the system.
+- A proxy setup Netwend can't replace and put back is refused with a reason before anything changes: a setup script on Windows, or a proxy with a password on macOS.
+- Netwend opens even when its config can't be read.
+- An error shows when registering Netwend Tunnel with WARP leaves no registration behind.
+- No client process stays behind when Netwend Tunnel stops.
+- Restarting a chosen app no longer closes another copy of it, and an app that hands over to an updated copy of itself stays on the route.
+- Tests end when a system tool, such as `ping`, hangs.
+- Names with letters outside English, such as "ü", can be looked up.
+- Netwend offers only updates it can install.
+- The window no longer shows for a moment when Netwend opens at login.
+
+### Security
+
+- The config, the WARP registration, and the logs, which can hold a proxy password or keys, are readable only by your user.
+- The sign-in a program sends to the proxy no longer goes on to the site.
+- On Windows, a program placed next to Netwend can no longer start in place of one of the system's own tools.
+
 ## [0.5.2] - 2026-12-25
 
 ### Fixed
@@ -106,7 +164,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - About: the maker, and whether a newer release is out on GitHub.
 - The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.
 
-[Unreleased]: https://github.com/tedem/netwend/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/tedem/netwend/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/tedem/netwend/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/tedem/netwend/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/tedem/netwend/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/tedem/netwend/compare/v0.4.0...v0.5.0
