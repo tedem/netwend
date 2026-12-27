@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO=https://github.com/windtf/wireproxy
-COMMIT=31a9a34  # v1.1.3, 2026-07-16
+COMMIT=31a9a34498267d7fb8aeff05aba79d929b15eb39  # v1.1.3, 2026-07-16
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/apps/desktop/src-tauri/binaries"

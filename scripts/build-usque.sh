@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO=https://github.com/Diniboy1123/usque
-COMMIT=671805c  # 2026-12-13, "register: feat: Add --key-type to enroll P-384 device keys"
+COMMIT=671805cc9fd54748ace416710c886d556fb33bd0  # 2026-12-13, "register: feat: Add --key-type to enroll P-384 device keys"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/apps/desktop/src-tauri/binaries"
