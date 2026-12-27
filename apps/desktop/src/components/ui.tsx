@@ -1,15 +1,53 @@
 import clsx from "clsx";
 import { Check, Copy, LoaderCircle } from "lucide-react";
 import { AnimatePresence, motion, useSpring, useTransform } from "motion/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
+import { ms } from "../format";
 import { t } from "../i18n";
-import { palette } from "../palette";
+import { darkPalette } from "../palette";
+
+const fieldClass =
+  "h-8 rounded-md text-fg shadow-[inset_0_0_0_1px_var(--color-line)] outline-none placeholder:text-fg-3 focus:shadow-[inset_0_0_0_1px_var(--color-focus)] disabled:opacity-50";
+/** A text field. The surface it sits on gives the background, as in `bg-bg-0`. */
+export const inputClass = `${fieldClass} text-[0.8125rem]`;
+/** A field for a host name, an address, or another technical value. */
+export const monoInputClass = `${fieldClass} font-mono text-[0.78125rem] placeholder:font-sans`;
+
+/**
+ * Arrow keys for a `role="radiogroup"`: They move to the next choice and
+ * choose it, as in a group of native radio buttons. Give the chosen radio
+ * `tabIndex={0}` and the others `-1`, so Tab enters the group once.
+ */
+export function radioKeys(event: KeyboardEvent<HTMLElement>) {
+  const step =
+    event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+  if (step === 0 && event.key !== "Home" && event.key !== "End") return;
+  const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)')];
+  const index = radios.indexOf(document.activeElement as HTMLElement);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? radios[0] : event.key === "End" ? radios[radios.length - 1] : radios[(index + step + radios.length) % radios.length];
+  next.focus();
+  next.click();
+}
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-accent text-bg-0 hover:bg-accent-hi font-medium",
+  primary: "bg-accent text-on-accent hover:bg-accent-hi font-medium",
   secondary: "bg-bg-3 text-fg hover:bg-bg-4 shadow-[inset_0_0_0_1px_var(--color-line)]",
   ghost: "text-fg-2 hover:bg-bg-3 hover:text-fg",
   danger: "text-bad hover:bg-bad/10",
@@ -27,13 +65,14 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md"; busy?: boolean }) {
   return (
     <button
+      type="button"
       {...rest}
       disabled={disabled || busy}
       className={clsx(
         "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md whitespace-nowrap select-none",
         "transition-[background-color,color,transform,opacity] duration-150 ease-out active:scale-[0.97]",
         "disabled:pointer-events-none disabled:opacity-45",
-        size === "sm" ? "h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]",
+        size === "sm" ? "h-7 px-2.5 text-[0.75rem]" : "h-8 px-3 text-[0.8125rem]",
         variants[variant],
         className,
       )}
@@ -54,6 +93,7 @@ export function IconButton({
   return (
     <Tooltip text={label}>
       <button
+        type="button"
         {...rest}
         aria-label={label}
         className={clsx(
@@ -76,7 +116,18 @@ const EDGE = 8;
  * It is placed on the page itself and kept inside the window: moved in from
  * the sides, and below the child when there is no room above.
  */
-export function Tooltip({ text, children, side = "top" }: { text: ReactNode; children: ReactNode; side?: "top" | "bottom" }) {
+export function Tooltip({
+  text,
+  children,
+  side = "top",
+  className,
+}: {
+  text: ReactNode;
+  children: ReactNode;
+  side?: "top" | "bottom";
+  /** For the wrapper around the child, when it has to stretch. */
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<{ left: number; top: number; below: boolean } | null>(null);
   const timer = useRef(0);
@@ -103,8 +154,8 @@ export function Tooltip({ text, children, side = "top" }: { text: ReactNode; chi
     const roomAbove = target.top - gap - box.height >= EDGE;
     const roomBelow = target.bottom + gap + box.height <= window.innerHeight - EDGE;
     const below = side === "bottom" ? roomBelow || !roomAbove : !roomAbove && roomBelow;
-    const centre = target.left + target.width / 2 - box.width / 2;
-    const left = Math.min(Math.max(EDGE, centre), window.innerWidth - EDGE - box.width);
+    const center = target.left + target.width / 2 - box.width / 2;
+    const left = Math.min(Math.max(EDGE, center), window.innerWidth - EDGE - box.width);
     const top = below ? target.bottom + gap : target.top - gap - box.height;
     setPlace({ left, top: Math.max(EDGE, top), below });
   }, [open, side, text]);
@@ -112,14 +163,14 @@ export function Tooltip({ text, children, side = "top" }: { text: ReactNode; chi
   return (
     <span
       ref={anchor}
-      className="relative inline-flex"
+      className={clsx("relative inline-flex", className)}
       onPointerEnter={show}
       onPointerLeave={hide}
       onFocus={show}
       onBlur={hide}
-      aria-describedby={open ? id : undefined}
     >
-      {children}
+      {/* The child itself is described, so a screen reader reads the tip with it. */}
+      {open && isValidElement(children) ? cloneElement(children as ReactElement<{ "aria-describedby"?: string }>, { "aria-describedby": id }) : children}
       {createPortal(
         <AnimatePresence>
           {open && (
@@ -134,7 +185,7 @@ export function Tooltip({ text, children, side = "top" }: { text: ReactNode; chi
               style={{ left: place?.left ?? 0, top: place?.top ?? 0, maxWidth: `min(16rem, calc(100vw - ${EDGE * 2}px))` }}
               className={clsx(
                 "pointer-events-none fixed z-[60] w-max rounded-md bg-bg-4 px-2 py-1",
-                "text-[11.5px] leading-snug text-fg shadow-[0_0_0_1px_var(--color-line-2),0_8px_24px_-8px_rgb(0_0_0/0.6)]",
+                "text-[0.71875rem] leading-snug text-fg shadow-[0_0_0_1px_var(--color-line-2),0_8px_24px_-8px_rgb(0_0_0/0.6)]",
               )}
             >
               {text}
@@ -147,29 +198,58 @@ export function Tooltip({ text, children, side = "top" }: { text: ReactNode; chi
   );
 }
 
+/** Puts `text` on the clipboard; false when the system refused. */
+async function copy(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a copy just happened, for a tick that goes away by itself. */
+function useCopied(): [boolean, (text: string) => void] {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return [
+    copied,
+    (text) =>
+      void copy(text).then((done) => {
+        if (!done) return;
+        setCopied(true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setCopied(false), 1200);
+      }),
+  ];
+}
+
 /** Copies `value` and confirms with a tick. */
 export function CopyButton({ value, label }: { value: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, run] = useCopied();
   return (
-    <IconButton
-      label={copied ? t("Copied") : (label ?? t("Copy"))}
-      className="size-6"
-      onClick={() => {
-        void navigator.clipboard.writeText(value).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1200);
-        });
-      }}
-    >
+    <IconButton label={copied ? t("Copied") : (label ?? t("Copy"))} className="size-6" onClick={() => run(value)}>
       {copied ? <Check className="size-3.5 text-ok" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
     </IconButton>
   );
 }
 
-/** A number that eases to each new value instead of jumping. */
-export function AnimatedNumber({ value, suffix = "" }: { value: number; suffix?: string }) {
+/** Copies a whole result as plain text, written when the button is pressed. */
+export function CopyReport({ text, disabled }: { text(): string; disabled?: boolean }) {
+  const [copied, run] = useCopied();
+  return (
+    <Button size="sm" variant="ghost" disabled={disabled} onClick={() => run(text())}>
+      {copied ? <Check className="size-3.5 text-ok" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+      <span aria-live="polite">{copied ? t("Copied") : t("Copy report")}</span>
+    </Button>
+  );
+}
+
+/** A time in milliseconds that eases to each new value instead of jumping. */
+export function AnimatedMs({ value }: { value: number }) {
   const spring = useSpring(value, { stiffness: 140, damping: 22 });
-  const text = useTransform(spring, (current) => `${Math.round(current)}${suffix}`);
+  const text = useTransform(spring, (current) => ms(Math.round(current)));
   useEffect(() => spring.set(value), [spring, value]);
   return <motion.span className="tabular">{text}</motion.span>;
 }
@@ -219,15 +299,15 @@ export function Sparkline({ values, color, width = 56, height = 16 }: { values: 
 
 /** Monospaced technical value. */
 export function Mono({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={clsx("selectable font-mono text-[12px] text-fg-2", className)}>{children}</span>;
+  return <span className={clsx("selectable font-mono text-[0.75rem] text-fg-2", className)}>{children}</span>;
 }
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
     <header className="mb-5 flex items-end justify-between gap-4">
       <div>
-        <h1 className="text-[22px] leading-7 font-medium tracking-[-0.02em]">{title}</h1>
-        {description && <p className="mt-1 max-w-[58ch] text-[13px] text-fg-3">{description}</p>}
+        <h1 className="text-[1.375rem] leading-7 font-medium tracking-[-0.02em]">{title}</h1>
+        {description && <p className="mt-1 max-w-[58ch] text-[0.8125rem] text-fg-3">{description}</p>}
       </div>
       {actions}
     </header>
@@ -237,7 +317,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 export function SectionLabel({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-2 flex h-5 items-center justify-between gap-3">
-      <h2 className="text-[12px] font-medium text-fg-3">{children}</h2>
+      <h2 className="text-[0.75rem] font-medium text-fg-3">{children}</h2>
       {aside}
     </div>
   );
@@ -258,11 +338,11 @@ export function Logomark({ className, live = false }: { className?: string; live
       <defs>
         <linearGradient id={`${id}t`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#1b2542" />
-          <stop offset="1" stopColor={palette.ink} />
+          <stop offset="1" stopColor={darkPalette.ink} />
         </linearGradient>
         <linearGradient id={`${id}r`} x1="7.5" y1="17" x2="16.5" y2="7" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor={palette.tide} />
-          <stop offset="1" stopColor={palette.accent} />
+          <stop offset="0" stopColor={darkPalette.tide} />
+          <stop offset="1" stopColor={darkPalette.accent} />
         </linearGradient>
       </defs>
       <rect x="0.5" y="0.5" width="23" height="23" rx="6.5" fill={`url(#${id}t)`} stroke="rgb(190 205 255 / 0.14)" />
@@ -278,8 +358,8 @@ export function Logomark({ className, live = false }: { className?: string; live
           className="mark-pulse motion-reduce:hidden"
         />
       )}
-      <circle cx="7.5" cy="16.6" r="1.35" fill={palette.ink} stroke={palette.tide} strokeWidth="0.9" />
-      <circle cx="16.5" cy="7.4" r="2.6" fill={palette.accent} fillOpacity="0.2" />
+      <circle cx="7.5" cy="16.6" r="1.35" fill={darkPalette.ink} stroke={darkPalette.tide} strokeWidth="0.9" />
+      <circle cx="16.5" cy="7.4" r="2.6" fill={darkPalette.accent} fillOpacity="0.2" />
       <circle cx="16.5" cy="7.4" r="1.5" fill="#eef1ff" />
     </svg>
   );

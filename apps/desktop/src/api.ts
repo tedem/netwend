@@ -25,20 +25,21 @@ import type {
   ResolverReport,
   Snapshot,
   StoredFolder,
-  TraceReport, ReleaseInfo, TunnelSettings } from "./types";
+  TraceReport,
+  ReleaseInfo,
+  TunnelSettings,
+} from "./types";
 
 const tauriBackend: Backend = {
   snapshot: () => invoke<Snapshot>("snapshot"),
   start: (profile) => invoke<Snapshot>("start", { profile }),
   stop: () => invoke<Snapshot>("stop"),
-  useProfile: (name) => invoke<Snapshot>("use_profile", { name }),
   storedData: () => invoke<StoredFolder[]>("stored_data"),
   removeData: () => invoke<Snapshot>("remove_data"),
-  checkConnection: () => invoke<ConnectionCheck>("check_connection"),
+  checkConnection: (sites) => invoke<ConnectionCheck>("check_connection", { sites }),
   installedApps: () => invoke<InstalledApp[]>("installed_apps"),
-  createProfile: (name, route, apps) => invoke<Snapshot>("create_profile", { name, route, apps }),
-  setProfileApps: (name, apps) => invoke<Snapshot>("set_profile_apps", { name, apps }),
-  deleteProfile: (name) => invoke<Snapshot>("delete_profile", { name }),
+  setApps: (apps) => invoke<Snapshot>("set_apps", { apps }),
+  startApps: (route) => invoke<Snapshot>("start_apps", { route }),
   launchApps: (restart = false) => invoke<Launched[]>("launch_apps", { restart }),
   appsLeftBehind: () => invoke<string[]>("apps_left_behind"),
   restartAppsDirectly: () => invoke<Launched[]>("restart_apps_directly"),
@@ -70,6 +71,7 @@ const tauriBackend: Backend = {
     channel.onmessage = onSample;
     return invoke<LoadReport>("load_test", { onSample: channel });
   },
+  cancelRun: (kind) => invoke<void>("cancel_run", { kind }),
   settings: () => invoke<AppSettings>("settings"),
   setSettings: (settings) => invoke<AppSettings>("set_settings", { settings }),
   releaseInfo: () => invoke<ReleaseInfo>("release_info"),
@@ -89,16 +91,21 @@ const tauriBackend: Backend = {
   closeWindow: (quit) => invoke<void>("close_window", { quit }),
   onCloseRequested: (handler) => listen("close-requested", handler),
   onQuitRequested: (handler) => listen<string[]>("quit-requested", (event) => handler(event.payload)),
+  onQuitFailed: (handler) => listen<string>("quit-failed", (event) => handler(event.payload)),
   quit: (restart) => invoke<void>("quit", { restart }),
   cancelQuit: () => invoke<void>("cancel_quit"),
   onNetworkNotFollowed: (handler) => listen("network-not-followed", handler),
   setTrayState: (connected, status) => invoke<void>("set_tray_state", { connected, status }),
 };
 
-/** The real engine inside the app; an in-memory stand-in in a plain browser. */
+/**
+ * The real engine inside the app. In a plain browser while developing
+ * (`npm run dev`), an in-memory stand-in; it isn't part of a release build.
+ */
 export async function loadBackend(): Promise<Backend> {
   if (isTauri()) return tauriBackend;
-  return (await import("./mock")).mockBackend;
+  if (import.meta.env.DEV) return (await import("./mock")).mockBackend;
+  throw new Error("Netwend's window only works inside the Netwend app");
 }
 
 export function errorMessage(error: unknown): string {

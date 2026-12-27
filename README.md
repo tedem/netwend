@@ -59,8 +59,8 @@ it opens and every six hours, says so in the window, and installs it once you
 agree: It downloads the new version, checks that it was signed with Netwend's
 key, closes, and opens again. A route that is on is turned off first. These
 updates don't bring the warning above back on macOS. The request to GitHub
-carries only Netwend's version, nothing about you or your computer; turn it off
-under **Settings -> About**.
+carries nothing about you or your computer; turn it off under
+**Settings -> About**, and Netwend asks only when you check there yourself.
 
 A version before 0.5.0 can't do this: Download 0.5.0 or later once by hand.
 
@@ -71,8 +71,8 @@ A version before 0.5.0 can't do this: Download 0.5.0 or later once by hand.
 | Monitor, load test, route, network facts, and ports | Yes | Yes |
 | DNS comparison and encrypted DNS test | Yes | Yes |
 | Clearing network caches | Yes | Yes |
-| WARP and proxy for the whole computer | Yes | Yes |
-| Profiles for chosen apps | Yes | Yes |
+| Connecting the whole computer: no tunnel, Netwend Tunnel, or WARP | Yes | Yes |
+| Connecting only chosen apps | Yes | Yes |
 | Changing DNS servers | Yes | Not yet |
 | Installing encrypted DNS | Yes, as a profile | Use **Settings -> Network & internet** |
 | Menu bar or notification area icon, open at login | Yes | Yes |
@@ -189,47 +189,49 @@ WARP's mode and connection are lasting settings of your WARP client, so before
 switching to `warp+doh` Netwend writes what it found to `warp-restore.json`,
 and stopping the profile puts that back: your previous mode, and connected or
 not as it was. A tunnel mode you chose yourself is left alone. WARP stays on if
-Netwend exits without stopping the profile, so `netwend stop` (or Stop in the
-app) can still undo it later. Netwend never accepts WARP's terms or registers
+Netwend exits without stopping the profile, so `netwend stop` (or **Disconnect**
+in the app) can still undo it later. Netwend never accepts WARP's terms or registers
 the client for you: Do that once in the WARP app.
 
 ## Netwend Tunnel: WARP without the WARP app
 
-When Cloudflare WARP isn't installed, a profile for chosen apps with
-`route = "warp"` still works: Netwend runs Netwend Tunnel instead. Netwend
-Tunnel uses Cloudflare's WARP network and servers; what Netwend adds is the
-client and running it for you. The client is
-[usque](https://github.com/Diniboy1123/usque) (MIT), an open source client for WARP's MASQUE protocol, bundled next to the app and started as a separate
-process that serves an HTTP proxy on `127.0.0.1` for the profile's apps, which
-app updaters such as Discord's can use too. It connects to Cloudflare over
-HTTP/2, which gets through networks that drop QUIC. It needs no administrator
-password.
+Netwend Tunnel needs no other app. It carries the whole computer's browsers and
+apps, or only the ones you choose, and steps in for a chosen-apps profile with
+`route = "warp"` when Cloudflare WARP isn't installed. It uses Cloudflare's
+WARP network and servers; what Netwend adds is the client and running it for
+you. The client is [usque](https://github.com/Diniboy1123/usque) (MIT), an open
+source client for WARP's MASQUE protocol, bundled next to the app and started
+as a separate process that serves an HTTP proxy on `127.0.0.1`, which app
+updaters such as Discord's can use too. It connects to Cloudflare over HTTP/2,
+which gets through networks that drop QUIC. It needs no administrator password.
 
-- It carries chosen apps only, TCP only, like WARP's own proxy. The
-  whole-computer `warp` profile still needs the WARP app.
+- It carries TCP only, like WARP's own proxy. The whole-computer `warp`
+  profile still needs the WARP app.
 - It needs a WARP registration of its own, which accepts
   [Cloudflare's terms](https://www.cloudflare.com/application/terms/). The
-  first time such a profile starts, the app asks; nothing is sent before you
+  first time you connect through it, the app asks; nothing is sent before you
   agree. From the CLI: `netwend warp register --accept-terms`. The
   registration is an anonymous device kept in Netwend's data folder
   (`warp-account.json`).
-- Stopping the profile, or quitting the app, stops the client. When the WARP
-  app is installed, Netwend uses it as before.
+- Stopping the profile, or quitting the app, stops the client. It works with
+  the WARP app installed too.
 - It talks to the same service as Cloudflare's own app but isn't made by
   Cloudflare, which can stop serving it at any time.
 
 ## Your own proxy or WireGuard server
 
 On macOS, Netwend Tunnel can go out through your own way instead of
-Cloudflare's network: **Settings -> Netwend Tunnel**. Discord, Apps, and Proxy
-on the Overview then use it, and no WARP registration is needed.
+Cloudflare's network: **Settings -> Netwend Tunnel**. Connecting through
+Netwend Tunnel then uses it, and no WARP registration is needed.
 
 - **Your own proxy**: a SOCKS5 or HTTP proxy, with a username and password if
   it asks for one. Netwend opens its own HTTP proxy on `127.0.0.1` and
   connects to yours for each connection, so apps and the proxy settings only
   ever see Netwend, and your password stays with it. Names are looked up by
   your proxy, so DNS goes through it too. The proxy is kept in the config's
-  `[tunnel]` section.
+  `[tunnel]` section. The sign-in itself goes to your proxy unencrypted, as
+  SOCKS5 and HTTP proxies take it, so on a network you don't trust, use one
+  that is on this computer or reached through a VPN.
 - **Your own WireGuard server**: Paste the configuration file your VPN
   provider or your server gives you, as WireGuard apps take it. Netwend
   connects with [wireproxy](https://github.com/windtf/wireproxy) (ISC),
@@ -247,66 +249,96 @@ is on keeps its way out until you connect again. Stopping the route, or
 quitting the app, stops wireproxy; after a crash, opening Netwend or
 `netwend stop` does.
 
-## Profiles for chosen apps
+## Connecting
 
-A profile can carry only the apps you pick. In the app, **Profiles -> New
-profile**: Give it a name, choose WARP or Proxy, and tick one or more apps.
-The list shows the apps in Applications on macOS, and on Windows the programs
-in the Start menu by their shortcut names, along with apps that install
-themselves for you, such as Discord. Windows's own tools are left out.
-Starting the profile opens those apps pointed at the route; everything else
-connects directly. **Open apps** on the Overview opens them again. An app
-that is already open without the route isn't touched: Netwend offers to
-restart it so its connections take the route.
+The app's first screen, **Connection**, asks two things and has one button,
+**Connect**. It opens on what you chose last. The dot on a choice marks what is
+on now; choose something else and select **Switch to this** to change over.
 
-The Overview shows whether the wider internet answers, and how fast; Discord
-takes its place only on the Discord route. It opens on the route chosen last,
-or Off the first time, and offers five routes:
+**What to connect**
 
-- **Off**: Netwend changes nothing.
-- **Discord**: Discord's own profile. Netwend adds it when Discord is
-  installed and no profile opens it yet, on WARP or Netwend Tunnel. Without
-  Discord, the route isn't offered.
-- **Apps**: the apps you choose there, one or more, such as Google Chrome.
-  They take the same route as Discord.
-- **Proxy**: the whole internet through Netwend Tunnel, with no apps to
-  choose. Netwend points this computer's proxy settings at the tunnel, so
-  browsers and apps that follow them go out through Cloudflare's WARP
-  network, or [your own way out](#your-own-proxy-or-wireguard-server): on
-  macOS the web and secure web proxies of the active network
-  service, on Windows the current user's proxy settings. Voice keeps
-  connecting directly. What was there is kept in `system-proxy-restore.json`
-  and goes back when you disconnect, quit, or after a crash the next time
-  Netwend opens. A shutdown can cut Netwend off before it's done, so the
-  Proxy route adds a login item that puts the settings back at the next
-  login, without a window, and does nothing when nothing is left. The
-  `-setup.exe` version puts them back when it's uninstalled too; with the
-  `.msi`, disconnect first. A network that uses an automatic proxy
-  configuration (a PAC file or a setup script), or on macOS a proxy with a
-  password, is refused with a reason: Netwend couldn't carry the first, nor
-  put the second back.
-  macOS may ask for an administrator password; Windows doesn't. On macOS
-  each network has proxy settings of its own, so when the
-  computer moves to another one, such as from Wi-Fi to a cable, Netwend
-  points that one at the tunnel too within a few seconds, and puts each back
-  when you disconnect. It does so only where no password is needed; the
-  CLI does while `netwend start` keeps running. Netwend's own local proxy
-  (the `proxy` profile) stays on **Profiles**.
-- **WARP**: Cloudflare WARP for the whole computer. It needs the WARP app;
-  without it, the Overview says so, and Discord and Apps still work through
-  Netwend Tunnel.
+- **Whole computer**: Netwend points this computer's proxy settings at itself,
+  so browsers and apps that follow them go through it. With the WARP app, all
+  traffic does.
+- **Chosen apps**: only the apps you tick, one or more. Everything else
+  connects directly.
 
-Other profiles start from **Profiles**.
+**How to connect**
+
+- **No tunnel**, the default: straight to each site, with no server in between.
+  Netwend's own proxy gets past filters that read the site's name with a
+  [strategy](#config). It doesn't get past blocked IP addresses, and it hides
+  neither your IP address nor the site from your provider.
+- **Netwend Tunnel**: out through Cloudflare's WARP network, or
+  [your own way out](#your-own-proxy-or-wireguard-server).
+- **WARP app**: through Cloudflare's own app, offered only when it is
+  installed. For the whole computer it carries voice too.
+
+The first two carry TCP only, so voice connects directly.
+
+**Status** shows whether the wider internet answers, and how fast. Add the
+sites you care about, up to eight, and Netwend asks each of them too, about
+every 30 seconds while the window is open or something is connected. When one
+of them doesn't answer while the internet does, Netwend says what may help,
+but it never switches by itself.
+
+### The whole computer
+
+On macOS, Netwend sets the web and secure web proxies of the active network
+service, and on Windows the current user's proxy settings. What was there is
+kept in `system-proxy-restore.json` and goes back when you disconnect, quit, or
+after a crash the next time Netwend opens. A shutdown can cut Netwend off
+before it's done, so connecting this way adds a login item that puts the
+settings back at the next login, without a window, and that does nothing when
+nothing is left. The `-setup.exe` version puts them back when it's uninstalled
+too; with the `.msi`, disconnect first.
+
+A network that uses an automatic proxy configuration (a PAC file or a setup
+script), or on macOS a proxy with a password, is refused with a reason: Netwend
+couldn't carry the first, nor put the second back.
+
+macOS may ask for an administrator password; Windows doesn't. On macOS each
+network has proxy settings of its own, so when the computer moves to another
+one, such as from Wi-Fi to a cable, Netwend points that one at itself too
+within a few seconds, and puts each back when you disconnect. It does so only
+where no password is needed; the CLI does while `netwend start` keeps running.
+
+On Windows, apps from the Microsoft Store may not reach a proxy on this
+computer, so they can lose their connection while the whole computer is
+connected with **No tunnel** or **Netwend Tunnel**. Desktop apps and browsers
+aren't affected.
+
+### Chosen apps
+
+**Choose apps** lists the apps in Applications on macOS, the ones in its
+folders and macOS's own included, and on Windows the programs in the Start menu
+by their shortcut names, along with apps that install themselves for you, such
+as Discord. Windows's own tools and apps from the Microsoft Store are left out.
+Connecting opens the chosen apps, and **Open apps** opens them again.
+
+### Profiles in the config file
+
+Behind each choice is a profile of the config file, which the CLI starts by
+name: `no-tunnel`, `tunnel`, and `warp` for the whole computer, and `apps` for
+the chosen apps. You can add profiles of your own there and start them with
+`netwend start --profile NAME`; the app shows one that is running and can
+disconnect it. Netwend's own local proxy, for apps you point at it by hand, is
+the `proxy` profile.
 
 ```toml
-[profiles.discord-warp]
+[profiles.apps]
 mode = "application"
-route = "warp"
+route = "direct"              # direct (no tunnel) | tunnel | warp
 
-[[profiles.discord-warp.apps]]
+[[profiles.apps.apps]]
 name = "Discord"
 executable = "/Applications/Discord.app"
 ```
+
+The first time this version opens, it copies Discord from the profile it had to
+the chosen apps, and leaves that profile in the file. Netwend 0.5.2 and earlier
+can't read `route = "no-tunnel"`, or `route = "tunnel"` with chosen apps, so
+take those out of the file before going back to one of them.
 
 On Windows, `executable` is the program, such as
 `C:\Users\you\AppData\Local\Discord\app-1.0.9175\Discord.exe`. Discord
@@ -315,13 +347,15 @@ and other apps that update through Squirrel keep each version in its own
 working after an update. Discord does the same on macOS, in
 `~/Library/Application Support/discord`.
 
+- With `route = "direct"`, the apps go through Netwend's own proxy, and with
+  `route = "tunnel"` through Netwend Tunnel.
 - With `route = "warp"`, Netwend switches WARP to its proxy mode, which serves
   SOCKS5 on `127.0.0.1:40000`, and opens the apps through it. Stopping the
   profile puts WARP's previous mode back. Without the WARP app, Netwend
   Tunnel serves the proxy instead
-  ([Netwend Tunnel](#netwend-tunnel-warp-without-the-warp-app)). WARP's proxy carries TCP only, so
-  Discord messages work but voice usually needs the whole-computer `warp`
-  profile.
+  ([Netwend Tunnel](#netwend-tunnel-warp-without-the-warp-app)). WARP's proxy
+  carries TCP only, so Discord messages work but voice usually needs the
+  whole-computer `warp` profile.
 - Apps are opened with the proxy in their environment and, for Electron and
   Chromium apps such as Discord, Slack, or Chrome, with `--proxy-server`. Other
   apps may ignore it; the app list marks them.
@@ -331,25 +365,32 @@ working after an update. Discord does the same on macOS, in
 
 ## Measuring the network
 
-These only measure; none of them changes a setting.
+These only measure; none of them changes a setting. In the app, the monitor and
+the DNS comparison are on **Monitor** and **DNS**, and the rest is on **Tests**.
 
 - **Monitor** times a TCP connection to port 443 of each host once a second
   and shows latency, jitter (the mean change between consecutive samples),
-  and loss over the last minute. It isn't ICMP ping.
+  and loss over the last minute. It isn't ICMP ping. It starts with
+  well-known sites, and you can change the list.
 - **Route** (`netwend diagnose route <host>`) runs the system's traceroute and
   marks the hop where delay rises and stays up. It stops after six silent hops
   in a row; WARP's tunnel hides the routers inside it.
+- **Load test** (`netwend diagnose load`) measures the delay while the line is
+  idle, and then while it's busy. In the app, it and the route trace can be
+  canceled.
 - **DNS** (`netwend diagnose resolvers`) asks this computer's resolver and
   Cloudflare, Google, Quad9, and AdGuard directly over UDP port 53 for the same
   names, and warns when this computer's resolver points a name somewhere no
   public resolver does. The names are `www.wikipedia.org`, `www.google.com`,
   `cloudflare.com`, `github.com`, and `www.microsoft.com`.
 
+The results of the monitor, the route, the DNS comparison, and the load test
+can be copied as text with **Copy report**.
+
 ## Changing DNS servers (macOS)
 
 The DNS screen, or `netwend dns`, sets the DNS servers of the network service
-the default route uses (such as Wi-Fi). This is the one system setting Netwend
-changes, and only when you ask.
+the default route uses (such as Wi-Fi). Netwend changes them only when you ask.
 
 ```sh
 netwend dns                      # what is in use, and what Restore puts back
@@ -366,9 +407,9 @@ done through DNS.
 
 ## Clearing network caches
 
-**Diagnostics -> Network caches**, or `netwend flush`, clears the DNS cache
+**DNS -> Network caches**, or `netwend flush`, clears the DNS cache
 (names already looked up) and, if chosen, the local network (ARP) cache, so
-they are looked up afresh. The DNS screen offers it after a DNS change.
+they are looked up afresh. The screen offers it after a DNS change too.
 
 ```sh
 netwend flush              # the DNS cache
@@ -384,26 +425,30 @@ local network cache needs Netwend run as administrator.
 
 Netwend writes only to its own folders:
 
-- **macOS:** `~/Library/Application Support/Netwend` holds the config, the state,
-  Netwend Tunnel's WARP registration, your WireGuard configuration, and the undo
-  records of WARP, DNS, and the proxy settings. The Proxy route adds a login
-  item, `~/Library/LaunchAgents/com.netwend.desktop.restore.plist`.
-- **Windows:** `%APPDATA%\Netwend\config` and `%LOCALAPPDATA%\Netwend\data`. The
-  Proxy route adds an entry named `NetwendRestore` to the current user's
-  `RunOnce` registry key, which Windows drops at the next login.
+- **macOS:** `~/Library/Application Support/Netwend` holds the config, the
+  state, Netwend Tunnel's WARP registration, your WireGuard configuration, and
+  the undo records of WARP, DNS, and the proxy settings. The files that hold
+  them are readable only by your user. Connecting the whole computer, other
+  than with the WARP app, adds a login item,
+  `~/Library/LaunchAgents/com.netwend.desktop.restore.plist`.
+- **Windows:** `%APPDATA%\Netwend\config` and `%LOCALAPPDATA%\Netwend\data`.
+  Connecting the whole computer, other than with the WARP app, adds an entry
+  named `NetwendRestore` to the current user's `RunOnce` registry key, which
+  Windows drops at the next login.
 
 `netwend.lock` and `starting.lock` there keep the app and the CLI from changing
 the same setting at once. An undo record that can't be read is kept as
 `<name>.unreadable`, and Netwend says what to check by hand.
 
 It changes system settings only when you ask: the DNS servers, and the proxy
-settings while the Proxy route is on, each recorded and put back. The WARP
-profile changes WARP's own settings and puts them back.
+settings while the whole computer is connected, each recorded and put
+back. The WARP app's way changes WARP's own settings and puts them back.
 
-**Diagnostics -> Remove Netwend's files** lists those folders with their sizes
+**Settings -> Netwend's files** lists those folders with their sizes
 and, after you confirm, deletes them and the login item. It stops the running
-profile first, and refuses while the WARP profile or a DNS change still has
-settings to put back. The app itself isn't removed.
+route first, which puts back what it changed, and turns off opening at login.
+It refuses while a DNS change is in place: Restore your DNS servers first. The
+app itself isn't removed.
 
 ## Exit codes
 
@@ -428,6 +473,7 @@ cd apps/desktop && npm install && npm run build
 ```
 
 ```bash
+npm --prefix apps/desktop test    # the UI's tests
 cargo test --workspace
 ```
 

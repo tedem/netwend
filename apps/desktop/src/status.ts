@@ -1,32 +1,28 @@
-import { enabledApps, nameList, runningProfile } from "./describe";
-import { discordProfile } from "./discord";
-import { t } from "./i18n";
-import type { ConnectionCheck, Profile, Snapshot, TargetCheck } from "./types";
+import { usesTunnel } from "./connection";
+import { activeProfile, enabledApps, nameList } from "./describe";
+import { fromBackend, t } from "./i18n";
 import { palette } from "./palette";
+import type { ConnectionCheck, Profile, Snapshot } from "./types";
 
-/**
- * What the window shows at a glance. The route (what Netwend is doing) and
- * the service (whether the wider internet answers, or Discord while
- * Discord's own profile runs) are kept apart on purpose.
- */
+/** What the window shows at a glance: whether Netwend connects anything, and whether the wider internet answers. */
 export type Phase = "connected" | "connecting" | "idle" | "error" | "checking";
 
 export interface Status {
   phase: Phase;
-  /** One or two words beside the status dot. */
-  label: string;
-  /** The headline: what is on. */
+  /** One or two words: "Connected", "Off". */
   title: string;
-  /** The route in plain words, such as "Cloudflare WARP". */
-  route: string;
-  /** What the status is about: Discord while its profile runs, the wider internet otherwise. */
-  focus: "Discord" | "Internet";
-  /** The focus's latest answer, when there is one. */
-  service: TargetCheck | null;
+  /** What connects and how, such as "No tunnel, whole computer"; null while nothing does. */
+  route: string | null;
   /** One sentence on what to know or do next. */
   detail: string;
   /** The running profile dropped and can be started again as it is. */
   retry?: boolean;
+}
+
+/** A start or a stop that is running. */
+export interface Pending {
+  /** It is a stop; otherwise a start. */
+  stopping: boolean;
 }
 
 export const phaseColor: Record<Phase, string> = {
@@ -37,130 +33,65 @@ export const phaseColor: Record<Phase, string> = {
   checking: palette.accent,
 };
 
-/** The running profile, unless it is the direct one, which changes nothing. */
-export function activeProfile(snapshot: Snapshot): Profile | undefined {
-  const profile = runningProfile(snapshot);
-  return profile && profile.mode !== "direct" ? profile : undefined;
-}
-
-/**
- * Whether `profile` runs through Netwend Tunnel: WARP's network without the
- * WARP app, or the user's own way out, which carries chosen apps in place of
- * WARP.
- */
-export function usesTunnel(snapshot: Snapshot, profile: Profile): boolean {
-  return (
-    profile.route === "tunnel" ||
-    (profile.route === "warp" && profile.mode === "application" && (!snapshot.warpInstalled || snapshot.tunnelProvider !== "warp"))
-  );
-}
-
 /** What carries `profile`'s traffic, in plain words. */
-export function viaName(snapshot: Snapshot, profile: Profile): string {
-  if (profile.route === "direct") return t("Netwend proxy");
-  if (!usesTunnel(snapshot, profile)) return "Cloudflare WARP";
-  if (snapshot.tunnelProvider === "proxy") return t("Netwend Tunnel (your proxy)");
-  if (snapshot.tunnelProvider === "wireguard") return t("Netwend Tunnel (WireGuard)");
-  return t("Netwend Tunnel (WARP)");
+function viaName(snapshot: Snapshot, profile: Profile): string {
+  if (usesTunnel(snapshot, profile)) return t("Netwend Tunnel");
+  if (profile.route === "warp") return "Cloudflare WARP";
+  return profile.mode === "global" && profile.route === "direct" ? t("Netwend proxy") : t("No tunnel");
 }
 
-export function routeName(snapshot: Snapshot, profile: Profile | undefined): string {
-  if (!profile) return t("Direct");
+function routeName(snapshot: Snapshot, profile: Profile): string {
   const via = viaName(snapshot, profile);
-  return profile.mode === "application" ? `${via}, ${nameList(enabledApps(profile))}` : via;
+  if (profile.mode === "application") return `${via}, ${nameList(enabledApps(profile))}`;
+  return profile.route === "direct" ? via : `${via}, ${t("whole computer")}`;
 }
 
-function onTitle(snapshot: Snapshot, profile: Profile | undefined): string {
-  if (!profile) return t("Netwend is off");
-  const apps = nameList(enabledApps(profile));
-  if (profile.route === "tunnel") return t("Netwend Tunnel is active");
-  if (usesTunnel(snapshot, profile)) return t("Netwend Tunnel is active for {apps}", { apps });
-  if (profile.route === "warp") return profile.mode === "application" ? t("WARP is active for {apps}", { apps }) : t("WARP is active");
-  return profile.mode === "application" ? t("Proxy is active for {apps}", { apps }) : t("Proxy is active");
+/** What it means that `profile` is on. */
+function meaning(profile: Profile): string {
+  if (profile.mode === "application") return t("Only these apps take the route. Everything else connects directly.");
+  switch (profile.route) {
+    case "no-tunnel":
+      return t("Browsers and apps connect straight to each site, past blocks that read its name. Your IP address doesn't change.");
+    case "tunnel":
+      return t("Browsers and apps go through Netwend Tunnel. Voice connects directly.");
+    case "warp":
+      return t("All of this computer's traffic goes through WARP, voice included.");
+    case "direct":
+      return t("Apps set to Netwend's proxy go through it.");
+  }
 }
 
 /**
  * Reads the latest check against what runs. `pending` is set while a start or
- * stop runs. Netwend is about the whole connection, so the wider internet is
- * what counts, except while Discord's own profile runs. Without Discord
- * (`withDiscord` false), Discord isn't mentioned at all.
+ * a stop runs. Only the wider internet counts here: What a site of the
+ * user's does is said beside it.
  */
-export function status(snapshot: Snapshot, check: ConnectionCheck | null, pending: string | null, withDiscord = true): Status {
+export function status(snapshot: Snapshot, check: ConnectionCheck | null, pending: Pending | null): Status {
   const profile = activeProfile(snapshot);
-  const route = routeName(snapshot, profile);
-  const internet = check?.targets.find((target) => target.name === "Internet");
-  const discord = withDiscord ? check?.targets.find((target) => target.name === "Discord") : undefined;
-  const focus: Status["focus"] = withDiscord && profile !== undefined && profile.name === discordProfile(snapshot)?.name ? "Discord" : "Internet";
-  const service = (focus === "Discord" ? discord : internet) ?? null;
-  const base = { route, focus, service, title: onTitle(snapshot, profile) };
-
+  const route = profile ? routeName(snapshot, profile) : null;
   if (pending) {
-    return { ...base, phase: "connecting", label: t("Connecting"), title: pending, detail: t("This takes a few seconds.") };
+    return { route: null, phase: "connecting", title: pending.stopping ? t("Disconnecting") : t("Connecting"), detail: t("This takes a few seconds.") };
   }
-  if (!check) {
-    return {
-      ...base,
-      phase: "checking",
-      label: t("Checking"),
-      detail: withDiscord ? t("Asking the wider internet and Discord.") : t("Asking the wider internet."),
-    };
-  }
+  if (!check) return { route, phase: "checking", title: t("Checking"), detail: t("Asking the wider internet.") };
   if (profile?.route === "warp" && check.warp && !check.warp.connected) {
     return {
-      ...base,
+      route,
       phase: "error",
-      label: t("Interrupted"),
       title: t("WARP isn't connected"),
       retry: true,
-      detail: t('WARP reports "{status}". Open the WARP app, or connect again.', { status: t(check.warp.status) }),
+      detail: t('WARP reports "{status}". Open the WARP app, or connect again.', { status: fromBackend(check.warp.status) }),
     };
   }
-  if (!service?.ok && !internet?.ok) {
-    return {
-      ...base,
-      phase: "error",
-      label: t("Offline"),
-      title: t("No connection"),
-      detail: withDiscord
-        ? t("Neither the wider internet nor Discord answered. Check your network.")
-        : t("The wider internet didn't answer. Check your network."),
-    };
+  if (!check.targets.find((target) => target.name === "Internet")?.ok) {
+    return { route, phase: "error", title: t("No connection"), detail: t("The wider internet didn't answer. Check your network.") };
   }
-  if (!profile) {
-    return {
-      ...base,
-      phase: "idle",
-      label: t("Direct"),
-      detail:
-        discord && !discord.ok
-          ? t("Every app connects directly, and Discord doesn't answer that way. Choose Discord below and connect.")
-          : t("Every app connects directly."),
-    };
-  }
-  if (service?.ok) {
-    return {
-      ...base,
-      phase: "connected",
-      label: t("Connected"),
-      detail:
-        profile.mode === "application"
-          ? t("Only these apps take the route. Everything else connects directly.")
-          : profile.route === "warp"
-            ? t("All of this computer's traffic goes through WARP.")
-            : profile.route === "tunnel"
-              ? t("Browsers and apps that follow the system proxy go through Netwend Tunnel.")
-              : t("Apps set to Netwend's proxy go through it."),
-    };
-  }
-  return {
-    ...base,
-    phase: "error",
-    label: t("Blocked"),
-    detail:
-      usesTunnel(snapshot, profile)
-        ? t("The internet works, but Discord doesn't answer through Netwend Tunnel.")
-        : profile.route === "warp"
-        ? t("The internet works, but Discord doesn't answer through WARP.")
-        : t("The internet works, but Discord doesn't answer through the proxy. Try WARP."),
-  };
+  return profile
+    ? { route, phase: "connected", title: t("Connected"), detail: meaning(profile) }
+    : { route, phase: "idle", title: t("Off"), detail: t("Every app connects directly.") };
+}
+
+/** The status as the menu bar icon says it, after "Netwend: ". */
+export function trayText({ phase, title, route }: Status): string {
+  if (phase === "idle") return t("Netwend is off");
+  return phase === "connected" && route ? `${title}: ${route}` : title;
 }

@@ -1,17 +1,62 @@
 // Stand-in for the Rust backend when the UI runs in a plain browser
-// (`npm run dev` without Tauri, and UI tests). Nothing here ships in the app's
-// behavior: inside Tauri the real backend is always used.
+// (`npm run dev` without Tauri). It isn't part of a release build: api.ts
+// loads it only while developing, and inside Tauri the real backend is
+// always used. It answers as the real one does, refusals included.
+//
+// What can be tried from the browser's console, then reloading:
+//   localStorage["netwend-mock-platform"] = "windows" or "linux"
+//   localStorage["netwend-mock-warp"] = "0"          WARP isn't installed
+//   localStorage["netwend-mock-release"] = "9.9.9"   a newer release is out
+//   localStorage["netwend-mock-on-route"] = "Discord,Slack"
+//   localStorage["netwend-mock-warnings"] = "1"      records that couldn't be read
+// Shift+Escape plays the close button, Shift+Backspace a quit with apps
+// open, Shift+Delete a quit that failed, Shift+Enter a network not followed.
 
 import { version } from "../package.json";
-import type { AppSettings, Backend, DohProvider, EncryptedDnsState, LoadSample, CommandError, DnsState, EngineState, InstalledApp, Launched, Profile, Snapshot, TunnelSettings } from "./types";
+import {
+  CANCELED,
+  type AppSettings,
+  type Backend,
+  type CommandError,
+  type DnsState,
+  type DohProvider,
+  type EncryptedDnsState,
+  type EngineState,
+  type InstalledApp,
+  type Launched,
+  type LoadSample,
+  type Platform,
+  type Profile,
+  type RunKind,
+  type Snapshot,
+  type TunnelSettings,
+} from "./types";
+
+/** Rejects as a failed command does. */
+function refuse(message: string): never {
+  const error: CommandError = { message };
+  throw error;
+}
+
+
+function mockPlatform(): Platform {
+  const chosen = localStorage.getItem("netwend-mock-platform");
+  return chosen === "windows" || chosen === "linux" ? chosen : "macos";
+}
+
+const warpInstalled = () => localStorage.getItem("netwend-mock-warp") !== "0";
+
+/** The trace or the load test asked to stop. */
+let canceled: RunKind | null = null;
 
 let profiles: Profile[] = [
   { name: "default", mode: "direct", route: "direct", apps: [] },
+  { name: "no-tunnel", mode: "global", route: "no-tunnel", apps: [] },
   { name: "proxy", mode: "global", route: "direct", apps: [] },
   { name: "tunnel", mode: "global", route: "tunnel", apps: [] },
   { name: "warp", mode: "global", route: "warp", apps: [] },
   {
-    name: "discord-warp",
+    name: "apps",
     mode: "application",
     route: "warp",
     apps: [{ name: "Discord", executable: "/Applications/Discord.app", enabled: true }],
@@ -31,9 +76,9 @@ const installed: InstalledApp[] = [
 ];
 
 function rules(paths: string[]) {
-  if (paths.length === 0) {
-    const error: CommandError = { code: 4, message: "Choose at least one app" };
-    throw error;
+  if (paths.length === 0) refuse("Choose at least one app");
+  for (const path of paths) {
+    if (!installed.some((app) => app.path === path)) refuse(`${path} isn't an app Netwend found on this computer`);
   }
   return paths.map((path) => ({
     name: path.split("/").pop()!.replace(/\.app$/, ""),
@@ -44,7 +89,6 @@ function rules(paths: string[]) {
 
 let engine: EngineState = { state: "stopped" };
 let stored = true;
-let activeProfile = "default";
 let warpRegistered = false;
 let tunnel: TunnelSettings = { provider: "warp", proxy: null, wireguard: false, wireguardAvailable: true };
 /** The proxy the mock's Discord was last opened through; it starts open without one. */
@@ -52,11 +96,16 @@ let openedThrough: string | null | undefined = "none";
 
 function snapshot(): Snapshot {
   return {
+    platform: mockPlatform(),
+    warnings: localStorage.getItem("netwend-mock-warnings")
+      ? [
+          "Netwend's record of this computer's proxy settings couldn't be read, so what they were before can't be put back. The proxies that pointed at Netwend Tunnel are off; check the rest in the system's proxy settings. The record is kept as ~/Library/Application Support/netwend/proxy-restore.json.unreadable",
+        ]
+      : [],
     engine,
     adapter: "proxy",
-    activeProfile,
     profiles,
-    warpInstalled: true,
+    warpInstalled: warpInstalled(),
     warpBuiltin: true,
     warpRegistered,
     tunnelProvider: tunnel.provider,
@@ -69,11 +118,7 @@ function snapshot(): Snapshot {
 
 function find(name: string): Profile {
   const profile = profiles.find((candidate) => candidate.name === name);
-  if (!profile) {
-    const error: CommandError = { code: 5, message: `profile \`${name}\` doesn't exist` };
-    throw error;
-  }
-  return profile;
+  return profile ?? refuse(`profile \`${name}\` doesn't exist`);
 }
 
 const noLatency = { port: 443, address: null, samplesMs: [], sent: 0, connected: 0, stats: null };
@@ -86,7 +131,7 @@ const MOCK_DOH: DohProvider[] = [
 ];
 let mockEncrypted: EncryptedDnsState = { supported: true, installed: null, downloaded: null };
 
-const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 20, onClose: "ask", checkUpdates: true };
+const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 20, onClose: "ask", checkUpdates: true, sites: [] };
 
 let updateProgress: ((percent: number | null) => void) | null = null;
 
@@ -100,13 +145,10 @@ export const mockBackend: Backend = {
   snapshot: async () => snapshot(),
   start: async (name) => {
     const profile = find(name);
-    if (profile.mode === "rule-based") {
-      const error: CommandError = { code: 8, message: "rule-based mode isn't available yet" };
-      throw error;
-    }
+    if (profile.mode === "rule-based") refuse("rule-based mode isn't available yet");
     if (profile.route !== "direct") await pause(1200);
     const proxy =
-      profile.route === "tunnel"
+      profile.route === "tunnel" || (profile.route === "warp" && profile.mode === "application" && !warpInstalled())
         ? "127.0.0.1:52100"
         : profile.mode === "application" && profile.route === "warp"
         ? "127.0.0.1:40000"
@@ -120,10 +162,6 @@ export const mockBackend: Backend = {
     engine = { state: "stopped" };
     return snapshot();
   },
-  useProfile: async (name) => {
-    activeProfile = find(name).name;
-    return snapshot();
-  },
   storedData: async () =>
     stored
       ? [
@@ -133,41 +171,29 @@ export const mockBackend: Backend = {
       : [],
   removeData: async () => {
     await pause(500);
+    localStorage.removeItem("netwend-settings");
     stored = false;
     engine = { state: "stopped" };
-    activeProfile = "default";
     return snapshot();
   },
   installedApps: async () => {
     await pause(250);
     return installed;
   },
-  createProfile: async (name, route, apps) => {
+  setApps: async (apps) => {
     await pause(200);
-    if (!/^[a-z0-9-]{1,32}$/.test(name)) {
-      const error: CommandError = { code: 4, message: "Use lowercase letters, digits, and dashes for the name, up to 32" };
-      throw error;
-    }
-    if (profiles.some((profile) => profile.name === name)) {
-      const error: CommandError = { code: 4, message: `A profile named ${name} already exists` };
-      throw error;
-    }
-    profiles = [...profiles, { name, mode: "application", route, apps: rules(apps) }];
+    const chosen: Profile = { name: "apps", mode: "application", route: "direct", ...profiles.find((profile) => profile.name === "apps"), apps: rules(apps) };
+    profiles = [...profiles.filter((profile) => profile.name !== "apps"), chosen];
     return snapshot();
   },
-  setProfileApps: async (name, apps) => {
-    const next = rules(apps);
-    profiles = profiles.map((profile) => (profile.name === name ? { ...profile, apps: next } : profile));
-    return snapshot();
-  },
-  deleteProfile: async (name) => {
-    profiles = profiles.filter((profile) => profile.name !== name);
-    if (activeProfile === name) activeProfile = "default";
-    return snapshot();
+  startApps: async (route) => {
+    if (!profiles.some((profile) => profile.name === "apps")) refuse("Choose at least one app");
+    profiles = profiles.map((profile) => (profile.name === "apps" ? { ...profile, route } : profile));
+    return mockBackend.start("apps");
   },
   launchApps: async (restart = false) => {
     await pause(400);
-    if (engine.state !== "running") return [];
+    if (engine.state !== "running") return refuse("Start a profile first");
     const proxy = engine.proxy;
     // In the mock, Discord starts out open without the route.
     return find(engine.profile).apps.map((app): Launched => {
@@ -190,31 +216,32 @@ export const mockBackend: Backend = {
     openedThrough = "none";
     return [{ name: "Discord", ok: true, outcome: "restarted", message: "" }];
   },
-  checkConnection: async () => {
+  checkConnection: async (sites) => {
     await pause(900);
-    const route = engine.state === "running" ? find(engine.profile).route : null;
+    const profile = engine.state === "running" ? find(engine.profile) : undefined;
     const viaProxy = engine.state === "running" && Boolean(engine.proxy);
-    // In the mock, Discord is blocked unless a profile carries it.
-    const discordOk = engine.state === "running" && engine.mode !== "direct";
+    // In the mock, discord.com is blocked until something is on, and blocked.example without the tunnel.
+    const blocked = (site: string) =>
+      (site === "discord.com" && !profile) || (site === "blocked.example" && profile?.route !== "tunnel") || site.endsWith(".invalid");
     return {
       path: viaProxy ? "proxy" : "direct",
       targets: [
-        {
-          name: "Discord",
-          host: "discord.com",
-          ok: discordOk,
-          ms: discordOk ? (route === "warp" ? 84.2 : 131.6) : null,
-          error: discordOk ? null : "Connection was cut",
-        },
-        { name: "Internet", host: "www.cloudflare.com", ok: true, ms: 61.3, error: null },
+        { name: "Internet", host: "www.cloudflare.com", ok: true, ms: 61.3 + Math.random() * 8, error: null },
+        ...sites.map((site) =>
+          blocked(site)
+            ? { name: site, host: site, ok: false, ms: null, error: "Connection was cut" }
+            : { name: site, host: site, ok: true, ms: 84.2 + Math.random() * 20, error: null },
+        ),
       ],
-      warp: {
-        installed: true,
-        connected: route === "warp",
-        status: route === "warp" ? "Connected" : "Disconnected",
-        mode: route === "warp" ? "warp+doh" : "dot",
-        turnedOnByNetwend: route === "warp",
-      },
+      warp: !warpInstalled()
+        ? null
+        : {
+            installed: true,
+            connected: profile?.route === "warp",
+            status: profile?.route === "warp" ? "Connected" : "Disconnected",
+            mode: profile?.route === "warp" ? "warp+doh" : "dot",
+            turnedOnByNetwend: profile?.route === "warp",
+          },
       checkedAt: Date.now(),
     };
   },
@@ -275,7 +302,7 @@ export const mockBackend: Backend = {
       current: version,
       latest,
       newer: latest !== null && latest !== version,
-      url: latest ? `https://github.com/tedem/netwend/releases/tag/v${latest}` : null,
+      url: latest ? `https://example.com/releases/v${latest}` : null,
     };
   },
   // Plays the download, then fails: A browser tab has nothing to replace.
@@ -284,7 +311,7 @@ export const mockBackend: Backend = {
       updateProgress?.(percent);
       await pause(150);
     }
-    throw "a browser preview can't be updated";
+    return refuse("a browser preview can't be updated");
   },
   onUpdateProgress: async (handler) => {
     updateProgress = handler;
@@ -294,7 +321,7 @@ export const mockBackend: Backend = {
   },
   appsOnRoute: async () => (localStorage.getItem("netwend-mock-on-route") ?? "").split(",").filter(Boolean),
   openRelease: async (url) => void window.open(url, "_blank", "noopener"),
-  openWebsite: async () => void window.open("https://tedem.dev", "_blank", "noopener"),
+  openWebsite: async () => undefined,
   registerWarp: async () => {
     await pause(800);
     warpRegistered = true;
@@ -304,10 +331,6 @@ export const mockBackend: Backend = {
   tunnelSettings: async () => ({ ...tunnel }),
   setTunnel: async (provider, proxy, wireguard) => {
     await pause(300);
-    const refuse = (message: string): never => {
-      const error: CommandError = { code: 4, message };
-      throw error;
-    };
     if (proxy && !/^(\[[0-9a-f:]+\]|[^\s:/@]+):\d{1,5}$/i.test(proxy.server)) {
       refuse(`The proxy server \`${proxy.server}\` needs a port, as in host:1080`);
     }
@@ -348,6 +371,14 @@ export const mockBackend: Backend = {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   },
+  // Shift+Delete plays a quit held back because the settings couldn't be put back.
+  onQuitFailed: async (handler) => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Delete" && event.shiftKey) handler("The system's proxy settings couldn't be changed");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  },
   quit: async () => undefined,
   cancelQuit: async () => undefined,
   // A browser tab moves to no other network; Shift+Enter plays a refusal.
@@ -378,11 +409,16 @@ export const mockBackend: Backend = {
       name: provider.name,
       url: provider.url,
       ms: [42, 55, 61, 78][index],
-      addresses: name === "tedem.dev" ? ["162.159.135.232", "162.159.136.232"] : ["93.184.215.14"],
+      addresses: name.endsWith(".invalid") ? [] : ["203.0.113.14", "203.0.113.15"],
       error: null,
     }));
   },
+  cancelRun: async (kind) => {
+    canceled = kind;
+  },
   loadTest: async (onSample) => {
+    canceled = null;
+    const none = (phase: LoadSample["phase"]) => ({ phase, medianMs: null, mbps: null });
     const phases: [LoadSample["phase"], number, number][] = [
       ["idle", 16, 18],
       ["download", 36, 140],
@@ -392,20 +428,16 @@ export const mockBackend: Backend = {
     for (const [phase, count, level] of phases) {
       for (let index = 0; index < count; index++) {
         await pause(60);
+        if (canceled === "load") {
+          return { idle: none("idle"), download: none("download"), upload: none("upload"), addedMs: null, grade: null, rpm: null, error: CANCELED };
+        }
         at += 250;
         const ramp = phase === "idle" ? 1 : Math.min(1, index / 10);
         const ms = 18 + (level - 18) * ramp + Math.random() * level * 0.15;
         onSample({ phase, atMs: at, ms: Math.random() < 0.02 ? null : ms });
       }
     }
-    const result = (phase: LoadSample["phase"], median: number, mbps: number | null) => ({
-      phase,
-      medianMs: median,
-      p90Ms: median * 1.15,
-      lost: 0,
-      samples: 36,
-      mbps,
-    });
+    const result = (phase: LoadSample["phase"], median: number, mbps: number | null) => ({ phase, medianMs: median, mbps });
     return {
       idle: result("idle", 19, null),
       download: result("download", 148, 45),
@@ -456,7 +488,12 @@ export const mockBackend: Backend = {
     await pause(500);
     if (mockDns.saved) mockDns.servers = mockDns.saved.servers;
     mockDns.saved = null;
-    return { ...mockDns };
+    return {
+      ...mockDns,
+      warning: localStorage.getItem("netwend-mock-warnings")
+        ? "Netwend's record of the DNS servers from before couldn't be read, so they can't be put back: Set them yourself, or choose Automatic"
+        : null,
+    };
   },
   compareResolvers: async () => {
     await pause(900);
@@ -471,7 +508,7 @@ export const mockBackend: Backend = {
       name,
       address,
       system,
-      answers: ["tedem.dev", "gateway.discord.gg", "www.google.com", "cloudflare.com", "github.com"].map((host, index) =>
+      answers: ["www.wikipedia.org", "www.google.com", "cloudflare.com", "github.com", "www.microsoft.com"].map((host, index) =>
         answer(host, times[index], index === 0 && first ? first : undefined),
       ),
       medianMs: [...times].sort((a, b) => a - b)[2],
@@ -485,7 +522,7 @@ export const mockBackend: Backend = {
       {
         ...resolver("AdGuard", "94.140.14.14", false, [58.1, 61.3, 57.2, 59.9, 63.0]),
         answers: [
-          { name: "tedem.dev", ms: null, addresses: [], rcode: null, error: "No answer in time" },
+          { name: "www.wikipedia.org", ms: null, addresses: [], rcode: null, error: "No answer in time" },
           ...resolver("AdGuard", "94.140.14.14", false, [58.1, 61.3, 57.2, 59.9, 63.0]).answers.slice(1),
         ],
         answered: 4,
@@ -502,8 +539,12 @@ export const mockBackend: Backend = {
       { ttl: 6, address: "203.0.113.20", samplesMs: [52.4, 51.1, null] },
       { ttl: 7, address: "203.0.113.7", samplesMs: [51.8, 50.9, 52.2] },
     ];
+    canceled = null;
+    const seen: typeof hops = [];
     for (const hop of hops) {
       await pause(450);
+      if (canceled === "route") return { host, address: "203.0.113.7", hops: seen, reached: false, gaveUpAfterSilence: null, error: CANCELED };
+      seen.push(hop);
       onHop(hop);
     }
     return { host, address: "203.0.113.7", hops, reached: true, gaveUpAfterSilence: null, error: null };
@@ -514,12 +555,12 @@ export const mockBackend: Backend = {
     const wave = Math.sin(Date.now() / 7000) * 4;
     await pause(base / 2);
     if (host.endsWith(".invalid")) {
-      return { host, address: null, ms: null, error: "failed to lookup address information", timedOut: false };
+      return { host, address: null, ms: null, error: "failed to lookup address information" };
     }
     if (Math.random() < 0.03) {
-      return { host, address: "203.0.113.7", ms: null, error: "connection timed out", timedOut: true };
+      return { host, address: "203.0.113.7", ms: null, error: "connection timed out" };
     }
     const spike = Math.random() < 0.06 ? 30 + Math.random() * 40 : 0;
-    return { host, address: "203.0.113.7", ms: base + wave + Math.random() * 6 + spike, error: null, timedOut: false };
+    return { host, address: "203.0.113.7", ms: base + wave + Math.random() * 6 + spike, error: null };
   },
 };

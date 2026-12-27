@@ -23,6 +23,7 @@
         "minHeight": 560,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
+        "zoomHotkeysEnabled": true,
         "backgroundColor": "#080B12"
       }
     ],

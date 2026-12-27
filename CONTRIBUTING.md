@@ -32,7 +32,7 @@ cd apps/desktop && npx tauri dev
 
 There is no CI: These checks run on your computer only.
 
-- `npm run check`: runs rustfmt, Clippy, the Rust tests, and the UI build, and changes nothing.
+- `npm run check`: runs the UI build and its tests, rustfmt, Clippy, and the Rust tests, and changes no tracked file.
 - `npm run fix`: formats the Rust code.
 
 ### The bundled clients
@@ -59,6 +59,7 @@ There is no CI: These checks run on your computer only.
 apps/desktop/        Desktop app
   src/               React and TypeScript UI; translations in `src/locales/`
   src-tauri/         Tauri shell: commands, tray, settings, release check
+  test/              Tests of the UI and its translations
 crates/
   netwend-cli/       The `netwend` command-line client
   netwend-core/      Shared engine: profiles, proxy, WARP, DNS, measurements, diagnostics

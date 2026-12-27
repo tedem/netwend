@@ -68,7 +68,7 @@ pub enum OnClose {
     Quit,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub language: Language,
@@ -79,6 +79,8 @@ pub struct Settings {
     pub on_close: OnClose,
     /// Whether to ask GitHub now and then if a newer release is out.
     pub check_updates: bool,
+    /// The sites the window checks beside the wider internet, by host name.
+    pub sites: Vec<String>,
 }
 
 /// The grain's strength when nothing else is chosen: light, so it is felt
@@ -94,13 +96,27 @@ impl Default for Settings {
             grain_strength: GRAIN_STRENGTH,
             on_close: OnClose::default(),
             check_updates: true,
+            sites: Vec::new(),
         }
     }
 }
 
+/// What `settings.json` holds: the preferences, and beside them what
+/// Netwend itself has to remember. The window only ever sees and sends the
+/// preferences, so saving them leaves the rest as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Stored {
+    #[serde(flatten)]
+    settings: Settings,
+    /// Discord moved from the profile it once had to the chosen apps. It
+    /// isn't moved again: Whoever took it off the list meant to.
+    discord_gathered: bool,
+}
+
 pub struct SettingsStore {
     path: PathBuf,
-    current: Mutex<Settings>,
+    current: Mutex<Stored>,
 }
 
 impl SettingsStore {
@@ -117,29 +133,50 @@ impl SettingsStore {
     }
 
     pub fn get(&self) -> Settings {
-        *self
-            .current
+        self.stored().settings
+    }
+
+    fn stored(&self) -> Stored {
+        self.current
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Whether Discord was moved to the chosen apps before.
+    pub fn discord_gathered(&self) -> bool {
+        self.stored().discord_gathered
+    }
+
+    /// Remembers that Discord was moved. Best effort: If it can't be
+    /// written, the next start looks again.
+    pub fn set_discord_gathered(&self) {
+        let _ = self.save(|stored| stored.discord_gathered = true);
     }
 
     /// Saves `settings`; they take effect even if writing the file fails.
     pub fn set(&self, mut settings: Settings) -> Result<Settings, String> {
         // Steps of ten from 10 to 100, as the slider offers them.
         settings.grain_strength = settings.grain_strength.clamp(10, 100).div_ceil(10) * 10;
-        *self
-            .current
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = settings;
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
-        }
-        let text = serde_json::to_string_pretty(&settings).map_err(|error| error.to_string())?;
-        // Written beside and renamed, so a crash never leaves half a file.
-        let temporary = self.path.with_extension("json.tmp");
-        std::fs::write(&temporary, text).map_err(|error| error.to_string())?;
-        std::fs::rename(&temporary, &self.path).map_err(|error| error.to_string())?;
+        settings.sites = crate::check::sites(&settings.sites);
+        self.save(|stored| stored.settings = settings.clone())?;
         Ok(settings)
+    }
+
+    /// Changes what is kept, and writes it.
+    fn save(&self, change: impl FnOnce(&mut Stored)) -> Result<(), String> {
+        let stored = {
+            let mut current = self
+                .current
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            change(&mut current);
+            current.clone()
+        };
+        let text = serde_json::to_string_pretty(&stored).map_err(|error| error.to_string())?;
+        // Whole or not at all, so a crash never leaves half a file.
+        netwend_core::files::write_private(&self.path, text.as_bytes())
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -160,6 +197,7 @@ mod tests {
                 grain_strength: 20,
                 on_close: OnClose::Ask,
                 check_updates: true,
+                sites: Vec::new(),
             }
         );
     }
@@ -174,8 +212,9 @@ mod tests {
             grain_strength: 80,
             on_close: OnClose::Quit,
             check_updates: false,
+            sites: vec!["example.com".into()],
         };
-        SettingsStore::open(dir.path()).set(chosen).unwrap();
+        SettingsStore::open(dir.path()).set(chosen.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), chosen);
         let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
         assert!(text.contains("\"onClose\": \"quit\""));
@@ -205,6 +244,25 @@ mod tests {
         assert_eq!(from_locale(None), Language::En);
         assert_eq!(Language::Tr.resolve(), Language::Tr);
         assert_eq!(Language::En.resolve(), Language::En);
+    }
+
+    #[test]
+    fn what_netwend_remembers_survives_the_window_saving_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::open(dir.path());
+        assert!(!store.discord_gathered());
+        store.set_discord_gathered();
+        // The window sends only its own fields.
+        let sent: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        store.set(sent).unwrap();
+
+        let again = SettingsStore::open(dir.path());
+        assert!(again.discord_gathered());
+        assert_eq!(again.get().theme, Theme::Dark);
+        // The preferences stay at the top of the file, as they were.
+        let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        assert!(text.contains("\"theme\": \"dark\""), "{text}");
+        assert!(text.contains("\"discordGathered\": true"), "{text}");
     }
 
     #[test]

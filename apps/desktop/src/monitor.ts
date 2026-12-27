@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
+import { errorMessage } from "./api";
 import type { Backend } from "./types";
 
 /** One measurement in a host's series. */
@@ -31,15 +32,19 @@ export interface SeriesStats {
   p95: number | null;
 }
 
-/** Seconds between rounds of probes. */
-export const INTERVAL_MS = 1000;
+/** Milliseconds between rounds of probes. */
+const INTERVAL_MS = 1000;
 /** Samples kept per host: 10 minutes at one a second. */
-export const KEEP = 600;
+const KEEP = 600;
 /** Samples the summary numbers cover: the last minute. */
 export const WINDOW = 60;
+/** How long answers are gathered before the screen is told, so a round draws once. */
+const FLUSH_MS = 200;
 
-export const defaultHosts = ["tedem.dev", "gateway.discord.gg", "1.1.1.1", "www.google.com"];
 const STORAGE_KEY = "netwend.monitor.hosts";
+
+/** The hosts measured and offered until the user chooses their own: large, neutral sites and a bare address. */
+export const defaultHosts = ["www.wikipedia.org", "www.cloudflare.com", "1.1.1.1", "github.com"];
 
 /**
  * Sums up a series. Jitter is the mean absolute difference between
@@ -66,7 +71,8 @@ export function summarize(samples: Sample[]): SeriesStats {
     avg: sorted.length ? sorted.reduce((sum, ms) => sum + ms, 0) / sorted.length : null,
     max: sorted.length ? sorted[sorted.length - 1] : null,
     jitter: steps.length ? steps.reduce((sum, step) => sum + step, 0) / steps.length : null,
-    p95: sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : null,
+    // Nearest rank: the smallest value that 95% of the samples don't exceed.
+    p95: sorted.length ? sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] : null,
   };
 }
 
@@ -80,84 +86,168 @@ export function quality(stats: SeriesStats): Quality {
   return "good";
 }
 
-function storedHosts(): string[] {
+/** Why a host can't be added; null when it can. */
+export type HostProblem = "empty" | "invalid" | "duplicate";
+
+/** A host name or an IP address, as typed: trimmed and in lowercase. */
+export function cleanHost(host: string): string {
+  return host.trim().toLowerCase();
+}
+
+/** Checks a host as the user typed it against the ones already measured. */
+export function hostProblem(host: string, existing: string[]): HostProblem | null {
+  const clean = cleanHost(host);
+  if (!clean) return "empty";
+  const name = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.?$/;
+  const ipv6 = /^[0-9a-f:]*:[0-9a-f:.]*$/;
+  if (!name.test(clean) && !ipv6.test(clean)) return "invalid";
+  return existing.includes(clean) ? "duplicate" : null;
+}
+
+/** The hosts the user chose before; null when they never changed the list. */
+function storedHosts(): string[] | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-    if (Array.isArray(parsed) && parsed.every((host) => typeof host === "string") && parsed.length) {
-      // discord.com was the first default; tedem.dev took its place.
-      const hosts = parsed.map((host: string) => (host === "discord.com" ? "tedem.dev" : host));
-      return [...new Set(hosts)];
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+    if (Array.isArray(parsed) && parsed.length && parsed.every((host): host is string => typeof host === "string")) {
+      return [...new Set(parsed)];
     }
   } catch {
     // A broken value falls back to the defaults.
   }
-  return defaultHosts;
+  return null;
+}
+
+export interface MonitorState {
+  targets: Target[];
+  running: boolean;
 }
 
 /**
- * Probes every host once a second while running. It lives at the top of the
- * app, so measuring continues while the user looks at other screens.
+ * Probes every host once a second while running. It lives outside the
+ * screens, so measuring continues while the user looks at other ones, and
+ * only what shows the series is drawn again when samples come in.
  */
-export function useMonitor(backend: Backend | null, route: string) {
-  const [targets, setTargets] = useState<Target[]>(() => storedHosts().map((host) => ({ host, samples: [] })));
-  const [running, setRunning] = useState(false);
-  const busy = useRef(new Set<string>());
-  const routeRef = useRef(route);
-  routeRef.current = route;
-  const hostsRef = useRef(targets.map((target) => target.host));
-  hostsRef.current = targets.map((target) => target.host);
+class MonitorStore {
+  private state: MonitorState;
+  private readonly listeners = new Set<() => void>();
+  private backend: Backend | null = null;
+  private route = "Direct";
+  private timer = 0;
+  private flushTimer = 0;
+  private readonly busy = new Set<string>();
+  private pending: { host: string; sample: Sample }[] = [];
 
-  useEffect(() => {
+  constructor() {
+    const stored = typeof localStorage === "undefined" ? null : storedHosts();
+    this.state = { targets: (stored ?? defaultHosts).map((host) => ({ host, samples: [] })), running: false };
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  snapshot = (): MonitorState => this.state;
+  isRunning = (): boolean => this.state.running;
+
+  private set(patch: Partial<MonitorState>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((listener) => listener());
+  }
+
+  /** Told by the app what to measure with, and how traffic leaves now. */
+  attach(backend: Backend | null, route: string) {
+    this.backend = backend;
+    this.route = route;
+  }
+
+  private round = () => {
+    const backend = this.backend;
+    if (!backend) return;
+    for (const { host } of this.state.targets) {
+      // A probe that is still waiting (up to its 2 s timeout) isn't doubled.
+      if (this.busy.has(host)) continue;
+      this.busy.add(host);
+      const route = this.route;
+      const at = Date.now();
+      backend
+        .probe(host)
+        .then(
+          (probe): Sample => ({ at, ms: probe.ms, route, error: probe.error }),
+          (error: unknown): Sample => ({ at, ms: null, route, error: errorMessage(error) }),
+        )
+        .then((sample) => {
+          this.busy.delete(host);
+          this.pending.push({ host, sample });
+          if (!this.flushTimer) this.flushTimer = window.setTimeout(this.flush, FLUSH_MS);
+        });
+    }
+  };
+
+  private flush = () => {
+    this.flushTimer = 0;
+    const arrived = this.pending;
+    this.pending = [];
+    if (arrived.length === 0) return;
+    this.set({
+      targets: this.state.targets.map((target) => {
+        const samples = arrived.filter((entry) => entry.host === target.host).map((entry) => entry.sample);
+        return samples.length ? { ...target, samples: [...target.samples, ...samples].slice(-KEEP) } : target;
+      }),
+    });
+  };
+
+  start = () => {
+    if (this.state.running) return;
+    this.set({ running: true });
+    this.round();
+    this.timer = window.setInterval(this.round, INTERVAL_MS);
+  };
+
+  pause = () => {
+    window.clearInterval(this.timer);
+    this.set({ running: false });
+  };
+
+  clear = () => {
+    this.pending = [];
+    this.set({ targets: this.state.targets.map((target) => ({ ...target, samples: [] })) });
+  };
+
+  private persist(targets: Target[]) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(targets.map((target) => target.host)));
-  }, [targets.map((target) => target.host).join("|")]);
+    this.set({ targets });
+  }
 
-  useEffect(() => {
-    if (!running || !backend) return;
-    const round = () => {
-      for (const host of hostsRef.current) {
-        // A probe that is still waiting (up to its 2 s timeout) isn't doubled.
-        if (busy.current.has(host)) continue;
-        busy.current.add(host);
-        const routeNow = routeRef.current;
-        const at = Date.now();
-        backend
-          .probe(host)
-          .then(
-            (probe) => ({ at, ms: probe.ms, route: routeNow, error: probe.error }),
-            (error: unknown) => ({ at, ms: null, route: routeNow, error: String(error) }),
-          )
-          .then((sample) => {
-            busy.current.delete(host);
-            setTargets((current) =>
-              current.map((target) =>
-                target.host === host ? { ...target, samples: [...target.samples, sample].slice(-KEEP) } : target,
-              ),
-            );
-          });
-      }
-    };
-    round();
-    const timer = window.setInterval(round, INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [running, backend]);
+  /** Adds a host; says why not when it can't. */
+  add = (host: string): HostProblem | null => {
+    const problem = hostProblem(host, this.state.targets.map((target) => target.host));
+    if (problem) return problem;
+    this.persist([...this.state.targets, { host: cleanHost(host), samples: [] }]);
+    return null;
+  };
 
-  const start = useCallback(() => setRunning(true), []);
-  const pause = useCallback(() => setRunning(false), []);
-  const clear = useCallback(() => {
-    setTargets((current) => current.map((target) => ({ ...target, samples: [] })));
-  }, []);
-  const add = useCallback((host: string) => {
-    const clean = host.trim().toLowerCase();
-    if (!clean) return;
-    setTargets((current) =>
-      current.some((target) => target.host === clean) ? current : [...current, { host: clean, samples: [] }],
-    );
-  }, []);
-  const remove = useCallback((host: string) => {
-    setTargets((current) => current.filter((target) => target.host !== host));
-  }, []);
+  remove = (host: string) => {
+    this.persist(this.state.targets.filter((target) => target.host !== host));
+  };
 
-  return { targets, running, start, pause, clear, add, remove };
+  /** Back to the default hosts with nothing measured, as after Netwend's files were removed. */
+  reset = () => {
+    this.pause();
+    this.pending = [];
+    localStorage.removeItem(STORAGE_KEY);
+    this.set({ targets: defaultHosts.map((host) => ({ host, samples: [] })) });
+  };
 }
 
-export type Monitor = ReturnType<typeof useMonitor>;
+export const monitor = new MonitorStore();
+
+/** The series and whether measuring is on; draws again as samples come in. */
+export function useMonitor(): MonitorState {
+  return useSyncExternalStore(monitor.subscribe, monitor.snapshot);
+}
+
+/** Only whether measuring is on, for the sidebar: It doesn't draw again for samples. */
+export function useMonitorRunning(): boolean {
+  return useSyncExternalStore(monitor.subscribe, monitor.isRunning);
+}

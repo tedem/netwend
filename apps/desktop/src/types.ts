@@ -3,10 +3,11 @@
 export type Mode = "direct" | "global" | "application" | "rule-based";
 
 /**
- * How a global profile carries traffic: Netwend's local proxy ("direct") or
- * Cloudflare WARP for the whole computer ("warp").
+ * How a profile carries traffic: Netwend's local proxy ("direct"), Cloudflare
+ * WARP ("warp"), or, through the system's proxy settings, Netwend Tunnel
+ * ("tunnel") or that local proxy without a tunnel ("no-tunnel").
  */
-export type Route = "direct" | "warp" | "tunnel";
+export type Route = "direct" | "warp" | "tunnel" | "no-tunnel";
 
 export type EngineState =
   | { state: "stopped" }
@@ -25,10 +26,13 @@ export interface Profile {
   apps: AppRule[];
 }
 
+/** The system Netwend runs on, for wording and window layout. */
+export type Platform = "macos" | "windows" | "linux";
+
 export interface Snapshot {
+  platform: Platform;
   engine: EngineState;
   adapter: string;
-  activeProfile: string;
   profiles: Profile[];
   /** Whether Cloudflare WARP's client is installed, for WARP profiles. */
   warpInstalled: boolean;
@@ -38,6 +42,11 @@ export interface Snapshot {
   warpRegistered: boolean;
   /** Where Netwend Tunnel goes out: Cloudflare's WARP network, or the user's own proxy or WireGuard server. */
   tunnelProvider: TunnelProvider;
+  /**
+   * What Netwend couldn't put back by itself at the last start or stop, in
+   * sentences for the user. An older backend leaves it out.
+   */
+  warnings?: string[];
   configPath: string;
   configExists: boolean;
   statePath: string;
@@ -50,8 +59,9 @@ export type TunnelProvider = "warp" | "proxy" | "wireguard";
 export interface OwnProxy {
   scheme: "socks5" | "http";
   server: string;
-  username: string;
-  password: string;
+  /** Left out by the backend when empty. */
+  username?: string;
+  password?: string;
 }
 
 /** Netwend Tunnel's way out, as Settings shows it. */
@@ -64,8 +74,8 @@ export interface TunnelSettings {
   wireguardAvailable: boolean;
 }
 
+/** What a failed command rejects with. */
 export interface CommandError {
-  code: number;
   message: string;
 }
 
@@ -105,6 +115,7 @@ export interface WarpStatus {
 }
 
 export interface TargetCheck {
+  /** "Internet", or the site's host name. */
   name: string;
   host: string;
   ok: boolean;
@@ -145,8 +156,6 @@ export interface Probe {
   /** Connection setup time; null when the attempt failed. */
   ms: number | null;
   error: string | null;
-  /** The attempt ran out of time rather than being refused. */
-  timedOut: boolean;
 }
 
 /** One router on the way to a host. */
@@ -213,24 +222,25 @@ export interface DnsState {
   servers: string[];
   /** What Restore puts back, while a change of Netwend's is in place. */
   saved: SavedDns | null;
+  /** Set when the record of the servers from before couldn't be read, in a sentence for the user. */
+  warning?: string | null;
 }
 
 export interface Backend {
   snapshot(): Promise<Snapshot>;
   start(profile: string): Promise<Snapshot>;
   stop(): Promise<Snapshot>;
-  useProfile(name: string): Promise<Snapshot>;
   /** Netwend's folders on this computer, with their sizes. */
   storedData(): Promise<StoredFolder[]>;
   /** Stops the engine and deletes every folder `storedData` lists. */
   removeData(): Promise<Snapshot>;
-  checkConnection(): Promise<ConnectionCheck>;
+  /** Asks the wider internet, and `sites` by host name. */
+  checkConnection(sites: string[]): Promise<ConnectionCheck>;
   installedApps(): Promise<InstalledApp[]>;
-  /** Adds a profile that carries only `apps`, through the proxy or WARP. */
-  createProfile(name: string, route: Route, apps: string[]): Promise<Snapshot>;
-  setProfileApps(name: string, apps: string[]): Promise<Snapshot>;
-  deleteProfile(name: string): Promise<Snapshot>;
-  /** Opens the running profile's apps pointed at its route. */
+  /** Saves which apps are the chosen ones. */
+  setApps(apps: string[]): Promise<Snapshot>;
+  /** Connects the chosen apps on `route`. */
+  startApps(route: Route): Promise<Snapshot>;
   /** Opens the running profile's apps through its route; with `restart`, one open some other way is quit and opened again. */
   launchApps(restart?: boolean): Promise<Launched[]>;
   /** The names of the apps still open through a route that has stopped; they can't connect until restarted. */
@@ -242,14 +252,14 @@ export interface Backend {
   /** Times one TCP connection to port 443 of `host`. */
   probe(host: string): Promise<Probe>;
   compareResolvers(): Promise<ResolverReport[]>;
-  /** Traces the route to `host`; `onHop` hears each hop as it comes in. */
+  /** Traces the route to `host`; `onHop` hears each hop as it comes in. After `cancelRun("route")` it resolves with the hops so far and the error "Canceled". */
   traceRoute(host: string, onHop: (hop: Hop) => void): Promise<TraceReport>;
   dnsPresets(): Promise<DnsPreset[]>;
   dnsSettings(): Promise<DnsState>;
   /** Sets this computer's DNS servers; an empty list means the network's own. */
   setDns(servers: string[]): Promise<DnsState>;
   restoreDns(): Promise<DnsState>;
-  /** Clears network caches; returns the ones cleared. macOS asks for a password. */
+  /** Clears network caches; returns the ones cleared. The system may ask for a password. */
   flushCaches(caches: NetworkCache[]): Promise<NetworkCache[]>;
   /** The connection in use, and the router's ping times. */
   networkInfo(): Promise<NetworkReport>;
@@ -263,13 +273,15 @@ export interface Backend {
   encryptedDns(): Promise<EncryptedDnsState>;
   /** Writes the profile for a provider and opens it for approval in System Settings. */
   installEncryptedDns(provider: string): Promise<EncryptedDnsState>;
-  /** Removes Netwend's profile; macOS asks for a password. */
+  /** Removes Netwend's profile; the system asks for a password. */
   removeEncryptedDns(): Promise<EncryptedDnsState>;
   dohProviders(): Promise<DohProvider[]>;
   /** Asks each provider for `name` over HTTPS. */
   testDoh(name: string): Promise<DohResult[]>;
-  /** Latency while idle, then while downloading and uploading; `onSample` hears each sample. */
+  /** Latency while idle, then while downloading and uploading; `onSample` hears each sample. After `cancelRun("load")` it resolves with what was measured and the error "Canceled". */
   loadTest(onSample: (sample: LoadSample) => void): Promise<LoadReport>;
+  /** Stops the trace or the load test that is running; the pending call then resolves. */
+  cancelRun(kind: RunKind): Promise<void>;
   /** The app's own preferences. */
   settings(): Promise<AppSettings>;
   setSettings(settings: AppSettings): Promise<AppSettings>;
@@ -283,7 +295,7 @@ export interface Backend {
   appsOnRoute(): Promise<string[]>;
   /** Opens a release page of Netwend's repository. */
   openRelease(url: string): Promise<void>;
-  /** Opens https://tedem.dev in the default browser. */
+  /** Opens the maker's website in the default browser. */
   openWebsite(): Promise<void>;
   /** Registers the built-in WARP client with Cloudflare. Call only after the user agreed to Cloudflare's terms. */
   registerWarp(): Promise<Snapshot>;
@@ -306,11 +318,13 @@ export interface Backend {
   onCloseRequested(handler: () => void): Promise<() => void>;
   /** Hears a quit held back by apps open through the running route, with their names. */
   onQuitRequested(handler: (apps: string[]) => void): Promise<() => void>;
+  /** Hears that a quit was held back because the system's settings couldn't be put back, with the error. Quitting again goes through. */
+  onQuitFailed(handler: (message: string) => void): Promise<() => void>;
   /** Quits Netwend; with `restart`, first restarts those apps with no proxy. */
   quit(restart: boolean): Promise<void>;
   /** Says the quit question was dismissed, so the next quit asks again. */
   cancelQuit(): Promise<void>;
-  /** Hears that the Proxy route couldn't be turned on for the network this computer moved to. */
+  /** Hears that a route over the system proxy couldn't be turned on for the network this computer moved to. */
   onNetworkNotFollowed(handler: () => void): Promise<() => void>;
   /** Shows in the menu bar or notification area whether a connection is up. */
   setTrayState(connected: boolean, status: string): Promise<void>;
@@ -371,11 +385,14 @@ export type LoadSample = { phase: LoadPhase; atMs: number; ms: number | null };
 export type LoadPhaseResult = {
   phase: LoadPhase;
   medianMs: number | null;
-  p90Ms: number | null;
-  lost: number;
-  samples: number;
   mbps: number | null;
 };
+
+/** The two measurements that run long and can be canceled. */
+export type RunKind = "route" | "load";
+
+/** What a canceled trace or load test reports as its error. */
+export const CANCELED = "Canceled";
 
 export type LoadReport = {
   idle: LoadPhaseResult;
@@ -409,4 +426,6 @@ export type AppSettings = {
   onClose: OnClose;
   /** Whether to ask GitHub now and then if a newer release is out. */
   checkUpdates: boolean;
+  /** The sites checked beside the wider internet, by host name. */
+  sites: string[];
 };

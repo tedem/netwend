@@ -10,12 +10,31 @@ use serde::Serialize;
 /// reported as a failure while the user is still looking.
 const TIMEOUT: Duration = Duration::from_secs(8);
 
-/// What each check fetches. Any HTTP answer counts: It proves the TLS
-/// connection to that host got through.
-const TARGETS: [(&str, &str); 2] = [
-    ("Discord", "https://discord.com/api/v9/gateway"),
-    ("Internet", "https://www.cloudflare.com/cdn-cgi/trace"),
-];
+/// The wider internet, always checked, under the name the window knows.
+const INTERNET: &str = "Internet";
+const INTERNET_URL: &str = "https://www.cloudflare.com/cdn-cgi/trace";
+
+/// The most sites that are checked beside it.
+const MOST_SITES: usize = 8;
+
+/// The host names in `wanted` that can be checked, each once. Only names and
+/// addresses pass, so nothing in a list can reach further into a URL.
+pub fn sites(wanted: &[String]) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for site in wanted {
+        let site = site.trim().to_ascii_lowercase();
+        let plain = !site.is_empty()
+            && site.len() <= 253
+            && !site.starts_with(['.', '-'])
+            && site
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-');
+        if plain && !kept.contains(&site) && kept.len() < MOST_SITES {
+            kept.push(site);
+        }
+    }
+    kept
+}
 
 /// How the checks were sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -31,7 +50,8 @@ pub enum Path {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetCheck {
-    pub name: &'static str,
+    /// "Internet", or the site's host name.
+    pub name: String,
     pub host: String,
     pub ok: bool,
     /// Time to the first answer, when there was one.
@@ -50,16 +70,21 @@ pub struct ConnectionCheck {
     pub checked_at: u64,
 }
 
-/// Runs every check at once. `proxy` is the running proxy's URL, if any.
-pub fn run(proxy: Option<&str>, warp: &Warp) -> ConnectionCheck {
+/// Checks the wider internet and `wanted`, the sites the user added, all at
+/// once. Nothing else is asked. `proxy` is the running proxy's URL, if any.
+pub fn run(proxy: Option<&str>, warp: &Warp, wanted: &[String]) -> ConnectionCheck {
     let path = if proxy.is_some() {
         Path::Proxy
     } else {
         Path::Direct
     };
     let targets = std::thread::scope(|scope| {
-        let handles: Vec<_> = TARGETS
-            .iter()
+        let internet = (INTERNET.to_owned(), INTERNET_URL.to_owned());
+        let sites = sites(wanted)
+            .into_iter()
+            .map(|site| (site.clone(), format!("https://{site}/")));
+        let handles: Vec<_> = std::iter::once(internet)
+            .chain(sites)
             .map(|(name, url)| scope.spawn(move || fetch(name, url, proxy)))
             .collect();
         handles
@@ -78,15 +103,17 @@ pub fn run(proxy: Option<&str>, warp: &Warp) -> ConnectionCheck {
     }
 }
 
-fn fetch(name: &'static str, url: &str, proxy: Option<&str>) -> TargetCheck {
+/// Fetches `url`. Any HTTP answer counts: It proves the TLS connection to
+/// that host got through.
+fn fetch(name: String, url: String, proxy: Option<&str>) -> TargetCheck {
     let host = url
         .trim_start_matches("https://")
         .split('/')
         .next()
-        .unwrap_or(url)
+        .unwrap_or(&url)
         .to_owned();
     let started = Instant::now();
-    let result = agent(proxy).and_then(|agent| agent.get(url).call());
+    let result = agent(proxy).and_then(|agent| agent.get(&url).call());
     let elapsed = started.elapsed().as_secs_f64() * 1000.0;
     match result {
         Ok(_) => TargetCheck {
@@ -111,6 +138,8 @@ fn agent(proxy: Option<&str>) -> Result<ureq::Agent, ureq::Error> {
     Ok(ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .http_status_as_error(false)
+        // A redirect is an answer too, and leads to hosts nobody named.
+        .max_redirects(0)
         .proxy(proxy)
         .build()
         .into())
@@ -162,16 +191,53 @@ mod tests {
     fn a_failure_through_the_proxy_is_reported_per_target() {
         let proxy = refusing_proxy();
         let dir = tempfile::tempdir().unwrap();
-        let check = run(Some(&format!("http://{proxy}")), &Warp::new(dir.path()));
+        let check = run(
+            Some(&format!("http://{proxy}")),
+            &Warp::new(dir.path()),
+            &["example.com".into()],
+        );
         assert_eq!(check.path, Path::Proxy);
-        assert_eq!(check.targets.len(), TARGETS.len());
-        assert_eq!(check.targets[0].host, "discord.com");
+        assert_eq!(check.targets.len(), 2);
+        assert_eq!(check.targets[0].host, "www.cloudflare.com");
+        assert_eq!(check.targets[1].host, "example.com");
+        assert_eq!(check.targets[1].name, "example.com");
         for target in &check.targets {
             assert!(!target.ok);
             assert!(target.ms.is_none());
             assert!(target.error.is_some());
         }
         assert!(check.checked_at > 0);
+    }
+
+    #[test]
+    fn only_the_wider_internet_is_asked_without_sites() {
+        let proxy = refusing_proxy();
+        let dir = tempfile::tempdir().unwrap();
+        let check = run(
+            Some(&format!("http://{proxy}")),
+            &Warp::new(dir.path()),
+            &[],
+        );
+        let hosts: Vec<_> = check.targets.iter().map(|target| &target.host).collect();
+        assert_eq!(hosts, ["www.cloudflare.com"]);
+    }
+
+    #[test]
+    fn a_site_is_a_host_name_and_nothing_more() {
+        let wanted = [
+            " Example.com ",
+            "example.com",
+            "example.com/path",
+            "user@example.com",
+            "example.com:8443",
+            "-example.com",
+            "",
+            "1.1.1.1",
+        ]
+        .map(String::from);
+        assert_eq!(sites(&wanted), ["example.com", "1.1.1.1"]);
+        let many: Vec<_> = (0..20).map(|n| format!("site{n}.example")).collect();
+        assert_eq!(sites(&many).len(), MOST_SITES);
     }
 
     #[test]
@@ -196,7 +262,8 @@ mod live {
         let dir = tempfile::tempdir().unwrap();
         let warp = netwend_core::warp::Warp::new(dir.path());
         let proxy = std::env::var("NETWEND_CHECK_PROXY").ok();
-        let check = super::run(proxy.as_deref(), &warp);
+        let sites = ["discord.com".into(), "www.wikipedia.org".into()];
+        let check = super::run(proxy.as_deref(), &warp, &sites);
         println!("{}", serde_json::to_string_pretty(&check).unwrap());
     }
 }

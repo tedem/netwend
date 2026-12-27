@@ -1,0 +1,398 @@
+// The logic the screens stand on, apart from how they draw it.
+
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  advise,
+  choiceOf,
+  fromOldRoute,
+  methodsOf,
+  obstacle,
+  readChoice,
+  settle,
+  usesTunnel,
+  wholeProfile,
+  type Choice,
+} from "../src/connection";
+import { nameList } from "../src/describe";
+import { divergent, publicMedian, resolverKey, sameServers, serversOf } from "../src/dns";
+import { bytes, list, ms, num, percent } from "../src/format";
+import { fromBackend, plural, setLanguage, t } from "../src/i18n";
+import { cleanHost, defaultHosts, hostProblem, quality, summarize, type Sample } from "../src/monitor";
+import { ariaShortcut, setPlatform, shortcut } from "../src/platform";
+import { siteName } from "../src/sites";
+import { status, trayText } from "../src/status";
+import { delayStarts, verdict } from "../src/trace";
+import { CANCELED, type ConnectionCheck, type Hop, type Profile, type ResolverReport, type Snapshot, type TraceReport } from "../src/types";
+import { needsWarpTerms } from "../src/warp";
+
+const direct: Profile = { name: "default", mode: "direct", route: "direct", apps: [] };
+const warp: Profile = { name: "warp", mode: "global", route: "warp", apps: [] };
+const tunnel: Profile = { name: "tunnel", mode: "global", route: "tunnel", apps: [] };
+const noTunnel: Profile = { name: "no-tunnel", mode: "global", route: "no-tunnel", apps: [] };
+const apps: Profile = {
+  name: "apps",
+  mode: "application",
+  route: "warp",
+  apps: [
+    { name: "Slack", executable: "/Applications/Slack.app", enabled: true },
+    { name: "Notion", executable: "/Applications/Notion.app", enabled: false },
+  ],
+};
+
+function snapshot(change: Partial<Snapshot> = {}): Snapshot {
+  return {
+    platform: "macos",
+    engine: { state: "stopped" },
+    adapter: "proxy",
+    profiles: [direct, warp, tunnel, noTunnel, apps],
+    warpInstalled: true,
+    warpBuiltin: true,
+    warpRegistered: true,
+    tunnelProvider: "warp",
+    configPath: "/config.toml",
+    configExists: true,
+    statePath: "/state.json",
+    version: "1.0.0",
+    ...change,
+  };
+}
+
+const running = (profile: Profile, change: Partial<Snapshot> = {}) =>
+  snapshot({ engine: { state: "running", profile: profile.name, mode: profile.mode }, ...change });
+
+/** A check with the wider internet, and each site with whether it answered. */
+function check(internet: boolean, sites: Record<string, boolean> = {}, warpConnected: boolean | null = null): ConnectionCheck {
+  return {
+    path: "direct",
+    targets: [
+      { name: "Internet", host: "www.cloudflare.com", ok: internet, ms: internet ? 60 : null, error: internet ? null : "No answer in time" },
+      ...Object.entries(sites).map(([name, ok]) => ({ name, host: name, ok, ms: ok ? 80 : null, error: null })),
+    ],
+    warp:
+      warpConnected === null
+        ? null
+        : { installed: true, connected: warpConnected, status: warpConnected ? "Connected" : "Disconnected", mode: "warp", turnedOnByNetwend: true },
+    checkedAt: 0,
+  };
+}
+
+afterEach(() => {
+  setLanguage("en");
+  setPlatform("macos");
+});
+
+describe("status", () => {
+  it("is checking until the first check comes back", () => {
+    expect(status(snapshot(), null, null).phase).toBe("checking");
+  });
+
+  it("says which way a pending change goes", () => {
+    expect(status(snapshot(), null, { stopping: false }).title).toBe("Connecting");
+    const stopping = status(running(warp), check(true, {}, true), { stopping: true });
+    expect(stopping.phase).toBe("connecting");
+    expect(stopping.title).toBe("Disconnecting");
+  });
+
+  it("is off with nothing running and the internet answering", () => {
+    const off = status(snapshot(), check(true), null);
+    expect(off).toMatchObject({ phase: "idle", title: "Off", route: null });
+    expect(trayText(off)).toBe("Netwend is off");
+  });
+
+  it("says what is connected, and how", () => {
+    const on = status(running(noTunnel), check(true), null);
+    expect(on).toMatchObject({ phase: "connected", title: "Connected", route: "No tunnel, whole computer" });
+    expect(trayText(on)).toBe("Connected: No tunnel, whole computer");
+    expect(status(running(apps), check(true, {}, true), null).route).toBe("Cloudflare WARP, Slack");
+    expect(status(running(apps, { warpInstalled: false }), check(true), null).route).toBe("Netwend Tunnel, Slack");
+  });
+
+  it("reports WARP when it should carry the traffic and isn't connected", () => {
+    const off = status(running(warp), check(true, {}, false), null);
+    expect(off.phase).toBe("error");
+    expect(off.retry).toBe(true);
+    expect(off.detail).toContain('"Disconnected"');
+  });
+
+  it("is an error when the wider internet doesn't answer, and only then", () => {
+    expect(status(snapshot(), check(false), null).phase).toBe("error");
+    expect(status(running(noTunnel), check(true, { "example.com": false }), null).phase).toBe("connected");
+  });
+});
+
+describe("the connection", () => {
+  const all = (method: Choice["method"]): Choice => ({ scope: "all", method });
+  const some = (method: Choice["method"]): Choice => ({ scope: "apps", method });
+
+  it("knows when a profile goes through Netwend Tunnel", () => {
+    expect(usesTunnel(snapshot(), tunnel)).toBe(true);
+    expect(usesTunnel(snapshot(), { ...apps, route: "tunnel" })).toBe(true);
+    expect(usesTunnel(snapshot(), warp)).toBe(false);
+    expect(usesTunnel(snapshot(), apps)).toBe(false);
+    expect(usesTunnel(snapshot({ warpInstalled: false }), apps)).toBe(true);
+    expect(usesTunnel(snapshot({ tunnelProvider: "proxy" }), apps)).toBe(true);
+  });
+
+  it("finds the answers a profile stands for, and the profile behind them", () => {
+    expect(choiceOf(snapshot(), undefined)).toBeUndefined();
+    expect(choiceOf(snapshot(), noTunnel)).toEqual(all("no-tunnel"));
+    expect(choiceOf(snapshot(), warp)).toEqual(all("warp"));
+    expect(choiceOf(snapshot(), { ...apps, route: "direct" })).toEqual(some("no-tunnel"));
+    expect(choiceOf(snapshot({ warpInstalled: false }), apps)).toEqual(some("tunnel"));
+    // Only a proxy, for apps set to it by hand.
+    expect(choiceOf(snapshot(), { name: "proxy", mode: "global", route: "direct", apps: [] })).toBeUndefined();
+    expect(wholeProfile(snapshot(), "tunnel")?.name).toBe("tunnel");
+  });
+
+  it("offers the WARP app only where it is installed", () => {
+    expect(methodsOf(snapshot())).toContain("warp");
+    expect(methodsOf(snapshot({ warpInstalled: false }))).toEqual(["no-tunnel", "tunnel"]);
+  });
+
+  it("says why something can't be connected", () => {
+    expect(obstacle(snapshot(), all("warp"))).toBeNull();
+    expect(obstacle(snapshot({ warpBuiltin: false }), all("tunnel"))).toContain("no Netwend Tunnel");
+    expect(obstacle(snapshot({ warpBuiltin: false, tunnelProvider: "wireguard" }), all("tunnel"))).toBeNull();
+    expect(obstacle(snapshot({ tunnelProvider: "proxy" }), some("warp"))).not.toBeNull();
+    expect(obstacle(snapshot({ tunnelProvider: "proxy" }), all("warp"))).toBeNull();
+    expect(obstacle(snapshot({ profiles: [direct] }), all("no-tunnel"))).not.toBeNull();
+    expect(obstacle(snapshot({ profiles: [direct] }), some("no-tunnel"))).toBeNull();
+  });
+
+  it("falls back to what works here", () => {
+    expect(settle(snapshot(), all("warp"))).toEqual(all("warp"));
+    expect(settle(snapshot({ warpInstalled: false }), all("warp"))).toEqual(all("tunnel"));
+    expect(settle(snapshot({ warpInstalled: false, warpBuiltin: false }), some("warp"))).toEqual(some("no-tunnel"));
+  });
+
+  it("reads the choice it kept, and the route an earlier version kept", () => {
+    expect(readChoice("apps tunnel")).toEqual(some("tunnel"));
+    expect(readChoice("apps discord")).toBeUndefined();
+    expect(readChoice(null)).toBeUndefined();
+    expect(fromOldRoute(snapshot(), "proxy")).toEqual(all("tunnel"));
+    expect(fromOldRoute(snapshot(), "no-tunnel")).toEqual(all("no-tunnel"));
+    // Apps that went through the tunnel still do.
+    expect(fromOldRoute(snapshot({ warpInstalled: false }), "discord")).toEqual(some("tunnel"));
+    expect(fromOldRoute(snapshot({ profiles: [direct] }), "apps")).toEqual(some("no-tunnel"));
+    expect(fromOldRoute(snapshot(), "off")).toBeUndefined();
+  });
+
+  it("asks for Cloudflare's terms only before the built-in client's first use", () => {
+    const fresh = snapshot({ warpRegistered: false });
+    expect(needsWarpTerms(fresh, all("tunnel"))).toBe(true);
+    expect(needsWarpTerms(fresh, some("tunnel"))).toBe(true);
+    expect(needsWarpTerms(fresh, all("warp"))).toBe(false);
+    expect(needsWarpTerms(fresh, all("no-tunnel"))).toBe(false);
+    expect(needsWarpTerms(snapshot(), all("tunnel"))).toBe(false);
+    expect(needsWarpTerms({ ...fresh, tunnelProvider: "proxy" }, all("tunnel"))).toBe(false);
+  });
+
+  it("suggests a way to a site that doesn't answer, and only then", () => {
+    const silent = check(true, { "example.com": false, "example.org": true });
+    expect(advise(snapshot(), check(true, { "example.com": true }), undefined)).toBeNull();
+    // Nothing answers: No method helps.
+    expect(advise(snapshot(), check(false, { "example.com": false }), undefined)).toBeNull();
+    const off = advise(snapshot(), silent, undefined);
+    expect(off?.tunnel).toBe(false);
+    expect(off?.text).toContain("example.com");
+    expect(off?.text).not.toContain("example.org");
+    expect(advise(running(noTunnel), silent, noTunnel)?.tunnel).toBe(true);
+    expect(advise(running(noTunnel, { warpBuiltin: false }), silent, noTunnel)?.tunnel).toBe(false);
+    expect(advise(running(tunnel), silent, tunnel)?.tunnel).toBe(false);
+  });
+
+  it("takes a site from an address, and nothing else", () => {
+    expect(siteName(" Example.com ")).toBe("example.com");
+    expect(siteName("https://example.com/path?q=1")).toBe("example.com");
+    expect(siteName("example.com:8443")).toBe("example.com");
+    expect(siteName("example")).toBeNull();
+    expect(siteName("two words.com")).toBeNull();
+    expect(siteName("")).toBeNull();
+  });
+});
+
+describe("words", () => {
+  it("lists names", () => {
+    expect(nameList([])).toBe("");
+    expect(nameList(["Discord"])).toBe("Discord");
+    expect(nameList(["Discord", "Slack"])).toBe("Discord and Slack");
+    expect(nameList(["Discord", "Slack", "Zoom", "Notion"])).toBe("Discord, Slack, and 2 more");
+  });
+
+  it("translates, and falls back to English", () => {
+    expect(t("Connect")).toBe("Connect");
+    setLanguage("tr");
+    expect(t("Connect")).toBe("Bağlan");
+    expect(t("Not a text of the app")).toBe("Not a text of the app");
+    expect(t("{name} opened", { name: "Slack" })).toBe("Slack açıldı");
+  });
+
+  it("chooses between one and many", () => {
+    expect(plural(1, "{count} hop", "{count} hops")).toBe("1 hop");
+    expect(plural(3, "{count} hop", "{count} hops")).toBe("3 hops");
+  });
+
+  it("translates what the backend says, names and all", () => {
+    expect(fromBackend("No answer in time")).toBe("No answer in time");
+    setLanguage("tr");
+    expect(fromBackend("No answer in time")).toBe("Zamanında yanıt gelmedi");
+    expect(fromBackend("/Apps/X.app isn't an app Netwend found on this computer")).toBe(
+      "/Apps/X.app, Netwend'in bu bilgisayarda bulduğu bir uygulama değil",
+    );
+    expect(fromBackend("A profile named apps already exists")).not.toBe("A profile named apps already exists");
+    expect(fromBackend("Operation not permitted (os error 1)")).toBe("Operation not permitted (os error 1)");
+    expect(
+      fromBackend(
+        "Netwend's record of how WARP was set before couldn't be read. WARP is disconnected; its mode stays as it is, so check it in the WARP app. The record is kept as /data/warp-restore.json.unreadable",
+      ),
+    ).toBe(
+      "Netwend'in WARP'ın önceki ayarına ilişkin kaydı okunamadı. WARP'ın bağlantısı kesildi; modu olduğu gibi kaldı, bu yüzden WARP uygulamasından kontrol edin. Kayıt şu adla saklandı: /data/warp-restore.json.unreadable",
+    );
+  });
+
+  it("writes numbers the way the language does", () => {
+    expect(num(1234.5, 1)).toBe("1,234.5");
+    expect(ms(12.34, 1)).toBe("12.3 ms");
+    expect(percent(5)).toBe("5%");
+    expect(list(["A", "B", "C"])).toBe("A, B, and C");
+    expect(bytes(1536)).toContain("KB");
+    setLanguage("tr");
+    expect(num(1234.5, 1)).toBe("1.234,5");
+    expect(ms(12.34, 1)).toBe("12,3 ms");
+    expect(percent(5)).toBe("%5");
+    expect(list(["A", "B", "C"])).toBe("A, B ve C");
+  });
+
+  it("names shortcuts for the system", () => {
+    expect(shortcut("1")).toBe("⌘1");
+    expect(ariaShortcut("1")).toBe("Meta+1");
+    setPlatform("windows");
+    expect(shortcut("1")).toBe("Ctrl+1");
+    expect(ariaShortcut(",")).toBe("Control+,");
+  });
+});
+
+describe("monitor", () => {
+  const series = (...values: (number | null)[]): Sample[] => values.map((value, index) => ({ at: index, ms: value, error: null, route: "Direct" }));
+
+  it("sums up a series", () => {
+    const stats = summarize(series(10, 20, null, 40));
+    expect(stats.sent).toBe(4);
+    expect(stats.lost).toBe(1);
+    expect(stats.lossPercent).toBe(25);
+    expect(stats.min).toBe(10);
+    expect(stats.max).toBe(40);
+    expect(stats.avg).toBeCloseTo(23.33, 2);
+    expect(stats.last).toBe(40);
+    // The lost sample breaks the chain: only 10 to 20 counts.
+    expect(stats.jitter).toBe(10);
+  });
+
+  it("takes the 95th percentile by nearest rank", () => {
+    const hundred = series(...Array.from({ length: 100 }, (_, index) => index + 1));
+    expect(summarize(hundred).p95).toBe(95);
+    expect(summarize(series(...Array.from({ length: 20 }, (_, index) => index + 1))).p95).toBe(19);
+    expect(summarize(series(7)).p95).toBe(7);
+  });
+
+  it("has nothing to say about an empty series", () => {
+    const stats = summarize([]);
+    expect(stats).toMatchObject({ sent: 0, lost: 0, lossPercent: 0, avg: null, p95: null, jitter: null, last: null });
+    expect(quality(stats)).toBe("none");
+    expect(quality(summarize(series(null, null)))).toBe("none");
+  });
+
+  it("grades a series", () => {
+    expect(quality(summarize(series(20, 22, 21, 23)))).toBe("good");
+    expect(quality(summarize(series(90, 92, 91)))).toBe("fair");
+    expect(quality(summarize(series(20, 45, 20, 45)))).toBe("fair");
+    expect(quality(summarize(series(200, 201)))).toBe("poor");
+    expect(quality(summarize(series(20, null, 20, 20)))).toBe("poor");
+  });
+
+  it("takes a host name or an address, once", () => {
+    expect(cleanHost("  Example.COM ")).toBe("example.com");
+    expect(hostProblem("", [])).toBe("empty");
+    expect(hostProblem("example.com", [])).toBeNull();
+    expect(hostProblem("1.1.1.1", [])).toBeNull();
+    expect(hostProblem("2606:4700:4700::1111", [])).toBeNull();
+    expect(hostProblem("https://example.com/path", [])).toBe("invalid");
+    expect(hostProblem("exa mple.com", [])).toBe("invalid");
+    expect(hostProblem("Example.com", ["example.com"])).toBe("duplicate");
+  });
+
+  it("starts from hosts it can measure", () => {
+    expect(defaultHosts.every((host) => hostProblem(host, []) === null)).toBe(true);
+  });
+});
+
+describe("trace", () => {
+  const hop = (ttl: number, ...samplesMs: (number | null)[]): Hop => ({ ttl, address: `10.0.0.${ttl}`, samplesMs });
+  const report = (change: Partial<TraceReport>): TraceReport => ({
+    host: "example.com",
+    address: "203.0.113.7",
+    hops: [hop(1, 1), hop(2, 5)],
+    reached: true,
+    gaveUpAfterSilence: null,
+    error: null,
+    ...change,
+  });
+
+  it("marks a hop only when the delay stays", () => {
+    expect([...delayStarts([hop(1, 2), hop(2, 5), hop(3, 60), hop(4, 62), hop(5, 61)])]).toEqual([3]);
+    // A router that answers slowly but forwards quickly.
+    expect([...delayStarts([hop(1, 2), hop(2, 90), hop(3, 6), hop(4, 7)])]).toEqual([]);
+    // Silent hops are skipped.
+    expect([...delayStarts([hop(1, 2), hop(2, null), hop(3, 70), hop(4, 71)])]).toEqual([3]);
+    expect([...delayStarts([])]).toEqual([]);
+  });
+
+  it("says how the trace ended", () => {
+    expect(verdict(report({}), "Direct", false)).toMatchObject({ tone: "ok" });
+    expect(verdict(report({}), "Direct", true).tone).toBe("warn");
+    expect(verdict(report({ error: CANCELED }), "Direct", false)).toEqual({ tone: "muted", text: "Canceled after 2 hops." });
+    expect(verdict(report({ error: CANCELED, hops: [hop(1, 1)] }), "Direct", false).text).toBe("Canceled after 1 hop.");
+    expect(verdict(report({ error: "Name not found" }), "Direct", false)).toEqual({ tone: "warn", text: "Name not found" });
+    expect(verdict(report({ reached: false, gaveUpAfterSilence: 6 }), "Cloudflare WARP", false).text).toContain("WARP");
+    expect(verdict(report({ reached: false }), "Direct", false).text).toContain("Didn't reach example.com within 2 hops");
+  });
+});
+
+describe("dns", () => {
+  const resolver = (name: string, address: string, system: boolean, addresses: string[], medianMs: number | null = 10): ResolverReport => ({
+    name,
+    address,
+    system,
+    medianMs,
+    answered: addresses.length ? 1 : 0,
+    answers: [{ name: "www.wikipedia.org", ms: medianMs, addresses, rcode: 0, error: null }],
+  });
+
+  it("notices when this computer's resolver stands alone", () => {
+    const publics = [resolver("Cloudflare", "1.1.1.1", false, ["203.0.113.1", "203.0.113.2"]), resolver("Google", "8.8.8.8", false, ["203.0.113.2"])];
+    expect(divergent([resolver("System", "192.168.1.1", true, ["203.0.113.2"]), ...publics])).toBeNull();
+    expect(divergent([resolver("System", "192.168.1.1", true, ["198.51.100.9"]), ...publics])?.address).toBe("192.168.1.1");
+    expect(divergent([resolver("System", "192.168.1.1", true, []), ...publics])).toBeNull();
+    expect(divergent(publics)).toBeNull();
+  });
+
+  it("keeps this computer's resolver apart from a public one at the same address", () => {
+    const own = resolver("System", "1.1.1.1", true, ["203.0.113.1"], 1);
+    const open = resolver("Cloudflare", "1.1.1.1", false, ["203.0.113.1"], 14);
+    expect(resolverKey(own)).not.toBe(resolverKey(open));
+    expect(publicMedian([own, open], "1.1.1.1")).toBe(14);
+    expect(publicMedian([own], "1.1.1.1")).toBeNull();
+    expect(publicMedian(null, "1.1.1.1")).toBeNull();
+  });
+
+  it("reads the servers a choice stands for", () => {
+    expect(serversOf({ kind: "automatic" })).toEqual([]);
+    expect(serversOf({ kind: "custom", text: "1.1.1.1, 9.9.9.9\n2606:4700:4700::1111" })).toEqual(["1.1.1.1", "9.9.9.9", "2606:4700:4700::1111"]);
+    expect(serversOf({ kind: "custom", text: "" })).toBeNull();
+    expect(serversOf({ kind: "custom", text: "dns.example.com" })).toBeNull();
+    expect(serversOf({ kind: "custom", text: "1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 9.9.9.9" })).toBeNull();
+    expect(sameServers(["1.1.1.1"], ["1.1.1.1"])).toBe(true);
+    expect(sameServers(["1.1.1.1"], ["1.0.0.1"])).toBe(false);
+    expect(sameServers(["1.1.1.1"], [])).toBe(false);
+  });
+});

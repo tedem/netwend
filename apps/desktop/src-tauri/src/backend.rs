@@ -3,24 +3,27 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
-use netwend_core::config::{TUNNEL_PROFILE, WARP_PROFILE, tunnel_profile, warp_profile};
+use netwend_core::config::{
+    NO_TUNNEL_PROFILE, TUNNEL_PROFILE, WARP_PROFILE, no_tunnel_profile, tunnel_profile,
+    warp_profile,
+};
 use netwend_core::dns_settings::{DnsSettings, DnsState};
 use netwend_core::encrypted_dns::EncryptedDns;
-use netwend_core::store::{Paths, live_state, save_state};
+use netwend_core::store::{Paths, begin_start, live_state, save_state, try_begin_start};
 use netwend_core::tunnel::{OwnProxy, Provider, TunnelSettings};
 use netwend_core::warp::Warp;
-use netwend_core::{AppRule, Config, Engine, EngineState, Mode, Profile, ProxyAdapter, Route};
+use netwend_core::{
+    AppRule, Config, Engine, EngineState, Mode, Profile, ProxyAdapter, Route, Strategy,
+};
 
 use crate::apps::{InstalledApp, Launched, Scheme};
 use crate::login_item::LoginItem;
 use serde::Serialize;
 
-/// Where Discord installs on macOS, and the name of the profile Netwend
-/// gives it.
-const DISCORD_APP: &str = "/Applications/Discord.app";
-const DISCORD_PROFILE: &str = "discord";
+/// The profile behind the window's chosen apps.
+const APPS_PROFILE: &str = "apps";
 
 /// The only adapter this build has.
 const ADAPTER: &str = "proxy";
@@ -38,6 +41,15 @@ pub struct Backend {
     /// Puts the proxy settings back at login when a shutdown cut a stop
     /// short; macOS and Windows.
     login_item: Option<LoginItem>,
+    /// The apps a profile may carry. The window names apps by their paths,
+    /// and Netwend later starts what a profile names, so a path counts only
+    /// when it is in this list or already in a profile.
+    installed: Box<dyn Fn() -> Vec<InstalledApp> + Send + Sync>,
+    /// What the user should hear about the last start, stop, or cleanup
+    /// after a crash, such as a record of what to put back that couldn't be
+    /// read. Kept until the next start or stop, so every snapshot until
+    /// then carries it.
+    warnings: Mutex<Vec<String>>,
 }
 
 /// Everything the window shows, in one message.
@@ -46,7 +58,6 @@ pub struct Backend {
 pub struct Snapshot {
     engine: EngineState,
     adapter: &'static str,
-    active_profile: String,
     profiles: Vec<ProfileView>,
     /// Whether Cloudflare WARP's client is installed, for WARP profiles.
     warp_installed: bool,
@@ -61,6 +72,11 @@ pub struct Snapshot {
     config_exists: bool,
     state_path: String,
     version: &'static str,
+    /// The system Netwend runs on: `macos`, `windows`, or `linux`.
+    platform: &'static str,
+    /// What went differently than asked while starting, stopping, or
+    /// cleaning up; see [`Backend::warnings`]. Empty when nothing did.
+    warnings: Vec<String>,
 }
 
 /// Netwend Tunnel's way out, for Settings.
@@ -147,6 +163,8 @@ impl Backend {
             engine: Mutex::new(Engine::new(adapter)),
             left_behind: Mutex::new(Vec::new()),
             login_item: None,
+            installed: Box::new(crate::apps::installed),
+            warnings: Mutex::new(Vec::new()),
         }
     }
 
@@ -157,75 +175,86 @@ impl Backend {
         // the login item from putting settings back: The window says what is
         // wrong with it.
         let _ = backend.add_warp_profile();
-        if cfg!(target_os = "macos") {
-            let _ = backend.add_discord_profile(Path::new(DISCORD_APP));
-        }
         Ok(backend)
     }
 
-    /// Gives Discord a profile of its own, so the Overview's Discord route
-    /// works without the user making one. Only when Discord is installed at
-    /// `discord` and no profile opens it yet.
-    fn add_discord_profile(&self, discord: &Path) -> netwend_core::Result<()> {
-        if !discord.is_dir() {
-            return Ok(());
-        }
+    /// Earlier versions gave Discord a profile of its own, beside the one
+    /// for chosen apps. Now it is a chosen app like any other, so an app
+    /// profile that opens it hands it over. With no apps chosen yet, its route
+    /// comes along. The profile itself stays, for the CLI. The caller remembers
+    /// that this was done: Whoever takes Discord off the list afterwards meant
+    /// to.
+    pub fn gather_discord(&self) -> netwend_core::Result<()> {
         let mut config = Config::load_or_default(&self.paths.config)?;
-        let carried = config.profiles.values().any(|profile| {
-            profile.mode == Mode::Application
-                && profile.apps.iter().any(|app| {
-                    app.name.eq_ignore_ascii_case("discord") || app.executable == discord
-                })
-        });
-        if carried || config.profiles.contains_key(DISCORD_PROFILE) {
+        let is_discord = |app: &AppRule| app.name.to_ascii_lowercase().contains("discord");
+        // Turned off in the list counts too: That was the user's doing.
+        if config
+            .profiles
+            .get(APPS_PROFILE)
+            .is_some_and(|apps| apps.mode != Mode::Application || apps.apps.iter().any(is_discord))
+        {
             return Ok(());
         }
-        config.profiles.insert(
-            DISCORD_PROFILE.to_owned(),
-            Profile {
-                mode: Mode::Application,
-                route: Route::Warp,
-                apps: vec![AppRule {
-                    name: "Discord".into(),
-                    executable: discord.to_owned(),
-                    enabled: true,
-                }],
-                ..Profile::default()
-            },
-        );
+        let source = config.profiles.values().find_map(|profile| {
+            let mut apps = profile.apps.iter();
+            let rule = apps.find(|app| app.enabled && is_discord(app))?;
+            (profile.mode == Mode::Application).then(|| Profile {
+                apps: vec![rule.clone()],
+                ..profile.clone()
+            })
+        });
+        let Some(source) = source else {
+            return Ok(());
+        };
+        match config.profiles.get_mut(APPS_PROFILE) {
+            Some(apps) => apps.apps.extend(source.apps),
+            None => {
+                config.profiles.insert(APPS_PROFILE.to_owned(), source);
+            }
+        }
         config.save(&self.paths.config)
     }
 
-    /// Configs written before WARP or Netwend Tunnel profiles existed get
-    /// them, so the Overview can offer them. A config without a file
+    /// Configs written before the WARP, Netwend Tunnel, or no-tunnel profiles
+    /// existed get them, so the window can offer them. A config without a file
     /// already has them.
     fn add_warp_profile(&self) -> netwend_core::Result<()> {
         if !self.paths.config.exists() {
             return Ok(());
         }
         let mut config = Config::load_or_default(&self.paths.config)?;
-        // A profile for chosen apps on WARP doesn't count: The Overview
-        // needs one for the whole computer.
+        // A profile for chosen apps doesn't count: The window needs one for
+        // the whole computer.
         let has_warp = config.profiles.contains_key(WARP_PROFILE)
             || config
                 .profiles
                 .values()
                 .any(|profile| profile.route == Route::Warp && profile.mode == Mode::Global);
-        let has_tunnel = config
-            .profiles
-            .values()
-            .any(|profile| profile.route == Route::Tunnel);
+        let missing = |name: &str, route: Route| {
+            let mut profiles = config.profiles.values();
+            !config.profiles.contains_key(name)
+                && !profiles.any(|profile| profile.route == route && profile.mode == Mode::Global)
+        };
+        // The file is written only when a profile was added: Saving drops
+        // the comments of a config written by hand.
+        let add_tunnel = missing(TUNNEL_PROFILE, Route::Tunnel);
+        let add_no_tunnel = missing(NO_TUNNEL_PROFILE, Route::NoTunnel);
         if !has_warp {
             config
                 .profiles
                 .insert(WARP_PROFILE.to_owned(), warp_profile());
         }
-        if !has_tunnel && !config.profiles.contains_key(TUNNEL_PROFILE) {
+        if add_tunnel {
             config
                 .profiles
                 .insert(TUNNEL_PROFILE.to_owned(), tunnel_profile());
         }
-        if !has_warp || !has_tunnel {
+        if add_no_tunnel {
+            config
+                .profiles
+                .insert(NO_TUNNEL_PROFILE.to_owned(), no_tunnel_profile());
+        }
+        if !has_warp || add_tunnel || add_no_tunnel {
             config.save(&self.paths.config)?;
         }
         Ok(())
@@ -235,18 +264,31 @@ impl Backend {
         // Read the state file only while holding the engine, so a start or
         // stop in progress (the built-in WARP client takes seconds to start)
         // has saved its state first, and isn't mistaken for the CLI's doing.
-        let mut engine = self.engine.lock().unwrap();
+        let mut engine = lock(&self.engine);
         let mut on_disk = live_state(&self.paths.state);
         // Netwend stopped without putting the proxy settings back, such as
         // after a crash: they point at a tunnel that is gone. wireproxy, for
         // the user's own WireGuard, may still run too.
-        if on_disk == EngineState::Stopped
-            && *engine.state() == EngineState::Stopped
-            && (self.warp().tunnels_everything() || self.warp().own().holds())
-        {
-            self.warp()
-                .turn_off()
-                .map_err(|message| CommandError::new(6, message))?;
+        //
+        // Not while a start is in progress, in the CLI or in the Netwend
+        // that runs at login: What it has changed so far isn't in the state
+        // file yet, and isn't left behind. This app's own start never shows
+        // here, since it holds the engine until its state is saved.
+        // Looking for something left behind comes first: Taking the lock
+        // makes its file, and with it a folder that was just removed.
+        if on_disk == EngineState::Stopped && *engine.state() == EngineState::Stopped {
+            let warp = self.warp();
+            if (warp.tunnels_everything() || warp.own().holds())
+                && let Some(_cleaning) = try_begin_start(&self.data_dir())?
+            {
+                // A start may have finished just before the lock was taken.
+                on_disk = live_state(&self.paths.state);
+                if on_disk == EngineState::Stopped {
+                    let cleaned = warp.turn_off();
+                    self.add_warnings(warp.take_warnings());
+                    cleaned.map_err(|message| CommandError::new(6, message))?;
+                }
+            }
         }
         // Only now: What a crash left goes back even when the config can't
         // be read.
@@ -258,7 +300,9 @@ impl Backend {
         // The CLI can stop or replace what this app started; follow it.
         if *engine.state() != EngineState::Stopped && *engine.state() != on_disk {
             if on_disk == EngineState::Stopped {
-                engine.stop()?;
+                let stopped = engine.stop().map(drop);
+                self.add_warnings(engine.adapter().take_warnings());
+                stopped?;
             } else {
                 // Another profile runs now. Close this app's proxy, but leave
                 // what that profile set up, such as WARP, to it.
@@ -271,9 +315,18 @@ impl Backend {
     pub fn start(&self, profile: Option<&str>) -> CommandResult {
         let config = Config::load_or_default(&self.paths.config)?;
         let before = self.apps_on_route();
-        let mut engine = self.engine.lock().unwrap();
-        let state = engine.start(&config, profile)?.clone();
+        // Says that a start is in progress until its state is saved, so no
+        // other Netwend takes what it changes for what a crash left behind.
+        // Another process's start is waited for here, before the engine is
+        // held: Snapshots, a stop, and quitting go on meanwhile, even while
+        // the CLI sits at a password prompt.
+        let starting = begin_start(&self.data_dir())?;
+        let mut engine = lock(&self.engine);
+        let started = engine.start(&config, profile).cloned();
+        *lock(&self.warnings) = engine.adapter().take_warnings();
+        let state = started?;
         save_state(&self.paths.state, &state)?;
+        drop(starting);
         drop(engine);
         // This computer's proxy settings changed: should a shutdown cut
         // their stop short, the next login puts them back. The route runs
@@ -297,7 +350,7 @@ impl Backend {
                 .unwrap_or_default(),
             EngineState::Stopped => Vec::new(),
         };
-        *self.left_behind.lock().unwrap() = before
+        *lock(&self.left_behind) = before
             .into_iter()
             .filter(|(_, path, url)| Some(url) != now.as_ref() && !reopened.contains(path))
             .collect();
@@ -306,12 +359,39 @@ impl Backend {
 
     pub fn stop(&self) -> CommandResult {
         let before = self.apps_on_route();
-        let mut engine = self.engine.lock().unwrap();
-        engine.stop()?;
+        let everything = self.warp().tunnels_everything();
+        let mut engine = lock(&self.engine);
+        let stopped = engine.stop().map(drop);
+        *lock(&self.warnings) = engine.adapter().take_warnings();
+        stopped?;
         save_state(&self.paths.state, &EngineState::Stopped)?;
         drop(engine);
-        *self.left_behind.lock().unwrap() = before;
+        self.forget_login_item(everything);
+        *lock(&self.left_behind) = before;
         self.snapshot()
+    }
+
+    /// Adds to what the snapshots tell the user, each thing once.
+    fn add_warnings(&self, new: Vec<String>) {
+        let mut warnings = lock(&self.warnings);
+        for warning in new {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+    }
+
+    /// Takes away a login item that is good for one login only, once the
+    /// route it was added for (`everything`: the whole internet's) has
+    /// stopped and nothing is left for it to put back.
+    fn forget_login_item(&self, everything: bool) {
+        if everything
+            && let Some(item) = &self.login_item
+            && item.runs_once()
+            && !self.warp().tunnels_everything()
+        {
+            let _ = item.remove();
+        }
     }
 
     /// The running profile's apps that run pointed at its proxy, each with
@@ -346,25 +426,39 @@ impl Backend {
 
     /// The names of the apps still open through a route that has stopped.
     pub fn apps_left_behind(&self) -> Vec<String> {
-        let mut left = self.left_behind.lock().unwrap();
+        let mut left = lock(&self.left_behind);
         left.retain(|(_, path, url)| crate::apps::on_route(path, url));
         left.iter().map(|(name, _, _)| name.clone()).collect()
     }
 
     /// Quits the apps left behind and opens them again with no proxy.
     pub fn restart_apps_directly(&self) -> Vec<Launched> {
-        let apps = std::mem::take(&mut *self.left_behind.lock().unwrap());
+        let apps = std::mem::take(&mut *lock(&self.left_behind));
         crate::apps::restart_direct(&apps)
     }
 
     /// Called when the app quits: The proxy goes away with the process, so
     /// the state file must not keep claiming it runs.
-    pub fn shut_down(&self) {
-        let mut engine = self.engine.lock().unwrap();
-        if *engine.state() != EngineState::Stopped {
-            let _ = engine.stop();
-            let _ = save_state(&self.paths.state, &EngineState::Stopped);
+    ///
+    /// A stop that fails is reported, and the state file stays as it was:
+    /// What the route changed is still there, so the file must not say that
+    /// nothing runs. The next Netwend to open finds a route whose proxy is
+    /// gone and puts the rest back, or shows the route as on, to be stopped
+    /// again.
+    pub fn shut_down(&self) -> Result<(), String> {
+        let mut engine = lock(&self.engine);
+        if *engine.state() == EngineState::Stopped {
+            return Ok(());
         }
+        let everything = self.warp().tunnels_everything();
+        engine
+            .stop()
+            .map_err(|error| sentence(&error.to_string()))?;
+        save_state(&self.paths.state, &EngineState::Stopped)
+            .map_err(|error| sentence(&error.to_string()))?;
+        drop(engine);
+        self.forget_login_item(everything);
+        Ok(())
     }
 
     /// Puts back everything Netwend changed, whatever still runs: Netwend is
@@ -377,13 +471,12 @@ impl Backend {
         }
     }
 
-    /// Called every few seconds: while the whole internet goes through
-    /// Netwend Tunnel, points the network this computer has moved to at it
-    /// too. Holds the engine, so it never crosses a start or a stop.
+    /// Called every few seconds: while this computer's proxy settings point
+    /// at Netwend, points those of the network it has moved to there too. Holds the engine, so it never crosses a start or a stop.
     /// Returns whether that network refused, such as for want of an
     /// administrator: Its traffic then goes out directly.
     pub fn follow_network(&self) -> bool {
-        let engine = self.engine.lock().unwrap();
+        let engine = lock(&self.engine);
         let EngineState::Running {
             profile,
             proxy: Some(address),
@@ -396,24 +489,13 @@ impl Backend {
         if !warp.tunnels_everything() {
             return false;
         }
-        let on_tunnel = Config::load_or_default(&self.paths.config).is_ok_and(|config| {
-            config
-                .profile(profile)
-                .is_ok_and(|p| p.route == Route::Tunnel)
-        });
-        if on_tunnel && let Ok(address) = address.parse() {
+        let on_route = Config::load_or_default(&self.paths.config)
+            .is_ok_and(|config| config.profile(profile).is_ok_and(|p| p.uses_system_proxy()));
+        if on_route && let Ok(address) = address.parse() {
             // The next call tries a refused network again.
             return warp.follow_network(address).is_err();
         }
         false
-    }
-
-    pub fn use_profile(&self, name: &str) -> CommandResult {
-        let mut config = Config::load_or_default(&self.paths.config)?;
-        config.profile(name)?;
-        name.clone_into(&mut config.active_profile);
-        config.save(&self.paths.config)?;
-        self.snapshot()
     }
 
     /// Netwend's folders that exist, with their sizes. Only folders inside a
@@ -443,9 +525,11 @@ impl Backend {
 
     /// Sends real requests the way the running profile carries traffic, and
     /// asks WARP how it is doing. Holds no lock while it waits.
-    pub fn check_connection(&self) -> crate::check::ConnectionCheck {
+    /// Besides the wider internet, only `sites` are asked: the ones the user
+    /// added.
+    pub fn check_connection(&self, sites: &[String]) -> crate::check::ConnectionCheck {
         let proxy = self.running_proxy().ok().flatten();
-        crate::check::run(proxy.as_deref(), &self.warp())
+        crate::check::run(proxy.as_deref(), &self.warp(), sites)
     }
 
     /// The URL apps of the running profile should use: Netwend's proxy, or
@@ -473,85 +557,59 @@ impl Backend {
 
     /// Apps in the usual folders, for the picker.
     pub fn installed_apps(&self) -> Vec<InstalledApp> {
-        crate::apps::installed()
+        (self.installed)()
     }
 
-    /// Adds a profile that carries only `apps`, through Netwend's proxy or
-    /// through WARP.
-    pub fn create_profile(&self, name: &str, route: Route, apps: &[String]) -> CommandResult {
+    /// Saves which apps are the chosen ones. The profile behind them is made
+    /// the first time; its route is set when it starts.
+    pub fn set_apps(&self, apps: &[String]) -> CommandResult {
         let mut config = Config::load_or_default(&self.paths.config)?;
-        let name = name.trim();
-        if name.is_empty()
-            || name.len() > 32
-            || !name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        {
-            return Err(CommandError::new(
-                4,
-                "Use lowercase letters, digits, and dashes for the name, up to 32",
-            ));
-        }
-        if config.profiles.contains_key(name) {
-            return Err(CommandError::new(
-                4,
-                format!("A profile named {name} already exists"),
-            ));
-        }
-        config.profiles.insert(
-            name.to_owned(),
-            Profile {
+        let rules = self.app_rules(apps, &config)?;
+        let profile = config
+            .profiles
+            .entry(APPS_PROFILE.to_owned())
+            .or_insert_with(|| Profile {
                 mode: Mode::Application,
-                route,
-                apps: app_rules(apps)?,
                 ..Profile::default()
-            },
-        );
-        config.validate()?;
-        config.save(&self.paths.config)?;
-        self.snapshot()
-    }
-
-    /// Replaces the apps of a profile made for chosen apps.
-    pub fn set_profile_apps(&self, name: &str, apps: &[String]) -> CommandResult {
-        let mut config = Config::load_or_default(&self.paths.config)?;
-        let profile = config.profiles.get_mut(name).ok_or_else(|| {
-            CommandError::from(netwend_core::Error::UnknownProfile(name.to_owned()))
-        })?;
+            });
         if profile.mode != Mode::Application {
             return Err(CommandError::new(
                 4,
-                format!("{name} carries every app, not a list"),
+                format!("A profile named {APPS_PROFILE} already exists"),
             ));
         }
-        profile.apps = app_rules(apps)?;
-        config.validate()?;
+        profile.apps = rules;
         config.save(&self.paths.config)?;
         self.snapshot()
     }
 
-    /// Deletes a profile made for chosen apps. The others are built in.
-    pub fn delete_profile(&self, name: &str) -> CommandResult {
+    /// Starts the chosen apps on `route`. When that fails, the profile keeps
+    /// the route it had, which may still be running.
+    pub fn start_apps(&self, route: Route) -> CommandResult {
         let mut config = Config::load_or_default(&self.paths.config)?;
-        if config.profile(name)?.mode != Mode::Application {
-            return Err(CommandError::new(
-                4,
-                format!("{name} is built in and can't be deleted"),
-            ));
+        let profile = config
+            .profiles
+            .get_mut(APPS_PROFILE)
+            .filter(|profile| profile.mode == Mode::Application)
+            .ok_or_else(|| CommandError::new(4, "Choose at least one app"))?;
+        if profile.route == route {
+            return self.start(Some(APPS_PROFILE));
         }
-        if matches!(live_state(&self.paths.state), EngineState::Running { profile, .. } if profile == name)
-        {
-            return Err(CommandError::new(3, format!("Turn {name} off first")));
-        }
-        config.profiles.remove(name);
-        if config.active_profile == name {
-            config.active_profile = netwend_core::config::DEFAULT_PROFILE.to_owned();
-        }
+        let before = profile.clone();
+        profile.route = route;
+        // A profile that came from another route has the strategy that was
+        // the default when it was saved.
+        profile.strategy = Strategy::default();
         config.save(&self.paths.config)?;
-        self.snapshot()
+        self.start(Some(APPS_PROFILE)).inspect_err(|_| {
+            // Best effort: Why it didn't start is the error to report.
+            if let Ok(mut config) = Config::load_or_default(&self.paths.config) {
+                config.profiles.insert(APPS_PROFILE.to_owned(), before);
+                let _ = config.save(&self.paths.config);
+            }
+        })
     }
 
-    /// Opens the running profile's apps pointed at its route.
     /// Opens the running profile's apps through its route. With `restart`,
     /// an app already open some other way is quit and opened again.
     pub fn launch_apps(&self, restart: bool) -> Result<Vec<Launched>, CommandError> {
@@ -655,7 +713,8 @@ impl Backend {
         Warp::new(data_dir(&self.paths))
     }
 
-    /// Whether a WARP profile is recorded as running but no longer holds WARP.
+    /// Whether a profile on WARP, or on Netwend Tunnel for chosen apps, is
+    /// recorded as running but no longer holds it.
     /// Starting one always leaves a record of what to put back, so without it
     /// something else (another Netwend, or the CLI) has already put WARP back,
     /// and showing the profile as on would leave no way to connect again.
@@ -666,7 +725,11 @@ impl Backend {
         config
             .profiles
             .get(profile)
-            .is_some_and(|profile| profile.route == Route::Warp)
+            .is_some_and(|profile| match profile.route {
+                Route::Warp => true,
+                Route::Tunnel => profile.mode == Mode::Application,
+                Route::Direct | Route::NoTunnel => false,
+            })
             && !self.warp().has_pending_restore()
     }
 
@@ -716,14 +779,16 @@ impl Backend {
                 "Restore your DNS servers first, so Netwend can put them back",
             ));
         }
+        // A route that runs is stopped first, which puts back what it
+        // changed. Only what is still left after that keeps the files.
+        self.stop()?;
         if self.warp().has_pending_restore() {
-            // Deleting the record would lose the WARP mode to go back to.
+            // Deleting the record would lose what there is to go back to.
             return Err(CommandError::new(
                 3,
-                "Stop the WARP profile first, so Netwend can put your WARP settings back",
+                "Netwend still has settings to put back. Stop the route again first",
             ));
         }
-        self.stop()?;
         let mut failures = Vec::new();
         for folder in self.stored_data() {
             let path = PathBuf::from(&folder.path);
@@ -774,7 +839,6 @@ impl Backend {
         Snapshot {
             engine,
             adapter: ADAPTER,
-            active_profile: config.active_profile.clone(),
             profiles,
             warp_installed: warp.installed(),
             warp_builtin: warp.builtin().available(),
@@ -784,40 +848,62 @@ impl Backend {
             config_exists: self.paths.config.exists(),
             state_path: self.paths.state.display().to_string(),
             version: env!("CARGO_PKG_VERSION"),
+            platform: std::env::consts::OS,
+            warnings: lock(&self.warnings).clone(),
         }
+    }
+
+    /// One enabled rule per app path, named after the app. A path counts
+    /// only when it is an app the picker lists, or one a profile in
+    /// `config` already carries: Netwend starts what a profile names, so
+    /// the window can't name just any program.
+    fn app_rules(&self, paths: &[String], config: &Config) -> Result<Vec<AppRule>, CommandError> {
+        if paths.is_empty() {
+            return Err(CommandError::new(4, "Choose at least one app"));
+        }
+        // On Windows a program's name also comes from this list, by its
+        // Start menu shortcut, such as "Google Chrome" for `chrome.exe`.
+        let known = (self.installed)();
+        let saved = |path: &str| {
+            let mut apps = config.profiles.values().flat_map(|profile| &profile.apps);
+            apps.any(|app| app.executable.to_string_lossy().eq_ignore_ascii_case(path))
+        };
+        let mut rules: Vec<AppRule> = Vec::new();
+        for path in paths {
+            let listed = known.iter().find(|app| app.path.eq_ignore_ascii_case(path));
+            if listed.is_none() && !saved(path) {
+                return Err(CommandError::new(
+                    4,
+                    format!("{path} isn't an app Netwend found on this computer"),
+                ));
+            }
+            // The shortcut's name is the one people know on Windows; on
+            // macOS the bundle's own name is.
+            let app = listed
+                .filter(|_| cfg!(windows))
+                .cloned()
+                .unwrap_or_else(|| crate::apps::describe(Path::new(path)));
+            let executable = PathBuf::from(path);
+            if rules.iter().any(|rule| rule.executable == executable) {
+                continue;
+            }
+            rules.push(AppRule {
+                name: name_of_its_own(&app.name, &executable, &rules),
+                executable,
+                enabled: true,
+            });
+        }
+        Ok(rules)
     }
 }
 
-/// One enabled rule per app path, named after the app.
-fn app_rules(paths: &[String]) -> Result<Vec<AppRule>, CommandError> {
-    if paths.is_empty() {
-        return Err(CommandError::new(4, "Choose at least one app"));
-    }
-    // On Windows a program's name comes from its Start menu shortcut, such
-    // as "Google Chrome" for `chrome.exe`.
-    let known = if cfg!(windows) {
-        crate::apps::installed()
-    } else {
-        Vec::new()
-    };
-    let mut rules: Vec<AppRule> = Vec::new();
-    for path in paths {
-        let app = known
-            .iter()
-            .find(|app| app.path.eq_ignore_ascii_case(path))
-            .cloned()
-            .unwrap_or_else(|| crate::apps::describe(Path::new(path)));
-        let executable = PathBuf::from(path);
-        if rules.iter().any(|rule| rule.executable == executable) {
-            continue;
-        }
-        rules.push(AppRule {
-            name: name_of_its_own(&app.name, &executable, &rules),
-            executable,
-            enabled: true,
-        });
-    }
-    Ok(rules)
+/// The lock on `mutex`, also after a thread panicked while holding it: What
+/// it guards is still the truth about what runs, and quitting has to reach
+/// it to put this computer's settings back.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// `name`, or where an app in `rules` already has it, `name` with the
@@ -896,7 +982,27 @@ executable = "/nonexistent/Discord.app"
     fn backend(dir: &std::path::Path) -> Backend {
         let config = dir.join("config.toml");
         fs::write(&config, CONFIG).unwrap();
-        Backend::new(Paths::resolve(Some(&config), Some(dir)).unwrap())
+        with_apps(Backend::new(
+            Paths::resolve(Some(&config), Some(dir)).unwrap(),
+        ))
+    }
+
+    /// The apps the tests' computer has, in place of the real ones.
+    const APPS: [&str; 4] = [
+        "/Applications/Browser.app",
+        "/Users/me/Applications/Browser.app",
+        "/Applications/Discord.app",
+        "/Applications/Slack.app",
+    ];
+
+    fn with_apps(mut backend: Backend) -> Backend {
+        backend.installed = Box::new(|| {
+            let apps = APPS
+                .iter()
+                .map(|path| crate::apps::describe(Path::new(path)));
+            apps.collect()
+        });
+        backend
     }
 
     fn proxy_of(snapshot: &Snapshot) -> String {
@@ -914,7 +1020,6 @@ executable = "/nonexistent/Discord.app"
         let paths = Paths::resolve(Some(&dir.path().join("none.toml")), Some(dir.path())).unwrap();
         let snapshot = Backend::new(paths).snapshot().unwrap();
         assert_eq!(snapshot.engine, EngineState::Stopped);
-        assert_eq!(snapshot.active_profile, "default");
         assert!(!snapshot.config_exists);
     }
 
@@ -924,6 +1029,84 @@ executable = "/nonexistent/Discord.app"
         let record = dir.join("own-tunnel.json");
         fs::write(&record, "{}").unwrap();
         record
+    }
+
+    /// Whether another thread, as another process would, finds a start in
+    /// progress.
+    fn start_in_progress(dir: &Path) -> bool {
+        std::thread::scope(|scope| {
+            let looking = scope.spawn(|| try_begin_start(dir).unwrap().is_none());
+            looking.join().unwrap()
+        })
+    }
+
+    #[test]
+    fn what_a_start_in_progress_has_changed_is_not_taken_for_a_crash() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        let record = leave_a_tunnel_behind(dir.path());
+
+        // As the CLI's start leaves it before its state is saved. The lock
+        // is a thread's own, so another one looks on.
+        let starting = begin_start(dir.path()).unwrap();
+        std::thread::scope(|scope| {
+            let looking = scope.spawn(|| backend.snapshot().unwrap().engine);
+            assert_eq!(looking.join().unwrap(), EngineState::Stopped);
+        });
+        assert!(record.exists());
+
+        // No start any more, and still nothing runs: It was a crash.
+        drop(starting);
+        backend.snapshot().unwrap();
+        assert!(!record.exists());
+        assert!(!start_in_progress(dir.path()));
+    }
+
+    #[test]
+    fn looking_at_the_state_does_not_bring_a_removed_folder_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = installed(dir.path());
+        backend.remove_data().unwrap();
+        backend.snapshot().unwrap();
+        assert!(!dir.path().join("netwend").exists());
+    }
+
+    #[test]
+    fn a_start_lets_go_of_its_mark_whether_it_works_or_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        backend.start(Some("everything")).unwrap();
+        assert!(!start_in_progress(dir.path()));
+        assert!(backend.start(Some("nope")).is_err());
+        assert!(!start_in_progress(dir.path()));
+        backend.stop().unwrap();
+    }
+
+    #[test]
+    fn a_warning_stays_in_the_snapshots_until_the_next_start_or_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        assert_eq!(
+            serde_json::to_value(backend.snapshot().unwrap()).unwrap()["warnings"],
+            serde_json::json!([])
+        );
+
+        backend.add_warnings(vec!["The record couldn't be read".into()]);
+        // Heard again changes nothing; a poll doesn't use it up.
+        backend.add_warnings(vec!["The record couldn't be read".into()]);
+        for _ in 0..2 {
+            let snapshot = backend.snapshot().unwrap();
+            assert_eq!(snapshot.warnings, ["The record couldn't be read"]);
+        }
+        assert!(
+            backend
+                .start(Some("everything"))
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+        backend.add_warnings(vec!["Another".into()]);
+        assert!(backend.stop().unwrap().warnings.is_empty());
     }
 
     #[test]
@@ -1010,16 +1193,8 @@ executable = "/nonexistent/Discord.app"
         let dir = tempfile::tempdir().unwrap();
         let backend = backend(dir.path());
         backend.start(Some("everything")).unwrap();
-        backend.shut_down();
+        backend.shut_down().unwrap();
         assert_eq!(live_state(&backend.paths.state), EngineState::Stopped);
-    }
-
-    #[test]
-    fn use_profile_saves_the_choice() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend(dir.path());
-        assert_eq!(backend.use_profile("chat").unwrap().active_profile, "chat");
-        assert_eq!(backend.snapshot().unwrap().active_profile, "chat");
     }
 
     #[test]
@@ -1035,28 +1210,20 @@ executable = "/nonexistent/Discord.app"
         assert_eq!(backend.snapshot().unwrap().engine, EngineState::Stopped);
     }
 
+    fn apps_of(snapshot: &Snapshot) -> &ProfileView {
+        let mut profiles = snapshot.profiles.iter();
+        profiles.find(|p| p.name == APPS_PROFILE).unwrap()
+    }
+
     #[test]
     fn two_apps_of_one_name_are_both_kept() {
         let dir = tempfile::tempdir().unwrap();
         let backend = backend(dir.path());
-        let snapshot = backend
-            .create_profile(
-                "browsers",
-                Route::Direct,
-                &[
-                    "/Applications/Browser.app".into(),
-                    "/Users/me/Applications/Browser.app".into(),
-                    // The same app chosen twice is one app.
-                    "/Applications/Browser.app".into(),
-                ],
-            )
-            .unwrap();
-        let profile = snapshot
-            .profiles
-            .iter()
-            .find(|profile| profile.name == "browsers")
-            .unwrap();
-        let names: Vec<_> = profile.apps.iter().map(|app| app.name.as_str()).collect();
+        // The same app chosen twice is one app.
+        let chosen = [APPS[0], APPS[1], APPS[0]].map(String::from);
+        let snapshot = backend.set_apps(&chosen).unwrap();
+        let apps = &apps_of(&snapshot).apps;
+        let names: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();
         assert_eq!(names, ["Browser", "Browser (/Users/me/Applications)"]);
         // The profile is saved in a form that reads back.
         assert_eq!(
@@ -1066,67 +1233,44 @@ executable = "/nonexistent/Discord.app"
     }
 
     #[test]
-    fn a_profile_for_chosen_apps_is_created_edited_and_deleted() {
+    fn the_chosen_apps_are_saved_and_start_on_the_route_asked_for() {
         let dir = tempfile::tempdir().unwrap();
         let backend = backend(dir.path());
+        // Nothing chosen yet.
+        assert_eq!(backend.start_apps(Route::Direct).unwrap_err().code, 4);
+        assert_eq!(backend.set_apps(&[]).unwrap_err().code, 4);
 
-        let snapshot = backend
-            .create_profile(
-                "discord-warp",
-                Route::Warp,
-                &["/Applications/Discord.app".into()],
-            )
-            .unwrap();
-        let profile = snapshot
-            .profiles
-            .iter()
-            .find(|p| p.name == "discord-warp")
-            .unwrap();
-        assert_eq!(profile.mode, Mode::Application);
-        assert_eq!(profile.route, Route::Warp);
-        assert_eq!(profile.apps[0].name, "Discord");
+        backend.set_apps(&[APPS[2].into()]).unwrap();
+        let snapshot = backend.set_apps(&[APPS[2].into(), APPS[3].into()]).unwrap();
+        let apps = apps_of(&snapshot);
+        assert_eq!((apps.mode, apps.route), (Mode::Application, Route::Direct));
+        assert_eq!(apps.apps.len(), 2);
 
-        let edited = backend
-            .set_profile_apps(
-                "discord-warp",
-                &[
-                    "/Applications/Discord.app".into(),
-                    "/Applications/Slack.app".into(),
-                ],
-            )
-            .unwrap();
-        let profile = edited
-            .profiles
-            .iter()
-            .find(|p| p.name == "discord-warp")
-            .unwrap();
-        assert_eq!(profile.apps.len(), 2);
+        let running = backend.start_apps(Route::Direct).unwrap();
+        assert!(matches!(
+            &running.engine,
+            EngineState::Running { profile, .. } if profile == APPS_PROFILE
+        ));
 
-        assert_eq!(
-            backend
-                .set_profile_apps("discord-warp", &[])
-                .unwrap_err()
-                .code,
-            4
-        );
-        assert_eq!(
-            backend
-                .create_profile("Bad Name", Route::Direct, &["/a.app".into()])
-                .unwrap_err()
-                .code,
-            4
-        );
-        assert_eq!(
-            backend
-                .create_profile("discord-warp", Route::Direct, &["/a.app".into()])
-                .unwrap_err()
-                .code,
-            4
-        );
-        assert_eq!(backend.delete_profile("everything").unwrap_err().code, 4);
+        // A route that can't start leaves the running one, and the saved
+        // profile, as they were.
+        assert!(backend.start_apps(Route::NoTunnel).is_err());
+        let after = backend.snapshot().unwrap();
+        assert_eq!(apps_of(&after).route, Route::Direct);
+        assert_eq!(after.engine, running.engine);
+        backend.stop().unwrap();
+    }
 
-        let after = backend.delete_profile("discord-warp").unwrap();
-        assert!(after.profiles.iter().all(|p| p.name != "discord-warp"));
+    #[test]
+    fn a_profile_named_like_the_chosen_apps_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        let text = format!("{CONFIG}\n[profiles.apps]\nmode = \"global\"\n");
+        fs::write(&backend.paths.config, &text).unwrap();
+        assert_eq!(backend.set_apps(&[APPS[2].into()]).unwrap_err().code, 4);
+        assert_eq!(backend.start_apps(Route::Direct).unwrap_err().code, 4);
+        backend.gather_discord().unwrap();
+        assert_eq!(fs::read_to_string(&backend.paths.config).unwrap(), text);
     }
 
     #[test]
@@ -1154,6 +1298,8 @@ executable = "/nonexistent/Discord.app"
         backend.add_warp_profile().unwrap();
         let config = Config::load_or_default(&backend.paths.config).unwrap();
         assert_eq!(config.profile(WARP_PROFILE).unwrap().route, Route::Warp);
+        let added = config.profile(NO_TUNNEL_PROFILE).unwrap();
+        assert_eq!(added.route, Route::NoTunnel);
         // The rest of the file is kept.
         assert!(config.profiles.contains_key("chat"));
     }
@@ -1169,27 +1315,25 @@ executable = "/nonexistent/Discord.app"
     }
 
     #[test]
-    fn discord_gets_a_profile_of_its_own_once() {
+    fn discord_moves_from_its_own_profile_to_the_chosen_apps() {
         let dir = tempfile::tempdir().unwrap();
         let backend = backend(dir.path());
-        let missing = dir.path().join("Nowhere/Discord.app");
-        backend.add_discord_profile(&missing).unwrap();
-        let config = Config::load_or_default(&backend.paths.config).unwrap();
-        assert!(!config.profiles.contains_key(DISCORD_PROFILE));
+        // The test config's `chat` profile opens Discord.
+        backend.gather_discord().unwrap();
+        let snapshot = backend.snapshot().unwrap();
+        assert_eq!(apps_of(&snapshot).apps[0].name, "Discord");
+        assert!(snapshot.profiles.iter().any(|p| p.name == "chat"));
 
-        // The test config's `chat` profile already opens Discord.
-        let discord = dir.path().join("Discord.app");
-        fs::create_dir_all(&discord).unwrap();
-        backend.add_discord_profile(&discord).unwrap();
-        let config = Config::load_or_default(&backend.paths.config).unwrap();
-        assert!(!config.profiles.contains_key(DISCORD_PROFILE));
-
-        backend.delete_profile("chat").unwrap();
-        backend.add_discord_profile(&discord).unwrap();
-        let config = Config::load_or_default(&backend.paths.config).unwrap();
-        let profile = config.profile(DISCORD_PROFILE).unwrap();
-        assert_eq!(profile.route, Route::Warp);
-        assert_eq!(profile.apps[0].executable, discord);
+        // It joins apps that were chosen before, and once is enough.
+        backend.set_apps(&[APPS[3].into()]).unwrap();
+        backend.gather_discord().unwrap();
+        let gathered = fs::read_to_string(&backend.paths.config).unwrap();
+        backend.gather_discord().unwrap();
+        let snapshot = backend.snapshot().unwrap();
+        let apps = &apps_of(&snapshot).apps;
+        let names: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();
+        assert_eq!(names, ["Slack", "Discord"]);
+        assert_eq!(fs::read_to_string(&backend.paths.config).unwrap(), gathered);
     }
 
     /// A backend whose files sit in `<dir>/netwend`, as they do for real.
@@ -1198,7 +1342,9 @@ executable = "/nonexistent/Discord.app"
         fs::create_dir_all(&home).unwrap();
         let config = home.join("config.toml");
         fs::write(&config, CONFIG).unwrap();
-        Backend::new(Paths::resolve(Some(&config), Some(&home)).unwrap())
+        with_apps(Backend::new(
+            Paths::resolve(Some(&config), Some(&home)).unwrap(),
+        ))
     }
 
     #[test]
@@ -1250,16 +1396,45 @@ executable = "/nonexistent/Discord.app"
     }
 
     #[test]
-    fn remove_data_keeps_a_pending_warp_undo() {
+    fn remove_data_stops_a_route_that_holds_a_tunnel_first() {
         let dir = tempfile::tempdir().unwrap();
         let backend = installed(dir.path());
-        fs::write(
-            dir.path().join("netwend/warp-restore.json"),
-            r#"{"mode":"dot"}"#,
-        )
-        .unwrap();
-        assert_eq!(backend.remove_data().unwrap_err().code, 3);
-        assert!(dir.path().join("netwend/warp-restore.json").exists());
+        let proxy = proxy_of(&backend.start(Some("everything")).unwrap());
+        // Netwend Tunnel holds a record while it runs. It used to make
+        // removing refuse, with a word about WARP's settings.
+        leave_a_tunnel_behind(&dir.path().join("netwend"));
+
+        let snapshot = backend.remove_data().unwrap();
+        assert_eq!(snapshot.engine, EngineState::Stopped);
+        assert_proxy_closed(&proxy);
+        assert!(!dir.path().join("netwend").exists());
+    }
+
+    #[test]
+    fn a_config_with_its_profiles_is_not_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        // Profiles named like the built-in ones, on other routes.
+        let text = format!(
+            "# Kept by hand.\n{CONFIG}\n[profiles.warp]\nmode = \"global\"\nroute = \"warp\"\n\n[profiles.tunnel]\nmode = \"global\"\n\n[profiles.no-tunnel]\nmode = \"global\"\n"
+        );
+        fs::write(&backend.paths.config, &text).unwrap();
+        backend.add_warp_profile().unwrap();
+        assert_eq!(fs::read_to_string(&backend.paths.config).unwrap(), text);
+    }
+
+    #[test]
+    fn only_apps_found_here_or_saved_before_can_be_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        let error = backend.set_apps(&["/usr/bin/true".into()]).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("/usr/bin/true"), "{}", error.message);
+        // The test config's `chat` profile carries an app that isn't
+        // installed any more: It stays a valid choice.
+        let saved = "/nonexistent/Discord.app";
+        let snapshot = backend.set_apps(&[saved.into(), APPS[3].into()]).unwrap();
+        assert_eq!(apps_of(&snapshot).apps[0].executable, saved);
     }
 
     #[test]
@@ -1317,7 +1492,7 @@ executable = "/nonexistent/Discord.app"
         assert_eq!(json["engine"]["mode"], "global");
         assert!(json["engine"]["proxy"].is_string());
         assert_eq!(json["adapter"], "proxy");
-        assert_eq!(json["activeProfile"], "default");
+        assert_eq!(json["platform"], std::env::consts::OS);
         assert_eq!(json["profiles"][0]["name"], "chat");
         assert_eq!(json["profiles"][0]["apps"][0]["enabled"], true);
     }

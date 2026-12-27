@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Phase } from "../status";
-import { palette } from "../palette";
+import { darkPalette as palette } from "../palette";
 
 /**
  * The living signal: a fiber-optic cable. It comes in from the right in a dark
@@ -15,8 +15,9 @@ import { palette } from "../palette";
  *  error       light dies part-way with a red flare; tips go dark
  *  checking    a band of light sweeps out along every strand
  *
- * Drawn on a canvas with additive light. Nothing is drawn while the window is
- * hidden, and with reduced motion it draws one still frame per state.
+ * Drawn on a canvas with additive light, about 30 times a second. Nothing is
+ * drawn while the window is hidden or another window is in front, and with
+ * reduced motion it draws one still frame per state.
  */
 
 type Rgb = [number, number, number];
@@ -62,6 +63,8 @@ const STEPS = 44;
 const BOKEH = 14;
 const SCAN_SECONDS = 2.2;
 const TAIL = 0.14;
+/** The least time between two frames: about 30 a second. */
+const FRAME_MS = 1000 / 30 - 2;
 
 /** A fixed pseudo-random number in [0, 1) for each seed. */
 const hash = (n: number) => {
@@ -117,6 +120,9 @@ export function Signal({ phase, scanning, className }: { phase: Phase; scanning:
   const canvas = useRef<HTMLCanvasElement>(null);
   const target = useRef({ phase, scanning });
   target.current = { phase, scanning };
+  /** Draws again when the state changes while nothing is moving. */
+  const restart = useRef<() => void>(() => undefined);
+  useEffect(() => restart.current(), [phase, scanning]);
 
   useEffect(() => {
     const element = canvas.current;
@@ -160,7 +166,7 @@ export function Signal({ phase, scanning, className }: { phase: Phase; scanning:
         const y0 = f.y + strand.lane * f.r * 0.7;
         const x3 = strand.tipX * width;
         const y3 = strand.tipY * height + sway;
-        // Leaves the ferrule straight, then bends out towards its tip.
+        // Leaves the ferrule straight, then bends out toward its tip.
         const x1 = x0 - (x0 - x3) * 0.35;
         const y1 = y0;
         const x2 = x3 + (x0 - x3) * 0.3;
@@ -383,17 +389,20 @@ export function Signal({ phase, scanning, className }: { phase: Phase; scanning:
     };
 
     const step = (now: number) => {
+      frame = requestAnimationFrame(step);
+      if (now - last < FRAME_MS) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       advance(dt);
       draw();
-      frame = requestAnimationFrame(step);
     };
 
+    let moving = false;
     const start = () => {
       cancelAnimationFrame(frame);
+      moving = false;
       if (document.hidden) return;
-      if (still.matches) {
+      if (still.matches || !document.hasFocus()) {
         // A still frame: settle the look and place a few pulses on the strands.
         const goal = looks[target.current.phase];
         Object.assign(look, goal, { color: [...goal.color] });
@@ -404,8 +413,12 @@ export function Signal({ phase, scanning, className }: { phase: Phase; scanning:
         draw();
         return;
       }
+      moving = true;
       last = performance.now();
       frame = requestAnimationFrame(step);
+    };
+    restart.current = () => {
+      if (!moving) start();
     };
 
     resize();
@@ -419,15 +432,17 @@ export function Signal({ phase, scanning, className }: { phase: Phase; scanning:
     observer.observe(element);
     document.addEventListener("visibilitychange", start);
     still.addEventListener("change", start);
-    // With reduced motion the still frame is redrawn when the state changes.
-    const poll = still.matches ? window.setInterval(start, 1000) : 0;
+    window.addEventListener("focus", start);
+    window.addEventListener("blur", start);
 
     return () => {
+      restart.current = () => undefined;
+      window.removeEventListener("focus", start);
+      window.removeEventListener("blur", start);
       cancelAnimationFrame(frame);
       observer.disconnect();
       document.removeEventListener("visibilitychange", start);
       still.removeEventListener("change", start);
-      window.clearInterval(poll);
     };
   }, []);
 

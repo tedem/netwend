@@ -82,6 +82,14 @@ impl LoginItem {
         }
     }
 
+    /// Whether the system drops the item after one login, so that each
+    /// start of a route that uses the proxy settings adds it again and a clean
+    /// stop can take it away. The macOS agent stays instead: macOS tells the user about a new
+    /// login item each time one is added.
+    pub fn runs_once(&self) -> bool {
+        matches!(self.place, Place::RunOnce(_))
+    }
+
     /// Where the login item is, for messages.
     pub fn place(&self) -> String {
         match &self.place {
@@ -198,6 +206,7 @@ mod tests {
         fs::set_permissions(&reg, fs::Permissions::from_mode(0o755)).unwrap();
 
         let item = LoginItem::run_once(reg, r"C:\Program Files\Netwend\netwend.exe".into());
+        assert!(item.runs_once());
         item.remove().unwrap();
         item.install().unwrap();
         let written = fs::read_to_string(&entry).unwrap();

@@ -1,5 +1,6 @@
 mod apps;
 mod backend;
+mod cancel;
 mod check;
 mod login_item;
 mod release;
@@ -13,6 +14,8 @@ use netwend_core::encrypted_dns::{self, EncryptedDnsState};
 use netwend_core::loaded;
 use netwend_core::netinfo;
 use settings::{OnClose, Settings, SettingsStore};
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
@@ -20,7 +23,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 /// notification area, without the window.
 const HIDDEN: &str = "--hidden";
 
-/// How often the Proxy route looks for a change of network.
+/// How often a route over the system proxy looks for a change of network.
 const FOLLOW_NETWORK_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 type CommandResult = Result<Snapshot, CommandError>;
@@ -35,27 +38,37 @@ fn snapshot(backend: State<'_, Backend>) -> CommandResult {
 
 #[tauri::command(async)]
 fn start(backend: State<'_, Backend>, profile: Option<String>) -> CommandResult {
-    backend.start(profile.as_deref())
+    let snapshot = backend.start(profile.as_deref())?;
+    QUIT_FAILED.store(false, Ordering::SeqCst);
+    Ok(snapshot)
 }
 
 #[tauri::command(async)]
 fn stop(backend: State<'_, Backend>) -> CommandResult {
-    backend.stop()
+    let snapshot = backend.stop()?;
+    // Whatever kept an earlier quit from stopping the route is over.
+    QUIT_FAILED.store(false, Ordering::SeqCst);
+    Ok(snapshot)
 }
 
-#[tauri::command]
-fn use_profile(backend: State<'_, Backend>, name: String) -> CommandResult {
-    backend.use_profile(&name)
-}
-
+// These end in a snapshot, which waits for a start or a stop in progress,
+// and the app list can take seconds to read: off the window's thread too.
 #[tauri::command(async)]
 fn stored_data(backend: State<'_, Backend>) -> Vec<StoredFolder> {
     backend.stored_data()
 }
 
 #[tauri::command(async)]
-fn remove_data(backend: State<'_, Backend>) -> CommandResult {
-    backend.remove_data()
+fn remove_data(app: tauri::AppHandle, backend: State<'_, Backend>) -> CommandResult {
+    let snapshot = backend.remove_data()?;
+    // Opening at login is the one thing Netwend keeps outside its folders
+    // besides its login item: It goes with them. Best effort, as the files
+    // are gone already.
+    let launcher = app.autolaunch();
+    if launcher.is_enabled().unwrap_or(false) {
+        let _ = launcher.disable();
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command(async)]
@@ -63,24 +76,16 @@ fn installed_apps(backend: State<'_, Backend>) -> Vec<apps::InstalledApp> {
     backend.installed_apps()
 }
 
-#[tauri::command]
-fn create_profile(
-    backend: State<'_, Backend>,
-    name: String,
-    route: netwend_core::Route,
-    apps: Vec<String>,
-) -> CommandResult {
-    backend.create_profile(&name, route, &apps)
+#[tauri::command(async)]
+fn set_apps(backend: State<'_, Backend>, apps: Vec<String>) -> CommandResult {
+    backend.set_apps(&apps)
 }
 
-#[tauri::command]
-fn set_profile_apps(backend: State<'_, Backend>, name: String, apps: Vec<String>) -> CommandResult {
-    backend.set_profile_apps(&name, &apps)
-}
-
-#[tauri::command]
-fn delete_profile(backend: State<'_, Backend>, name: String) -> CommandResult {
-    backend.delete_profile(&name)
+#[tauri::command(async)]
+fn start_apps(backend: State<'_, Backend>, route: netwend_core::Route) -> CommandResult {
+    let snapshot = backend.start_apps(route)?;
+    QUIT_FAILED.store(false, Ordering::SeqCst);
+    Ok(snapshot)
 }
 
 // Checks each app's process first.
@@ -104,10 +109,10 @@ fn restart_apps_directly(backend: State<'_, Backend>) -> Vec<apps::Launched> {
     backend.restart_apps_directly()
 }
 
-// Real requests can take seconds each.
+// Real requests can take seconds each. `sites` are the ones the user added.
 #[tauri::command(async)]
-fn check_connection(backend: State<'_, Backend>) -> check::ConnectionCheck {
-    backend.check_connection()
+fn check_connection(backend: State<'_, Backend>, sites: Vec<String>) -> check::ConnectionCheck {
+    backend.check_connection(&sites)
 }
 
 // Network tests block while they wait, so they run off the main thread.
@@ -171,10 +176,22 @@ fn test_doh(name: String) -> Vec<encrypted_dns::DohResult> {
 
 /// Measures latency under load, sending each sample to the window.
 #[tauri::command(async)]
-fn load_test(on_sample: tauri::ipc::Channel<loaded::Sample>) -> loaded::LoadReport {
-    loaded::run(&loaded::LoadOptions::default(), |sample| {
+fn load_test(
+    runs: State<'_, cancel::Runs>,
+    on_sample: tauri::ipc::Channel<loaded::Sample>,
+) -> loaded::LoadReport {
+    let run = runs.begin(cancel::Kind::Load);
+    let options = loaded::LoadOptions::default();
+    loaded::run_with_cancel(&options, run.canceled(), |sample| {
         let _ = on_sample.send(sample);
     })
+}
+
+/// Ends the route trace or the load test in progress: Its command comes
+/// back with what it has so far, and "Canceled" as its error.
+#[tauri::command]
+fn cancel_run(runs: State<'_, cancel::Runs>, kind: cancel::Kind) {
+    runs.cancel(kind);
 }
 
 #[tauri::command]
@@ -221,7 +238,6 @@ fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
     launcher.is_enabled().map_err(|error| error.to_string())
 }
 
-/// Carries out the answer to "close or keep running?".
 /// The maker's website.
 const WEBSITE: &str = "https://tedem.dev";
 
@@ -332,17 +348,24 @@ fn open_in_browser(url: &str) -> Result<(), String> {
 }
 
 /// Set once the window has answered what to do with the apps that are open
-/// through the route, so the quit that follows isn't asked again.
-static QUIT_ANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// through the route, or once there is nothing to ask, so the quit that
+/// follows isn't asked again.
+static QUIT_ANSWERED: AtomicBool = AtomicBool::new(false);
 
-/// Set while the window is asking. A second quit meanwhile goes ahead, so a
-/// window that can't ask never keeps Netwend from quitting.
-static QUIT_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set while Netwend finds out whether to ask, and while the window is
+/// asking. A second quit meanwhile goes ahead, so a window that can't ask
+/// never keeps Netwend from quitting.
+static QUIT_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Set once a quit was held back because the route couldn't be stopped. The
+/// next quit goes ahead anyway: Netwend never keeps anyone from quitting.
+/// A route started or stopped since then counts anew.
+static QUIT_FAILED: AtomicBool = AtomicBool::new(false);
 
 /// The question was dismissed: The next quit asks again.
 #[tauri::command]
 fn cancel_quit() {
-    QUIT_ASKED.store(false, std::sync::atomic::Ordering::SeqCst);
+    QUIT_ASKED.store(false, Ordering::SeqCst);
 }
 
 // Waits for each app to quit.
@@ -353,29 +376,57 @@ fn quit(app: tauri::AppHandle, backend: State<'_, Backend>, restart: bool) {
         let _ = backend.stop();
         backend.restart_apps_directly();
     }
-    QUIT_ANSWERED.store(true, std::sync::atomic::Ordering::SeqCst);
+    QUIT_ANSWERED.store(true, Ordering::SeqCst);
     app.exit(0);
 }
 
-/// Whether a quit goes ahead. With apps open through the running route it
-/// waits: The window comes forward and asks about them first, since they
+/// Whether a quit goes ahead now. With apps open through the running route
+/// it waits: The window comes forward and asks about them first, since they
 /// can't connect once Netwend is gone.
+///
+/// Finding those apps reads the running processes, which takes a moment and
+/// on Windows seconds, so it happens off this thread, the window's: The quit
+/// is held back meanwhile, and asked for again once there is nothing to ask.
 fn may_quit(app: &tauri::AppHandle) -> bool {
-    if QUIT_ANSWERED.load(std::sync::atomic::Ordering::SeqCst) {
+    if QUIT_ANSWERED.load(Ordering::SeqCst) || app.get_webview_window("main").is_none() {
         return true;
     }
-    let Some(window) = app.get_webview_window("main") else {
+    if QUIT_ASKED.swap(true, Ordering::SeqCst) {
+        return true;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let names = app.state::<Backend>().apps_on_route_names();
+        let asked = !names.is_empty() && {
+            tray::show(&app);
+            app.emit("quit-requested", names).is_ok()
+        };
+        if !asked {
+            QUIT_ANSWERED.store(true, Ordering::SeqCst);
+            app.exit(0);
+        }
+    });
+    false
+}
+
+/// Stops the route before Netwend quits, and returns whether the quit goes
+/// ahead. A stop that fails holds the quit back once, with the window in
+/// front saying why (`quit-failed`), since this computer's settings may
+/// still point at a route that is about to go. The quit after that goes
+/// ahead whatever happens: What is left is put back by the next Netwend to
+/// open, or at the next login.
+fn stopped_for_quit(app: &tauri::AppHandle) -> bool {
+    if QUIT_FAILED.load(Ordering::SeqCst) {
+        return true;
+    }
+    let Err(message) = app.state::<Backend>().shut_down() else {
         return true;
     };
-    let names = app.state::<Backend>().apps_on_route_names();
-    if names.is_empty() {
-        return true;
-    }
-    if QUIT_ASKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return true;
-    }
+    QUIT_FAILED.store(true, Ordering::SeqCst);
+    // The question about open apps is settled; this is another one.
+    QUIT_ASKED.store(false, Ordering::SeqCst);
     tray::show(app);
-    window.emit("quit-requested", names).is_err()
+    app.emit("quit-failed", message).is_err()
 }
 
 #[tauri::command]
@@ -442,6 +493,7 @@ fn public_info() -> netinfo::PublicInfo {
 
 #[tauri::command(async)]
 fn path_mtu(host: String) -> netinfo::MtuReport {
+    // The core refuses a host that `ping` would read as an option.
     netinfo::path_mtu(host.trim())
 }
 
@@ -460,11 +512,14 @@ fn check_ports(host: String, ports: Vec<u16>) -> Result<Vec<netinfo::PortResult>
 /// Traces the route to `host`, sending each hop to the window as it comes.
 #[tauri::command(async)]
 fn trace_route(
+    runs: State<'_, cancel::Runs>,
     host: String,
     on_hop: tauri::ipc::Channel<netwend_core::trace::Hop>,
 ) -> netwend_core::trace::TraceReport {
     use netwend_core::trace;
-    trace::trace(host.trim(), &trace::TraceOptions::default(), |hop| {
+    let run = runs.begin(cancel::Kind::Route);
+    let options = trace::TraceOptions::default();
+    trace::trace_with_cancel(host.trim(), &options, run.canceled(), |hop| {
         let _ = on_hop.send(hop.clone());
     })
 }
@@ -496,6 +551,10 @@ pub fn run() {
         return;
     }
     let preferences = SettingsStore::open(&backend.data_dir());
+    // Once: Whoever takes Discord off the chosen apps afterwards meant to.
+    if !preferences.discord_gathered() && backend.gather_discord().is_ok() {
+        preferences.set_discord_gathered();
+    }
     tauri::Builder::default()
         // First, as it must be: A second Netwend ends here, before it sets
         // anything up. The `--restore` and `--undo` runs above never get
@@ -508,19 +567,18 @@ pub fn run() {
             }
         }))
         .manage(backend)
+        .manage(cancel::Runs::default())
         .manage(preferences)
         .invoke_handler(tauri::generate_handler![
             snapshot,
             start,
             stop,
-            use_profile,
             stored_data,
             remove_data,
             check_connection,
             installed_apps,
-            create_profile,
-            set_profile_apps,
-            delete_profile,
+            set_apps,
+            start_apps,
             launch_apps,
             apps_left_behind,
             restart_apps_directly,
@@ -545,6 +603,7 @@ pub fn run() {
             doh_providers,
             test_doh,
             load_test,
+            cancel_run,
             settings,
             set_settings,
             system_language,
@@ -579,8 +638,8 @@ pub fn run() {
             std::thread::spawn(move || {
                 let _ = handle.state::<Backend>().snapshot();
             });
-            // Proxy settings belong to a network on macOS, so the Proxy
-            // route follows the computer from one to the next.
+            // Proxy settings belong to a network on macOS, so a
+            // route over them follows the computer from one to the next.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 // The window is told once for each network that refuses.
@@ -636,11 +695,17 @@ pub fn run() {
         .expect("error while starting Netwend")
         .run(|app, event| match event {
             RunEvent::ExitRequested { code, api, .. }
-                if code != Some(tauri::RESTART_EXIT_CODE) && !may_quit(app) =>
+                if code != Some(tauri::RESTART_EXIT_CODE)
+                    && !(may_quit(app) && stopped_for_quit(app)) =>
             {
                 api.prevent_exit();
             }
-            RunEvent::Exit => app.state::<Backend>().shut_down(),
+            // Reached without the request above when the system ends
+            // Netwend, and after an update: Stop what still runs. After a
+            // stop that failed it isn't tried a third time.
+            RunEvent::Exit if !QUIT_FAILED.load(Ordering::SeqCst) => {
+                let _ = app.state::<Backend>().shut_down();
+            }
             // A click on the Dock icon, or opening the app again, brings the
             // window back.
             #[cfg(target_os = "macos")]
