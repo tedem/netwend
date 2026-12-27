@@ -41,6 +41,17 @@ The builds aren't signed yet, so the system warns the first time:
   Get-ChildItem "$env:USERPROFILE\Downloads\Netwend_*" | Unblock-File
   ```
 
+### Checking a download
+
+From the first release after 0.5.2 on, each release also has the `netwend`
+command for macOS and Windows, and a `SHA256SUMS` file with the checksum of
+every download. With the [GitHub CLI](https://cli.github.com), you can see
+that a file was built from this repository by its release workflow:
+
+```sh
+gh attestation verify <file> --repo tedem/netwend
+```
+
 ### Updates
 
 From 0.5.0 on, Netwend updates itself. It asks GitHub for a newer release when

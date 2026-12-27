@@ -119,20 +119,19 @@ After the push, the owner makes the release by hand, so that it shows who made i
 gh release create v0.6.0 --draft --verify-tag --target main --title v0.6.0 --notes-file dist/release-notes-0.6.0.md
 ```
 
-Then start `.github/workflows/release.yml` on the tag. It builds the macOS app (Apple silicon and Intel) and the Windows installers, and attaches them to that draft; without the draft, it stops with an error.
+Then start `.github/workflows/release.yml` on the tag. It builds the macOS app (Apple silicon and Intel), the Windows installers, and the `netwend` command. A second job, which alone has the update key, signs the update files and attaches everything to that draft. Without the draft, it stops with an error.
 
 ```bash
 gh workflow run release.yml --ref v0.6.0
 ```
 
-When it's done, read its log for errors and warnings, and check the downloads. `latest.json` must name the new version and have both `darwin-aarch64` and `windows-x86_64`: The app updates itself from that file, and each job adds its own part.
+When it's done, read its log for errors and warnings, and check the downloads. `latest.json` must name the new version: The app updates itself from that file, which `scripts/update-manifest.sh` writes. `SHA256SUMS` lists the checksum of each file, and `gh attestation verify <file> --repo tedem/netwend` shows that this workflow built it.
 
-The `.sig` files can go: `latest.json` holds the same signatures, and the app reads them there. Delete them, then publish the draft:
+Keep the MSI: A version installed from it updates only from the next MSI.
+
+Then publish the draft:
 
 ```bash
-gh release delete-asset v0.6.0 Netwend_0.6.0_x64-setup.exe.sig --yes
-gh release delete-asset v0.6.0 Netwend_0.6.0_x64_en-US.msi.sig --yes
-gh release delete-asset v0.6.0 Netwend_universal.app.tar.gz.sig --yes
 gh release edit v0.6.0 --draft=false --latest
 ```
 
@@ -149,4 +148,4 @@ The desktop app compares its own version with the latest published release and u
 
 The app installs an update only if it was signed with Netwend's key. The public half is `plugins.updater.pubkey` in `tauri.conf.json`. The private half and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, used only by `release.yml`. Keep a copy of both outside GitHub: Without them, installed versions can't be updated, and everyone has to download the next one by hand.
 
-Only `release.yml` signs (`tauri.release.conf.json`), so `npm run tauri build` needs no key.
+Only `release.yml` signs, in a job that builds nothing, so `npm run tauri build` needs no key.
