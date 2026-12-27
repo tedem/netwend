@@ -10,7 +10,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::dns_settings::{applescript_escape, shell_quote};
+use crate::admin::{self, AdminError, shell_quote};
+use crate::process::{self, TOOL_TIMEOUT};
 use crate::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -128,17 +129,15 @@ impl Flusher {
             Platform::MacOs => self.flush_as_admin(&commands)?,
             Platform::Windows => {
                 for command in &commands {
-                    let output = crate::process::command(command[0])
-                        .args(&command[1..])
-                        .output()
-                        .map_err(|error| {
-                            Error::Adapter(format!("can't run {}: {error}", command[0]))
-                        })?;
+                    // Windows's own tools, by their full path.
+                    let tool = process::system_tool(&format!("{}.exe", command[0]));
+                    let output =
+                        process::run(process::command(tool).args(&command[1..]), TOOL_TIMEOUT)
+                            .map_err(|error| {
+                                Error::Adapter(format!("can't run {}: {error}", command[0]))
+                            })?;
                     if !output.status.success() {
-                        return Err(Error::Adapter(format!(
-                            "{} failed; clearing the local network cache needs Netwend run as administrator",
-                            command.join(" ")
-                        )));
+                        return Err(Error::Adapter(windows_failure(command)));
                     }
                 }
             }
@@ -147,23 +146,30 @@ impl Flusher {
     }
 
     fn flush_as_admin(&self, commands: &[Vec<&str>]) -> Result<()> {
-        let script = format!(
-            "do shell script \"{}\" with prompt \"Netwend wants to clear this Mac's network caches.\" with administrator privileges",
-            applescript_escape(&shell_line(commands))
-        );
-        let output = crate::process::command(&self.osascript)
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| Error::Adapter(format!("can't ask for permission: {error}")))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let message = String::from_utf8_lossy(&output.stderr);
-        Err(if message.contains("-128") {
-            Error::Adapter("Cancelled; nothing was cleared".into())
-        } else {
-            Error::Adapter(format!("clearing caches failed: {}", message.trim()))
+        admin::run_as_admin(
+            &self.osascript,
+            &shell_line(commands),
+            "Netwend wants to clear this Mac's network caches.",
+        )
+        .map_err(|error| {
+            Error::Adapter(match error {
+                AdminError::Canceled => "Canceled; nothing was cleared".into(),
+                AdminError::Failed(why) => format!("clearing caches failed: {why}"),
+            })
         })
+    }
+}
+
+/// Why a Windows command failed, as far as its kind tells: Only clearing
+/// the local network cache needs an administrator.
+fn windows_failure(command: &[&str]) -> String {
+    if command.first() == Some(&"netsh") {
+        format!(
+            "{} failed; clearing the local network cache needs Netwend run as administrator",
+            command.join(" ")
+        )
+    } else {
+        format!("{} failed", command.join(" "))
     }
 }
 
@@ -211,6 +217,9 @@ mod tests {
         assert_eq!(list[0], ["ipconfig", "/flushdns"]);
         assert_eq!(list[1], ["netsh", "interface", "ip", "delete", "arpcache"]);
         assert_eq!(list.len(), 2);
+        // Only the one that needs an administrator says so.
+        assert_eq!(windows_failure(&list[0]), "ipconfig /flushdns failed");
+        assert!(windows_failure(&list[1]).contains("run as administrator"));
     }
 
     #[test]
@@ -228,7 +237,7 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn a_cancelled_prompt_says_nothing_was_cleared() {
+    fn a_canceled_prompt_says_nothing_was_cleared() {
         let dir = tempfile::tempdir().unwrap();
         let flusher = Flusher::with_osascript(fake_osascript(
             dir.path(),
@@ -238,7 +247,7 @@ mod tests {
         let error = flusher.flush(&[Cache::Dns]).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "network adapter failed: Cancelled; nothing was cleared"
+            "network adapter failed: Canceled; nothing was cleared"
         );
     }
 

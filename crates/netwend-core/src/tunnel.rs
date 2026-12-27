@@ -26,6 +26,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::process::{self, TOOL_TIMEOUT};
 use crate::relay::{self, Relay};
 use crate::warp_builtin::{free_port, wait_until_listening};
 
@@ -438,18 +439,14 @@ fn wireproxy_config(wireguard: &Path, port: u16) -> String {
 }
 
 fn configtest(exe: &Path, config: &Path) -> Result<(), String> {
-    let output = crate::process::command(exe)
-        .arg("-n")
-        .arg("-c")
-        .arg(config)
-        .stdin(Stdio::null())
-        .output()
+    let mut command = process::command(exe);
+    command.arg("-n").arg("-c").arg(config);
+    let output = process::run(&mut command, TOOL_TIMEOUT)
         .map_err(|error| format!("can't run wireproxy: {error}"))?;
     if output.status.success() {
         return Ok(());
     }
-    let said = String::from_utf8_lossy(&output.stderr).to_string()
-        + &String::from_utf8_lossy(&output.stdout);
+    let said = output.stderr_text() + &output.stdout_text();
     let line = said
         .lines()
         .rev()

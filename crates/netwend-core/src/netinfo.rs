@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::diag::{self, LatencyStats};
+use crate::process::{self, TOOL_TIMEOUT};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,9 +85,13 @@ pub fn network_info() -> NetworkInfo {
     info
 }
 
+/// What one of the system's tools printed, or `None` when it can't be run
+/// or doesn't answer in time.
 fn output(program: &str, args: &[&str]) -> Option<String> {
-    let output = crate::process::command(program).args(args).output().ok()?;
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    let mut command = process::command(program);
+    command.args(args);
+    let output = process::run(&mut command, TOOL_TIMEOUT).ok()?;
+    Some(output.stdout_text())
 }
 
 fn macos(info: &mut NetworkInfo) {
@@ -318,16 +323,6 @@ pub struct PingReport {
 /// Pings `host` `count` times with the system's ping: ICMP echo, which
 /// routers answer even when they open no ports.
 pub fn ping(host: &str, count: u32) -> PingReport {
-    let count_text = count.to_string();
-    let result = if cfg!(windows) {
-        crate::process::command("ping")
-            .args(["-n", &count_text, "-w", "1000", host])
-            .output()
-    } else {
-        crate::process::command("/sbin/ping")
-            .args(["-c", &count_text, "-i", "0.2", "-W", "1000", host])
-            .output()
-    };
     let mut report = PingReport {
         host: host.to_owned(),
         sent: count,
@@ -335,11 +330,27 @@ pub fn ping(host: &str, count: u32) -> PingReport {
         stats: None,
         error: None,
     };
-    match result {
+    let host = match process::host_argument(host) {
+        Ok(host) => host,
+        Err(error) => {
+            report.error = Some(error);
+            return report;
+        }
+    };
+    let count_text = count.to_string();
+    let mut command = ping_command();
+    if cfg!(windows) {
+        command.args(["-n", &count_text, "-w", "1000", host]);
+    } else {
+        command.args(["-c", &count_text, "-i", "0.2", "-W", "1000", host]);
+    }
+    // Every packet may take its whole second, and the name its time to
+    // be looked up.
+    let timeout = Duration::from_secs(u64::from(count) * 2 + 10);
+    match process::run(&mut command, timeout) {
         Ok(output) => {
-            let text = String::from_utf8_lossy(&output.stdout);
-            let errors = String::from_utf8_lossy(&output.stderr);
-            let samples = parse_ping_times(&text);
+            let errors = output.stderr_text();
+            let samples = parse_ping_times(&output.stdout_text());
             report.received = samples.len() as u32;
             report.stats = LatencyStats::from_samples(&samples);
             if samples.is_empty() {
@@ -352,9 +363,23 @@ pub fn ping(host: &str, count: u32) -> PingReport {
                 });
             }
         }
+        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+            report.error = Some("ping didn't finish in time".into());
+        }
         Err(error) => report.error = Some(format!("can't run ping: {error}")),
     }
     report
+}
+
+/// The system's ping, by its full path.
+fn ping_command() -> std::process::Command {
+    if cfg!(windows) {
+        process::command(process::system_tool("ping.exe"))
+    } else if cfg!(target_os = "macos") {
+        process::command("/sbin/ping")
+    } else {
+        process::command("ping")
+    }
 }
 
 /// Reply times from ping's output, in whatever language the system speaks:
@@ -404,6 +429,16 @@ const HEADERS: u32 = 28;
 /// Finds the largest packet that reaches `host` without being split, by
 /// pinging with "don't fragment" set and halving the gap.
 pub fn path_mtu(host: &str) -> MtuReport {
+    let host = match process::host_argument(host) {
+        Ok(host) => host,
+        Err(error) => {
+            return MtuReport {
+                host: host.to_owned(),
+                mtu: None,
+                error: Some(error),
+            };
+        }
+    };
     path_mtu_with(host, |payload| fits(host, payload) || fits(host, payload))
 }
 
@@ -440,18 +475,14 @@ pub fn path_mtu_with(host: &str, mut fits: impl FnMut(u32) -> bool) -> MtuReport
 
 fn fits(host: &str, payload: u32) -> bool {
     let size = payload.to_string();
-    let output = if cfg!(windows) {
-        crate::process::command("ping")
-            .args(["-f", "-l", &size, "-n", "1", "-w", "1000", host])
-            .output()
+    let mut command = ping_command();
+    if cfg!(windows) {
+        command.args(["-f", "-l", &size, "-n", "1", "-w", "1000", host]);
     } else {
-        crate::process::command("/sbin/ping")
-            .args(["-D", "-c", "1", "-W", "1000", "-s", &size, host])
-            .output()
-    };
-    output.is_ok_and(|output| {
-        output.status.success()
-            && !parse_ping_times(&String::from_utf8_lossy(&output.stdout)).is_empty()
+        command.args(["-D", "-c", "1", "-W", "1000", "-s", &size, host]);
+    }
+    process::run(&mut command, TOOL_TIMEOUT).is_ok_and(|output| {
+        output.status.success() && !parse_ping_times(&output.stdout_text()).is_empty()
     })
 }
 
@@ -519,18 +550,14 @@ pub struct PublicInfo {
 /// request to 1.1.1.1 over HTTPS with the system's curl, which macOS and
 /// Windows 10 and later both have; nothing about this computer is sent.
 pub fn public_info(timeout: Duration) -> PublicInfo {
-    let program = if cfg!(windows) {
-        "curl.exe"
-    } else {
-        "/usr/bin/curl"
-    };
     let seconds = timeout.as_secs().max(1).to_string();
-    let result = crate::process::command(program)
-        .args(["-s", "-m", &seconds, "https://1.1.1.1/cdn-cgi/trace"])
-        .output();
+    let mut command = process::curl();
+    command.args(["-s", "-m", &seconds, "https://1.1.1.1/cdn-cgi/trace"]);
+    // curl ends itself after `seconds`; this is for one that doesn't.
+    let result = process::run(&mut command, timeout + Duration::from_secs(5));
     match result {
         Ok(output) if output.status.success() => {
-            let mut info = parse_trace(&String::from_utf8_lossy(&output.stdout));
+            let mut info = parse_trace(&output.stdout_text());
             if info.ip.is_none() {
                 info.error = Some("Cloudflare's answer had no address in it".into());
             }
@@ -662,6 +689,15 @@ utun6: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1280
         assert_eq!(parse_ping_times(french), [9.0, 0.5]);
         // A line without a reply in it is never one, whatever it counts.
         assert!(parse_ping_times("Minimum = 0ms, Maximum = 14ms\nttl=64\n").is_empty());
+    }
+
+    #[test]
+    fn a_host_that_reads_as_an_option_is_never_pinged() {
+        let report = ping("-f", 1);
+        assert_eq!(report.received, 0);
+        assert!(report.error.unwrap().contains("isn't a host"));
+        assert!(path_mtu("-s 9999").error.unwrap().contains("isn't a host"));
+        assert!(ping("a b", 1).error.is_some());
     }
 
     #[test]

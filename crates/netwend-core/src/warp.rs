@@ -12,15 +12,14 @@
 //! built-in client ([`crate::warp_builtin`]), once the user has registered it.
 
 use std::fs;
-use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::process;
 use crate::system_proxy::SystemProxy;
 use crate::tunnel::{Exit, OwnTunnel};
 use crate::warp_builtin::Builtin;
@@ -464,47 +463,17 @@ fn json(cli: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
 
 /// Runs warp-cli and returns what it printed, or why it failed.
 fn run(cli: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = crate::process::command(cli);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("can't run warp-cli: {error}"))?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let out = thread::spawn(move || {
-        let mut text = String::new();
-        if let Some(stdout) = &mut stdout {
-            let _ = stdout.read_to_string(&mut text);
+    let mut command = process::command(cli);
+    command.args(args);
+    let output = process::run(&mut command, COMMAND_TIMEOUT).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::TimedOut {
+            "WARP didn't answer. Check the WARP app".to_owned()
+        } else {
+            format!("can't run warp-cli: {error}")
         }
-        text
-    });
-    let err = thread::spawn(move || {
-        let mut text = String::new();
-        if let Some(stderr) = &mut stderr {
-            let _ = stderr.read_to_string(&mut text);
-        }
-        text
-    });
-
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-            break status;
-        }
-        if started.elapsed() >= COMMAND_TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("WARP didn't answer. Check the WARP app".into());
-        }
-        thread::sleep(Duration::from_millis(50));
-    };
-    let out = out.join().unwrap_or_default();
-    let err = err.join().unwrap_or_default();
-    if status.success() {
+    })?;
+    let (out, err) = (output.stdout_text(), output.stderr_text());
+    if output.status.success() {
         return Ok(out.trim().to_owned());
     }
     let said = [out.trim(), err.trim()].join(" ").trim().to_owned();

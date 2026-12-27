@@ -9,7 +9,7 @@
 //! line fills even when one transfer alone wouldn't.
 
 use std::io::Write;
-use std::process::{Child, Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::diag;
+use crate::process;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,14 +96,29 @@ const PROBE_HOST: &str = "1.1.1.1";
 const DOWNLOAD_URL: &str = "https://speed.cloudflare.com/__down?bytes=25000000";
 const UPLOAD_URL: &str = "https://speed.cloudflare.com/__up";
 
+/// What [`LoadReport::error`] says when the test was canceled.
+pub const CANCELED: &str = "Canceled";
+
 /// Runs the test. `on_sample` hears each latency sample as it comes.
-pub fn run(options: &LoadOptions, mut on_sample: impl FnMut(Sample)) -> LoadReport {
+pub fn run(options: &LoadOptions, on_sample: impl FnMut(Sample)) -> LoadReport {
+    run_with_cancel(options, &AtomicBool::new(false), on_sample)
+}
+
+/// [`run`] that stops soon after `cancel` is set: The transfers are ended,
+/// and the report holds what was measured so far, with [`CANCELED`] as its
+/// error.
+pub fn run_with_cancel(
+    options: &LoadOptions,
+    cancel: &AtomicBool,
+    mut on_sample: impl FnMut(Sample),
+) -> LoadReport {
     let started = Instant::now();
+    let canceled = || cancel.load(Ordering::SeqCst);
     let mut measure = |phase: Phase, length: Duration, skip: Duration| {
         let phase_start = Instant::now();
         let mut kept = Vec::new();
         let mut lost = 0;
-        while phase_start.elapsed() < length {
+        while phase_start.elapsed() < length && !canceled() {
             let tick = Instant::now();
             let probe = diag::probe(PROBE_HOST, 443, Duration::from_secs(1));
             let sample = Sample {
@@ -126,7 +142,7 @@ pub fn run(options: &LoadOptions, mut on_sample: impl FnMut(Sample)) -> LoadRepo
 
     let (idle_samples, idle_lost) = measure(Phase::Idle, options.idle, Duration::ZERO);
     let idle = summarise(Phase::Idle, idle_samples, idle_lost, None);
-    if idle.median_ms.is_none() {
+    if idle.median_ms.is_none() || canceled() {
         return LoadReport {
             idle: idle.clone(),
             download: empty(Phase::Download),
@@ -134,7 +150,11 @@ pub fn run(options: &LoadOptions, mut on_sample: impl FnMut(Sample)) -> LoadRepo
             added_ms: None,
             grade: None,
             rpm: None,
-            error: Some("1.1.1.1 didn't answer, so there is nothing to compare against".into()),
+            error: Some(if canceled() {
+                CANCELED.into()
+            } else {
+                "1.1.1.1 didn't answer, so there is nothing to compare against".into()
+            }),
         };
     }
 
@@ -143,15 +163,32 @@ pub fn run(options: &LoadOptions, mut on_sample: impl FnMut(Sample)) -> LoadRepo
         (Phase::Download, Direction::Down),
         (Phase::Upload, Direction::Up),
     ] {
-        let load = Load::start(direction, options.streams, options.loaded);
+        if canceled() {
+            phases.push(empty(phase));
+            continue;
+        }
+        let load = Load::start(direction, options.streams, options.loaded, process::curl);
+        let phase_start = Instant::now();
         let (samples, lost) = measure(phase, options.loaded, options.ramp_up);
+        if canceled() {
+            load.stop();
+        }
         let bytes = load.finish();
-        let mbps = (bytes > 0).then(|| bytes as f64 * 8.0 / options.loaded.as_secs_f64() / 1e6);
+        let seconds = phase_start
+            .elapsed()
+            .min(options.loaded)
+            .as_secs_f64()
+            .max(0.001);
+        let mbps = (bytes > 0).then(|| bytes as f64 * 8.0 / seconds / 1e6);
         phases.push(summarise(phase, samples, lost, mbps));
     }
     let upload = phases.pop().expect("two phases");
     let download = phases.pop().expect("two phases");
-    report(idle, download, upload)
+    let mut report = report(idle, download, upload);
+    if canceled() {
+        report.error = Some(CANCELED.into());
+    }
+    report
 }
 
 fn empty(phase: Phase) -> PhaseResult {
@@ -219,15 +256,34 @@ enum Direction {
 /// Transfers that keep the line busy until their time is up.
 struct Load {
     workers: Vec<thread::JoinHandle<u64>>,
+    /// Set to end the transfers before their time.
+    stop: Arc<AtomicBool>,
 }
 
 impl Load {
-    fn start(direction: Direction, streams: usize, length: Duration) -> Load {
+    /// Starts `streams` transfers, each run by the curl `curl` gives.
+    fn start(
+        direction: Direction,
+        streams: usize,
+        length: Duration,
+        curl: fn() -> Command,
+    ) -> Load {
         let deadline = Instant::now() + length;
+        let stop = Arc::new(AtomicBool::new(false));
         let workers = (0..streams)
-            .map(|_| thread::spawn(move || transfer(direction, deadline)))
+            .filter_map(|_| {
+                let stop = Arc::clone(&stop);
+                thread::Builder::new()
+                    .spawn(move || transfer(direction, deadline, &stop, curl))
+                    .ok()
+            })
             .collect();
-        Load { workers }
+        Load { workers, stop }
+    }
+
+    /// Ends the transfers now: Each curl is stopped.
+    fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
     }
 
     /// Waits for the transfers to stop and returns the bytes they moved.
@@ -239,26 +295,24 @@ impl Load {
     }
 }
 
-fn curl() -> Command {
-    crate::process::command(if cfg!(windows) {
-        "curl.exe"
-    } else {
-        "/usr/bin/curl"
-    })
-}
-
-/// One stream: transfers again and again until `deadline`.
-fn transfer(direction: Direction, deadline: Instant) -> u64 {
+/// One stream: transfers again and again until `deadline`, or `stop`.
+fn transfer(
+    direction: Direction,
+    deadline: Instant,
+    stop: &AtomicBool,
+    curl: fn() -> Command,
+) -> u64 {
     let mut moved = 0;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        if left < Duration::from_millis(300) {
+        if left < Duration::from_millis(300) || stop.load(Ordering::SeqCst) {
             return moved;
         }
         let seconds = format!("{:.1}", left.as_secs_f64());
-        let child = match direction {
-            Direction::Down => curl()
-                .args([
+        let mut command = curl();
+        let input = match direction {
+            Direction::Down => {
+                command.args([
                     "-s",
                     "-o",
                     null(),
@@ -267,11 +321,11 @@ fn transfer(direction: Direction, deadline: Instant) -> u64 {
                     "-w",
                     "%{size_download}",
                     DOWNLOAD_URL,
-                ])
-                .stdout(Stdio::piped())
-                .spawn(),
-            Direction::Up => curl()
-                .args([
+                ]);
+                Stdio::null()
+            }
+            Direction::Up => {
+                command.args([
                     "-s",
                     "-o",
                     null(),
@@ -284,23 +338,23 @@ fn transfer(direction: Direction, deadline: Instant) -> u64 {
                     "-w",
                     "%{size_upload}",
                     UPLOAD_URL,
-                ])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn(),
+                ]);
+                Stdio::piped()
+            }
         };
-        let Ok(mut child) = child else { return moved };
-        let feeding = matches!(direction, Direction::Up).then(|| feed(&mut child));
-        let output = child.wait_with_output();
-        if let Some((stop, feeder)) = feeding {
-            stop.store(true, Ordering::Relaxed);
+        let Ok(mut running) = process::start(&mut command, input) else {
+            return moved;
+        };
+        let feeder = running.take_stdin().map(feed);
+        // curl ends itself when its time is up; the limit here is for one
+        // that doesn't.
+        let output = running.finish(Some(left + Duration::from_secs(5)), Some(stop));
+        if let Some(feeder) = feeder {
+            // Its pipe is closed once curl is gone, which ends it.
             let _ = feeder.join();
         }
         let Ok(output) = output else { return moved };
-        let bytes: u64 = String::from_utf8_lossy(&output.stdout)
-            .trim()
-            .parse()
-            .unwrap_or(0);
+        let bytes: u64 = output.stdout_text().trim().parse().unwrap_or(0);
         moved += bytes;
         if bytes == 0 {
             // The server refused or the line is down: waiting beats a busy loop.
@@ -310,21 +364,11 @@ fn transfer(direction: Direction, deadline: Instant) -> u64 {
 }
 
 /// Writes zeros into curl's input until it stops reading.
-fn feed(child: &mut Child) -> (Arc<AtomicBool>, thread::JoinHandle<()>) {
-    let stop = Arc::new(AtomicBool::new(false));
-    let mut stdin = child.stdin.take();
-    let stopped = Arc::clone(&stop);
-    let feeder = thread::spawn(move || {
+fn feed(mut stdin: ChildStdin) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
         let block = vec![0u8; 64 * 1024];
-        if let Some(stdin) = stdin.as_mut() {
-            while !stopped.load(Ordering::Relaxed) {
-                if stdin.write_all(&block).is_err() {
-                    break;
-                }
-            }
-        }
-    });
-    (stop, feeder)
+        while stdin.write_all(&block).is_ok() {}
+    })
 }
 
 fn null() -> &'static str {
@@ -334,6 +378,37 @@ fn null() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A canceled test measures nothing more and says so.
+    #[test]
+    fn a_test_canceled_before_it_began_reports_it() {
+        let report = run_with_cancel(&LoadOptions::default(), &AtomicBool::new(true), |_| {
+            panic!("nothing is measured")
+        });
+        assert_eq!(report.error.as_deref(), Some(CANCELED));
+        assert_eq!(report.idle.samples, 0);
+    }
+
+    /// Stopping the load ends every curl at once, an upload's too, which
+    /// is being fed.
+    #[cfg(unix)]
+    #[test]
+    fn stopping_the_load_ends_its_transfers() {
+        fn slow() -> Command {
+            let mut command = process::command("/bin/sh");
+            // The arguments meant for curl come after the script's name.
+            command.args(["-c", "exec sleep 60", "curl"]);
+            command
+        }
+        for direction in [Direction::Down, Direction::Up] {
+            let started = Instant::now();
+            let load = Load::start(direction, 3, Duration::from_secs(60), slow);
+            thread::sleep(Duration::from_millis(200));
+            load.stop();
+            assert_eq!(load.finish(), 0);
+            assert!(started.elapsed() < Duration::from_secs(10));
+        }
+    }
 
     #[test]
     fn grades_follow_the_rise() {

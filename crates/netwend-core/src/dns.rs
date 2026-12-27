@@ -11,6 +11,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::process::{self, TOOL_TIMEOUT};
+
 /// A public resolver Netwend can compare.
 #[derive(Debug, Clone, Copy)]
 pub struct Provider {
@@ -355,12 +357,12 @@ fn skip_name(message: &[u8], mut at: usize) -> Option<usize> {
 /// development server's, are left out.
 pub fn system_resolvers() -> Vec<IpAddr> {
     let mut found: Vec<IpAddr> = Vec::new();
-    if cfg!(target_os = "macos")
-        && let Ok(output) = crate::process::command("/usr/sbin/scutil")
-            .arg("--dns")
-            .output()
-    {
-        found = general_resolver(&String::from_utf8_lossy(&output.stdout));
+    if cfg!(target_os = "macos") {
+        let mut command = process::command("/usr/sbin/scutil");
+        command.arg("--dns");
+        if let Ok(output) = process::run(&mut command, TOOL_TIMEOUT) {
+            found = general_resolver(&output.stdout_text());
+        }
     }
     if found.is_empty()
         && let Ok(text) = std::fs::read_to_string("/etc/resolv.conf")

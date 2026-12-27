@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::process;
+
 /// Points Netwend at a usque executable, for development.
 pub const EXE_ENV: &str = "NETWEND_USQUE";
 /// Cloudflare's terms, which a registration accepts.
@@ -342,44 +344,17 @@ fn kill(pid: u32) -> Result<(), String> {
 
 /// Runs the client to completion and returns what it printed.
 fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
-    let mut command = crate::process::command(exe);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("can't run Netwend Tunnel: {error}"))?;
-    let (mut stdout, mut stderr) = (child.stdout.take(), child.stderr.take());
-    let read = |pipe: Option<&mut dyn Read>| {
-        let mut text = String::new();
-        if let Some(pipe) = pipe {
-            let _ = pipe.read_to_string(&mut text);
+    let mut command = process::command(exe);
+    command.args(args);
+    let output = process::run(&mut command, timeout).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::TimedOut {
+            "Cloudflare didn't answer the registration in time".to_owned()
+        } else {
+            format!("can't run Netwend Tunnel: {error}")
         }
-        text
-    };
-    let out = thread::spawn(move || read(stdout.as_mut().map(|pipe| pipe as &mut dyn Read)));
-    let err = thread::spawn(move || read(stderr.as_mut().map(|pipe| pipe as &mut dyn Read)));
-
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-            break status;
-        }
-        if started.elapsed() >= timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Cloudflare didn't answer the registration in time".into());
-        }
-        thread::sleep(Duration::from_millis(100));
-    };
-    let said = [
-        out.join().unwrap_or_default(),
-        err.join().unwrap_or_default(),
-    ]
-    .join("\n");
-    if status.success() {
+    })?;
+    let said = [output.stdout_text(), output.stderr_text()].join("\n");
+    if output.status.success() {
         return Ok(said);
     }
     let last = said

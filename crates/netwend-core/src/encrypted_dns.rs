@@ -14,9 +14,13 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::admin::{self, AdminError, shell_quote};
 use crate::dns::{build_query, parse_response};
-use crate::dns_settings::{applescript_escape, shell_quote};
 use crate::error::{Error, Result};
+use crate::process;
+
+/// Listing the installed profiles takes macOS a few seconds.
+const PROFILES_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The profile's identifier; its DNS payload adds the provider's id.
 pub const PROFILE_ID: &str = "com.netwend.encrypted-dns";
@@ -143,11 +147,11 @@ impl EncryptedDns {
         if !state.supported {
             return Ok(state);
         }
-        let output = crate::process::command(&self.system_profiler)
-            .args(["-json", "SPConfigurationProfileDataType"])
-            .output()
+        let mut command = process::command(&self.system_profiler);
+        command.args(["-json", "SPConfigurationProfileDataType"]);
+        let output = process::run(&mut command, PROFILES_TIMEOUT)
             .map_err(|error| Error::Adapter(format!("can't list profiles: {error}")))?;
-        state.installed = installed_provider(&String::from_utf8_lossy(&output.stdout));
+        state.installed = installed_provider(&output.stdout_text());
         if state.installed.is_some() {
             // Installed: The file has done its job.
             let _ = std::fs::remove_file(&downloaded);
@@ -173,25 +177,31 @@ impl EncryptedDns {
             path: file.clone(),
             source,
         })?;
-        let opened = crate::process::command(&self.open)
-            .arg(&file)
-            .status()
-            .map_err(|error| Error::Adapter(format!("can't open the profile: {error}")))?;
-        if !opened.success() {
+        let opened = process::run(
+            process::command(&self.open).arg(&file),
+            process::TOOL_TIMEOUT,
+        )
+        .map_err(|error| Error::Adapter(format!("can't open the profile: {error}")))?;
+        if !opened.status.success() {
             return Err(Error::Adapter("macOS didn't take the profile".into()));
         }
         // Straight to the page where it waits for approval.
-        let _ = crate::process::command(&self.open)
-            .arg("x-apple.systempreferences:com.apple.Profiles-Settings.extension")
-            .status();
+        let _ = process::run(
+            process::command(&self.open)
+                .arg("x-apple.systempreferences:com.apple.Profiles-Settings.extension"),
+            process::TOOL_TIMEOUT,
+        );
         self.state()
     }
 
     /// Removes Netwend's profile; macOS asks for an administrator's password.
     pub fn remove(&self) -> Result<EncryptedDnsState> {
         let _ = std::fs::remove_file(self.file());
-        if self.state()?.installed.is_none() {
-            return self.state();
+        // Listing the profiles is slow, so it is done once where nothing
+        // is installed.
+        let before = self.state()?;
+        if before.installed.is_none() {
+            return Ok(before);
         }
         let Some(osascript) = &self.osascript else {
             return Err(Error::Adapter("the profile is still installed".into()));
@@ -200,22 +210,17 @@ impl EncryptedDns {
             "/usr/bin/profiles remove -identifier {}",
             shell_quote(PROFILE_ID)
         );
-        let script = format!(
-            "do shell script \"{}\" with prompt \"Netwend wants to remove its encrypted DNS profile.\" with administrator privileges",
-            applescript_escape(&command)
-        );
-        let output = crate::process::command(osascript)
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| Error::Adapter(format!("can't ask for permission: {error}")))?;
-        if !output.status.success() {
-            let message = String::from_utf8_lossy(&output.stderr);
-            return Err(if message.contains("-128") {
-                Error::Adapter("Cancelled; the profile is still installed".into())
-            } else {
-                Error::Adapter(format!("removing the profile failed: {}", message.trim()))
-            });
-        }
+        admin::run_as_admin(
+            osascript,
+            &command,
+            "Netwend wants to remove its encrypted DNS profile.",
+        )
+        .map_err(|error| {
+            Error::Adapter(match error {
+                AdminError::Canceled => "Canceled; the profile is still installed".into(),
+                AdminError::Failed(why) => format!("removing the profile failed: {why}"),
+            })
+        })?;
         let state = self.state()?;
         if state.installed.is_some() {
             return Err(Error::Adapter(
@@ -382,35 +387,28 @@ fn ask(provider: &DohProvider, name: &str, timeout: Duration) -> DohResult {
             return result;
         }
     };
-    let program = if cfg!(windows) {
-        "curl.exe"
-    } else {
-        "/usr/bin/curl"
-    };
     let seconds = timeout.as_secs().max(1).to_string();
     let started = Instant::now();
-    let child = crate::process::command(program)
-        .args([
-            "-s",
-            "-m",
-            &seconds,
-            "-H",
-            "content-type: application/dns-message",
-            "-H",
-            "accept: application/dns-message",
-            "--data-binary",
-            "@-",
-            provider.url,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn();
-    let output = child.and_then(|mut child| {
-        if let Some(mut stdin) = child.stdin.take() {
+    let mut command = process::curl();
+    command.args([
+        "-s",
+        "-m",
+        &seconds,
+        "-H",
+        "content-type: application/dns-message",
+        "-H",
+        "accept: application/dns-message",
+        "--data-binary",
+        "@-",
+        provider.url,
+    ]);
+    let output = process::start(&mut command, Stdio::piped()).and_then(|mut running| {
+        if let Some(mut stdin) = running.take_stdin() {
             use std::io::Write;
             stdin.write_all(&query)?;
         }
-        child.wait_with_output()
+        // curl ends itself after `seconds`; this is for one that doesn't.
+        running.finish(Some(timeout + Duration::from_secs(5)), None)
     });
     let elapsed = started.elapsed();
     match output {
@@ -496,6 +494,24 @@ mod tests {
         );
         let calls = std::fs::read_to_string(opened).unwrap();
         assert!(calls.contains(FILE_NAME) && calls.contains("Profiles-Settings"));
+    }
+
+    /// Listing the profiles takes seconds: Removing when nothing is
+    /// installed lists them once, not twice.
+    #[test]
+    #[cfg(unix)]
+    fn removing_nothing_lists_the_profiles_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = dir.path().join("asked");
+        let open = script(dir.path(), "open", "true");
+        let profiler = script(
+            dir.path(),
+            "profiler",
+            &format!("echo x >> '{}'; echo '{{}}'", asked.display()),
+        );
+        let dns = EncryptedDns::with_tools(profiler, open, &dir.path().join("data"));
+        assert_eq!(dns.remove().unwrap().installed, None);
+        assert_eq!(std::fs::read_to_string(asked).unwrap().lines().count(), 1);
     }
 
     #[test]

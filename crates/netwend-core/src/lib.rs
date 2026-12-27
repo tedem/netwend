@@ -5,6 +5,7 @@
 //! adapters that work below the app level come later.
 
 pub mod adapter;
+mod admin;
 pub mod cache;
 pub mod config;
 pub mod diag;
