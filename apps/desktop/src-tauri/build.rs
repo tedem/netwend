@@ -35,12 +35,18 @@ fn stand_in(target: &str, name: &str, warning: &str) {
     let universal = format!("binaries/{name}-universal-apple-darwin");
     println!("cargo:rerun-if-changed={path}");
     println!("cargo:rerun-if-changed={universal}");
+    let filled = |file: &str| std::fs::metadata(file).is_ok_and(|file| file.len() > 0);
+    if filled(&path) {
+        return;
+    }
+    // Said on every build, not only the one that makes the stand-in: A
+    // release built later from the same folder would carry the empty file
+    // without a word.
+    let bundled = target.ends_with("-apple-darwin") && filled(&universal);
+    if !bundled {
+        println!("cargo:warning={warning}");
+    }
     if !Path::new(&path).exists() {
-        let bundled = target.ends_with("-apple-darwin")
-            && std::fs::metadata(&universal).is_ok_and(|file| file.len() > 0);
-        if !bundled {
-            println!("cargo:warning={warning}");
-        }
         std::fs::create_dir_all("binaries").expect("binaries folder");
         std::fs::write(&path, b"").expect("stand-in");
     }
