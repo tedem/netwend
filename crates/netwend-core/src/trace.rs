@@ -9,6 +9,10 @@
 use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, ToSocketAddrs};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
 
 use serde::Serialize;
 
@@ -56,8 +60,23 @@ impl Default for TraceOptions {
     }
 }
 
+/// What [`TraceReport::error`] says when the trace was canceled.
+pub const CANCELED: &str = "Canceled";
+
 /// Traces the route to `host`, calling `on_hop` as each hop comes in.
-pub fn trace(host: &str, options: &TraceOptions, mut on_hop: impl FnMut(&Hop)) -> TraceReport {
+pub fn trace(host: &str, options: &TraceOptions, on_hop: impl FnMut(&Hop)) -> TraceReport {
+    trace_with_cancel(host, options, &AtomicBool::new(false), on_hop)
+}
+
+/// [`trace`] that stops soon after `cancel` is set: The system's tool is
+/// ended, and the report holds the hops so far, with [`CANCELED`] as its
+/// error.
+pub fn trace_with_cancel(
+    host: &str,
+    options: &TraceOptions,
+    cancel: &AtomicBool,
+    mut on_hop: impl FnMut(&Hop),
+) -> TraceReport {
     let mut report = TraceReport {
         host: host.to_owned(),
         address: None,
@@ -82,31 +101,18 @@ pub fn trace(host: &str, options: &TraceOptions, mut on_hop: impl FnMut(&Hop)) -
         }
     };
     report.address = Some(address.to_string());
-
-    let mut command = tool(address, options);
-    let mut child = match command.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            report.error = Some(format!("Cannot run the system's traceroute: {error}"));
-            return report;
-        }
-    };
-    let mut silent = 0;
-    if let Some(stdout) = child.stdout.take() {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if let Some(hop) = parse_hop(&line) {
-                silent = if hop.address.is_none() { silent + 1 } else { 0 };
-                on_hop(&hop);
-                report.hops.push(hop);
-                if options.silent_limit > 0 && silent >= options.silent_limit {
-                    report.gave_up_after_silence = Some(silent);
-                    let _ = child.kill();
-                    break;
-                }
-            }
-        }
+    if cancel.load(Ordering::SeqCst) {
+        report.error = Some(CANCELED.to_owned());
+        return report;
     }
-    let _ = child.wait();
+
+    follow(
+        &mut tool(address, options),
+        options,
+        cancel,
+        &mut on_hop,
+        &mut report,
+    );
     let target = address.to_string();
     report.reached = report
         .hops
@@ -118,9 +124,76 @@ pub fn trace(host: &str, options: &TraceOptions, mut on_hop: impl FnMut(&Hop)) -
     report
 }
 
+/// Runs the system's tool and reads its hops into `report` as they come.
+fn follow(
+    command: &mut Command,
+    options: &TraceOptions,
+    cancel: &AtomicBool,
+    on_hop: &mut impl FnMut(&Hop),
+    report: &mut TraceReport,
+) {
+    let mut child = match command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            report.error = Some(format!("Cannot run the system's traceroute: {error}"));
+            return;
+        }
+    };
+    // The lines are read on a thread of their own, so a hop that takes its
+    // time never keeps a cancel waiting.
+    let (lines, incoming) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        thread::spawn(move || {
+            let mut stdout = BufReader::new(stdout);
+            let mut line = Vec::new();
+            while matches!(stdout.read_until(b'\n', &mut line), Ok(read) if read > 0) {
+                // Windows writes in the console's code page, so a line in
+                // the system's language may not be UTF-8. The hops are
+                // digits and addresses, which read the same either way.
+                if lines
+                    .send(String::from_utf8_lossy(&line).into_owned())
+                    .is_err()
+                {
+                    break;
+                }
+                line.clear();
+            }
+        });
+    }
+    let mut silent = 0;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            report.error = Some(CANCELED.to_owned());
+            let _ = child.kill();
+            break;
+        }
+        let line = match incoming.recv_timeout(Duration::from_millis(100)) {
+            Ok(line) => line,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
+        if let Some(hop) = parse_hop(&line) {
+            silent = if hop.address.is_none() { silent + 1 } else { 0 };
+            on_hop(&hop);
+            report.hops.push(hop);
+            if options.silent_limit > 0 && silent >= options.silent_limit {
+                report.gave_up_after_silence = Some(silent);
+                let _ = child.kill();
+                break;
+            }
+        }
+    }
+    let _ = child.wait();
+}
+
 fn tool(address: IpAddr, options: &TraceOptions) -> Command {
     if cfg!(windows) {
-        let mut command = crate::process::command("tracert");
+        let mut command = crate::process::command(crate::process::system_tool("tracert.exe"));
         command.args([
             "-d".to_owned(),
             "-h".to_owned(),
@@ -244,6 +317,111 @@ mod tests {
             None
         );
         assert_eq!(parse_hop(""), None);
+    }
+
+    #[cfg(unix)]
+    fn empty_report() -> TraceReport {
+        TraceReport {
+            host: "1.1.1.1".into(),
+            address: Some("1.1.1.1".into()),
+            hops: Vec::new(),
+            reached: false,
+            gave_up_after_silence: None,
+            error: None,
+        }
+    }
+
+    /// A stand-in for the system's tool that prints `bytes` as they are,
+    /// then does `then`.
+    #[cfg(unix)]
+    fn printing(dir: &std::path::Path, bytes: &[u8], then: &str) -> Command {
+        std::fs::write(dir.join("output"), bytes).unwrap();
+        let mut command = crate::process::command("/bin/sh");
+        command
+            .arg("-c")
+            .arg(format!("cat '{}'; {then}", dir.join("output").display()));
+        command
+    }
+
+    /// tracert on a German Windows, in the console's code page 850: "ü" is
+    /// the byte 0x81, which isn't UTF-8. Every hop is still read.
+    #[cfg(unix)]
+    #[test]
+    fn a_german_tracert_is_read_to_the_end() {
+        let output = b"\r\nRoutenverfolgung zu 1.1.1.1 \x81ber maximal 24 Hops\r\n\r\n  1    <1 ms    <1 ms    <1 ms  192.168.1.1 \r\n  2     *        *        *     Zeit\x81berschreitung der Anforderung.\r\n  3    12 ms    11 ms    13 ms  1.1.1.1 \r\n\r\nAblaufverfolgung beendet.\r\n";
+        let dir = tempfile::tempdir().unwrap();
+        let mut report = empty_report();
+        let mut seen = 0;
+        follow(
+            &mut printing(dir.path(), output, "true"),
+            &TraceOptions::default(),
+            &AtomicBool::new(false),
+            &mut |_| seen += 1,
+            &mut report,
+        );
+        assert_eq!(seen, 3);
+        assert_eq!(report.hops.len(), 3, "{report:?}");
+        assert_eq!(report.hops[0].samples_ms, [Some(0.5), Some(0.5), Some(0.5)]);
+        assert_eq!(report.hops[1].address, None);
+        assert_eq!(report.hops[2].address.as_deref(), Some("1.1.1.1"));
+        assert_eq!(report.error, None);
+    }
+
+    /// The same on a Turkish Windows, in code page 857: "ı" is 0x8d, "ş"
+    /// 0x9f, "ğ" 0xa7, "İ" 0x98.
+    #[cfg(unix)]
+    #[test]
+    fn a_turkish_tracert_is_read_to_the_end() {
+        let output = b"\r\nEn fazla 24 atlama \x81zerinden\r\n1.1.1.1 adresine giden yol izleniyor\r\n\r\n  1     1 ms    <1 ms     1 ms  192.168.1.1 \r\n  2     *        *        *     \x98stek zaman a\x9f\x8dm\x8dna u\xa7rad\x8d.\r\n  3    21 ms    20 ms    22 ms  1.1.1.1 \r\n\r\n\x98zleme tamamland\x8d.\r\n";
+        let dir = tempfile::tempdir().unwrap();
+        let mut report = empty_report();
+        follow(
+            &mut printing(dir.path(), output, "true"),
+            &TraceOptions::default(),
+            &AtomicBool::new(false),
+            &mut |_| {},
+            &mut report,
+        );
+        assert_eq!(report.hops.len(), 3, "{report:?}");
+        assert_eq!(report.hops[0].samples_ms, [Some(1.0), Some(0.5), Some(1.0)]);
+        assert_eq!(report.hops[1].samples_ms, [None, None, None]);
+        assert_eq!(
+            report.hops[2].samples_ms,
+            [Some(21.0), Some(20.0), Some(22.0)]
+        );
+        // The line that names the target is no hop, though it starts with
+        // its address.
+        assert_eq!(parse_hop("1.1.1.1 adresine giden yol izleniyor"), None);
+    }
+
+    /// A canceled trace ends its tool at once and keeps the hops so far.
+    #[cfg(unix)]
+    #[test]
+    fn a_canceled_trace_stops_and_keeps_its_hops() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut report = empty_report();
+        let started = std::time::Instant::now();
+        follow(
+            // The tool goes on for a minute after its first hop.
+            &mut printing(dir.path(), b" 1  192.168.1.1  1.2 ms\n", "exec sleep 60"),
+            &TraceOptions::default(),
+            &cancel,
+            &mut |_| cancel.store(true, Ordering::SeqCst),
+            &mut report,
+        );
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(report.hops.len(), 1);
+        assert_eq!(report.error.as_deref(), Some(CANCELED));
+
+        // Canceled before it began: nothing runs.
+        let report = trace_with_cancel(
+            "127.0.0.1",
+            &TraceOptions::default(),
+            &AtomicBool::new(true),
+            |_| panic!("no hop is read"),
+        );
+        assert_eq!(report.error.as_deref(), Some(CANCELED));
     }
 
     #[test]
