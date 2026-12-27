@@ -17,7 +17,6 @@
 
 use std::fmt;
 use std::fs;
-use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
@@ -26,6 +25,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::files;
 use crate::process::{self, TOOL_TIMEOUT};
 use crate::relay::{self, Relay};
 use crate::warp_builtin::{free_port, wait_until_listening};
@@ -318,11 +318,11 @@ impl OwnTunnel {
             wireproxy: wireproxy.as_ref().map(Child::id),
         };
         let text = serde_json::to_vec(&run).map_err(|error| error.to_string())?;
-        if let Err(error) = crate::config::write_atomic(&self.run_file, &text) {
+        if let Err(error) = files::write_private(&self.run_file, &text) {
             if let Some(child) = wireproxy.as_mut() {
                 process::stop_child(child);
             }
-            return Err(error.to_string());
+            return Err(format!("can't write {}: {error}", self.run_file.display()));
         }
         let relay = match Relay::start(upstream) {
             Ok(relay) => relay,
@@ -375,7 +375,8 @@ impl OwnTunnel {
             &self.wireproxy_config,
             wireproxy_config(&self.wireguard, port).as_bytes(),
         )?;
-        let log = fs::File::create(&self.log).map_err(|error| error.to_string())?;
+        // The log names the user's server: for this user only.
+        let log = files::create_log(&self.log).map_err(|error| error.to_string())?;
         let log_err = log.try_clone().map_err(|error| error.to_string())?;
         let mut child = crate::process::command(exe)
             .arg("-c")
@@ -406,13 +407,7 @@ impl OwnTunnel {
 
     /// The last line wireproxy wrote.
     fn log_tail(&self) -> String {
-        let text = fs::read_to_string(&self.log).unwrap_or_default();
-        text.lines()
-            .rev()
-            .find(|line| !line.trim().is_empty())
-            .unwrap_or_default()
-            .trim()
-            .to_owned()
+        files::last_line(&self.log)
     }
 }
 
@@ -472,33 +467,10 @@ fn configtest(exe: &Path, config: &Path) -> Result<(), String> {
     Err(format!("wireproxy can't use this configuration: {line}"))
 }
 
-/// Writes a file only the user can read, from the moment it exists:
-/// through a temporary file next to it, then renamed over it.
+/// Writes a file only the user can read, from the moment it exists.
 fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|error| error.to_string())?;
-    }
-    let mut tmp_name = path.file_name().unwrap_or_default().to_owned();
-    tmp_name.push(".tmp");
-    let tmp = path.with_file_name(tmp_name);
-    let _ = fs::remove_file(&tmp);
-    let written = (|| {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written.map_err(|error| format!("can't write {}: {error}", path.display()))
+    files::write_private(path, bytes)
+        .map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 
 /// The wireproxy next to Netwend's own executable, where the app bundle
@@ -673,6 +645,94 @@ mod tests {
         own.stop().unwrap();
         assert!(!own.holds());
         assert!(std::net::TcpStream::connect(address).is_err());
+    }
+
+    /// A stand-in for wireproxy named `wireproxy`, so `ps` reports it as
+    /// one: a SOCKS5 proxy that says yes to every request.
+    #[cfg(unix)]
+    fn fake_wireproxy(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let script = bin.join("wireproxy");
+        fs::write(
+            &script,
+            r#"#!/bin/sh
+[ "$1" = "-n" ] && exit 0
+port="$(sed -n 's/^BindAddress = .*://p' "$2")"
+echo "listening on $port"
+exec python3 -c '
+import socket, sys, threading
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen()
+def serve(c):
+    try:
+        c.recv(64); c.sendall(b"\x05\x00")
+        c.recv(512); c.sendall(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
+        c.recv(64)
+    except Exception: pass
+while True:
+    c, _ = s.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+' "$port" wireproxy
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    /// wireproxy is stopped and waited for by the process that started it,
+    /// its log and the record of it are private, and another process finds
+    /// it by the record.
+    #[cfg(unix)]
+    #[test]
+    fn wireproxy_starts_privately_and_leaves_nothing_behind() {
+        use std::os::unix::fs::PermissionsExt;
+        if crate::process::command("python3")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
+            return; // the fake proxy needs python3
+        }
+        let mode = |path: PathBuf| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let gone = |pid: u32| {
+            let left = crate::process::command("ps")
+                .args(["-p", &pid.to_string(), "-o", "pid="])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&left.stdout).trim().is_empty()
+        };
+        let pid_of = |dir: &Path| -> u32 {
+            let run: Run =
+                serde_json::from_slice(&fs::read(dir.join("own-tunnel.json")).unwrap()).unwrap();
+            run.wireproxy.unwrap()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let own = OwnTunnel::with_exe(Some(fake_wireproxy(dir.path())), dir.path());
+        own.save_wireguard(
+            "[Interface]\nPrivateKey = a\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = b\nEndpoint = 192.0.2.1:51820\n",
+        )
+        .unwrap();
+        assert_eq!(mode(dir.path().join("wireguard.conf")), 0o600);
+
+        let address = own.start(&Exit::Wireguard).unwrap();
+        assert_eq!(own.running(), Some(address));
+        assert_eq!(mode(dir.path().join("wireproxy.log")), 0o600);
+        assert_eq!(mode(dir.path().join("own-tunnel.json")), 0o600);
+        let pid = pid_of(dir.path());
+        own.stop().unwrap();
+        assert!(!own.holds());
+        assert!(gone(pid), "stopped and waited for");
+
+        // Another process, such as the CLI, stops it by the record.
+        own.start(&Exit::Wireguard).unwrap();
+        let pid = pid_of(dir.path());
+        let other = OwnTunnel::with_exe(None, dir.path());
+        other.stop().unwrap();
+        assert!(!crate::process::is_running_as(pid, PROCESS_NAME));
+        own.stop().unwrap();
+        assert!(gone(pid));
     }
 
     #[cfg(unix)]

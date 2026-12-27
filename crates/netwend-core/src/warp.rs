@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::files;
 use crate::process;
 use crate::system_proxy::SystemProxy;
 use crate::tunnel::{Exit, OwnTunnel};
@@ -317,8 +318,8 @@ impl Warp {
                 was_connected: self.app_status(cli)?.connected,
             };
             let text = serde_json::to_vec(&restore).map_err(|error| error.to_string())?;
-            crate::config::write_atomic(&self.restore_file, &text)
-                .map_err(|error| error.to_string())?;
+            files::write_private(&self.restore_file, &text)
+                .map_err(|error| format!("can't write {}: {error}", self.restore_file.display()))?;
         }
         let connected = self.connect_app(cli, wanted);
         if connected.is_err() {

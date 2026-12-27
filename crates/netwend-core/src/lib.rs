@@ -14,6 +14,7 @@ pub mod dns_settings;
 pub mod encrypted_dns;
 pub mod engine;
 pub mod error;
+pub mod files;
 pub mod loaded;
 pub mod mode;
 pub mod netinfo;

@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::files;
 use crate::process;
 
 /// What the client's process is called, to tell it from another program
@@ -117,7 +118,9 @@ impl Builtin {
         if !self.registered() {
             return Err("The WARP registration failed: Netwend Tunnel wrote no account".into());
         }
-        Ok(())
+        // The account holds the device's private key: for this user only.
+        files::make_private(&self.account)
+            .map_err(|error| format!("can't protect {}: {error}", self.account.display()))
     }
 
     fn held_child(&self) -> std::sync::MutexGuard<'_, Option<Child>> {
@@ -159,7 +162,8 @@ impl Builtin {
         self.stop()?;
 
         let port = free_port()?;
-        let log = fs::File::create(&self.log).map_err(|error| error.to_string())?;
+        // The log names the servers the client talks to: for this user only.
+        let log = files::create_log(&self.log).map_err(|error| error.to_string())?;
         let log_err = log.try_clone().map_err(|error| error.to_string())?;
         let mut command = crate::process::command(exe);
         command
@@ -185,10 +189,10 @@ impl Builtin {
             http: true,
         };
         let text = serde_json::to_vec(&run).map_err(|error| error.to_string())?;
-        if let Err(error) = crate::config::write_atomic(&self.run_file, &text) {
+        if let Err(error) = files::write_private(&self.run_file, &text) {
             // Without the record nothing could stop the client later.
             process::stop_child(&mut child);
-            return Err(error.to_string());
+            return Err(format!("can't write {}: {error}", self.run_file.display()));
         }
 
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
@@ -239,14 +243,14 @@ impl Builtin {
 
     /// The last line the client wrote, without its timestamp.
     fn log_tail(&self) -> String {
-        let text = fs::read_to_string(&self.log).unwrap_or_default();
-        let line = text.lines().rev().find(|line| !line.trim().is_empty());
-        line.map(|line| {
-            // usque writes `2026/12/17 15:08:28 +03 message`.
-            line.splitn(4, ' ').nth(3).unwrap_or(line).trim().to_owned()
-        })
-        .unwrap_or_default()
+        without_timestamp(&files::last_line(&self.log)).to_owned()
     }
+}
+
+/// A line of usque's without what it starts with:
+/// `2026/12/17 15:08:28 +03 message`.
+fn without_timestamp(line: &str) -> &str {
+    line.splitn(4, ' ').nth(3).unwrap_or(line).trim()
 }
 
 pub(crate) const NOT_AVAILABLE: &str = "This build of Netwend has no Netwend Tunnel";
@@ -366,7 +370,7 @@ fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
         .lines()
         .rev()
         .find(|line| !line.trim().is_empty())
-        .map(|line| line.splitn(4, ' ').nth(3).unwrap_or(line).trim().to_owned())
+        .map(|line| without_timestamp(line).to_owned())
         .unwrap_or_default();
     Err(format!("The WARP registration failed: {last}"))
 }
@@ -472,6 +476,36 @@ esac
         assert!(!builtin.registered());
     }
 
+    /// The account holds a private key, and the log names servers: Both
+    /// are for this user only, whatever the client made them.
+    #[test]
+    fn the_account_and_the_log_are_private() {
+        if crate::process::command("python3")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
+            return; // the fake proxy needs python3
+        }
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let dir = tempfile::tempdir().unwrap();
+        let builtin = Builtin::with_exe(Some(fake_usque(dir.path())), dir.path());
+        builtin.register().unwrap();
+        assert_eq!(mode(&dir.path().join("warp-account.json")), 0o600);
+
+        // An old log that anyone could read is made anew.
+        fs::write(dir.path().join("warp-builtin.log"), "old").unwrap();
+        fs::set_permissions(
+            dir.path().join("warp-builtin.log"),
+            fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+        builtin.start().unwrap();
+        assert_eq!(mode(&dir.path().join("warp-builtin.log")), 0o600);
+        assert_eq!(mode(&dir.path().join("warp-builtin.json")), 0o600);
+        builtin.stop().unwrap();
+    }
+
     /// A client this process started leaves nothing in the process table
     /// once stopped, and one that died is seen as gone.
     #[test]
@@ -516,13 +550,18 @@ esac
         }
         let dir = tempfile::tempdir().unwrap();
         let exe = fake_usque(dir.path());
-        let builtin = Builtin::with_exe(Some(exe.clone()), dir.path());
+        let mut builtin = Builtin::with_exe(Some(exe.clone()), dir.path());
         builtin.register().unwrap();
-        // A folder where the record is first written keeps it from being
+        // The record's folder takes no new files, so the record can't be
         // written.
-        fs::create_dir(dir.path().join("warp-builtin.json.tmp")).unwrap();
+        let locked = dir.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        builtin.run_file = locked.join("warp-builtin.json");
 
-        assert!(builtin.start().is_err());
+        let error = builtin.start().unwrap_err();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(error.contains("can't write"), "{error}");
         assert!(!builtin.holds());
         let processes = crate::process::command("ps")
             .args(["-axo", "command="])

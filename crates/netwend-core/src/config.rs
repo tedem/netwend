@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
@@ -237,31 +236,13 @@ impl Profile {
     }
 }
 
-/// Writes `bytes` to a temporary file next to `path`, then renames it over
-/// `path`.
+/// Writes `bytes` to `path` whole or not at all, readable by the user only:
+/// The config can hold a proxy's password. See [`crate::files::write_private`].
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let io_error = |source| Error::Io {
+    crate::files::write_private(path, bytes).map_err(|source| Error::Io {
         path: path.to_owned(),
         source,
-    };
-    let dir = path.parent().filter(|dir| !dir.as_os_str().is_empty());
-    if let Some(dir) = dir {
-        fs::create_dir_all(dir).map_err(io_error)?;
-    }
-    let mut tmp_name = path.file_name().unwrap_or_default().to_owned();
-    tmp_name.push(".tmp");
-    let tmp = path.with_file_name(tmp_name);
-
-    let written = (|| {
-        let mut file = fs::File::create(&tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written.map_err(io_error)
+    })
 }
 
 #[cfg(test)]
@@ -303,7 +284,8 @@ executable = "/Applications/Discord.app"
         let config = Config::parse(DISCORD).unwrap();
         config.save(&path).unwrap();
         assert_eq!(Config::load_or_default(&path).unwrap(), config);
-        assert!(!path.with_file_name("config.toml.tmp").exists());
+        // Nothing but the config is left in its folder.
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     }
 
     #[test]
