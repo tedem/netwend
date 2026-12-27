@@ -2,16 +2,16 @@
 //!
 //! macOS counts an app as gone once it agrees to quit, and goes on shutting
 //! down. Netwend puts the proxy settings back only after that, so a shutdown
-//! can cut it off halfway: the Proxy route's settings then still point at
-//! Netwend Tunnel when the computer starts again, and nothing that follows
+//! can cut it off halfway: The settings then still point at Netwend's proxy
+//! or Netwend Tunnel when the computer starts again, and nothing that follows
 //! them connects until Netwend opens. This login item opens Netwend with
 //! `--restore` at each login, which puts back what is left, without a window,
 //! and does nothing when nothing is.
 //!
 //! Windows ends Netwend at a shutdown without letting it put anything back.
 //! There the same is done with a `RunOnce` entry of the current user, which
-//! Windows runs at the next login and then drops, so each start of the Proxy
-//! route adds it again.
+//! Windows runs at the next login and then drops, so each start of a
+//! route that uses the proxy settings adds it again.
 
 use std::fs;
 use std::io;
@@ -59,10 +59,13 @@ impl LoginItem {
             return None;
         }
         let home = directories::BaseDirs::new()?.home_dir().to_owned();
-        Some(LoginItem::at(
-            &home.join("Library/LaunchAgents"),
-            std::env::current_exe().ok()?,
-        ))
+        let program = std::env::current_exe().ok()?;
+        // A login item for a path that is gone at the next login would
+        // restore nothing, and say nothing.
+        if translocated(&program) {
+            return None;
+        }
+        Some(LoginItem::at(&home.join("Library/LaunchAgents"), program))
     }
 
     pub fn at(agents: &Path, program: PathBuf) -> Self {
@@ -155,6 +158,16 @@ impl LoginItem {
     }
 }
 
+/// Whether macOS runs the app at `program` from a copy it made for this
+/// launch only: an app opened straight from its disk image or the Downloads
+/// folder, before it was moved to Applications. The copy's path changes with
+/// every launch.
+fn translocated(program: &Path) -> bool {
+    program
+        .components()
+        .any(|part| part.as_os_str() == "AppTranslocation")
+}
+
 /// Runs `reg` out of sight, and returns whether it succeeded.
 fn run(reg: &Path, args: &[&str]) -> io::Result<bool> {
     let output = netwend_core::process::command(reg).args(args).output()?;
@@ -195,6 +208,16 @@ mod tests {
         assert!(written.contains("RunOnce\n/v\nNetwendRestore\n"));
         item.remove().unwrap();
         assert!(!entry.exists());
+    }
+
+    #[test]
+    fn a_copy_macos_made_for_one_launch_gets_no_login_item() {
+        assert!(translocated(Path::new(
+            "/private/var/folders/ab/T/AppTranslocation/1F2E/d/Netwend.app/Contents/MacOS/netwend-desktop"
+        )));
+        assert!(!translocated(Path::new(
+            "/Applications/Netwend.app/Contents/MacOS/netwend-desktop"
+        )));
     }
 
     #[test]
