@@ -411,6 +411,12 @@ pub(crate) fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)>
     }
 }
 
+/// How long the client alone is listened to at first. One that speaks first
+/// nearly always does so at once, and is then heard without delay.
+const CLIENT_TURN: Duration = Duration::from_millis(40);
+/// How often both sides are looked at after that.
+const LOOK_EVERY: Duration = Duration::from_millis(5);
+
 /// Waits until one side of a new tunnel has something to read, and says
 /// whether it is the client. Nothing is taken off either connection. A
 /// server that speaks first, closes or fails, and a tunnel where nobody has
@@ -422,50 +428,69 @@ fn client_speaks_first(client: &TcpStream, upstream: &TcpStream) -> io::Result<b
             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
         )
     };
-    // The client gets most of each turn: It is the one whose bytes matter.
-    client.set_read_timeout(Some(Duration::from_millis(40)))?;
-    upstream.set_read_timeout(Some(Duration::from_millis(10)))?;
     let started = Instant::now();
     let mut byte = [0];
+    client.set_read_timeout(Some(CLIENT_TURN))?;
+    let mut heard = client.peek(&mut byte);
+    client.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    // From here on both are looked at without waiting: Windows can take
+    // half a second over a read that should give up after milliseconds,
+    // and the side that isn't being read would go unheard for that long.
+    client.set_nonblocking(true)?;
+    upstream.set_nonblocking(true)?;
     let client_first = loop {
-        match client.peek(&mut byte) {
+        match heard {
             Err(error) if waiting(&error) => {}
-            Err(error) => return Err(error),
-            Ok(_) => break true,
+            Err(error) => break Err(error),
+            Ok(_) => break Ok(true),
         }
         match upstream.peek(&mut byte) {
             Err(error) if waiting(&error) => {}
-            _ => break false,
+            _ => break Ok(false),
         }
         if started.elapsed() >= HANDSHAKE_TIMEOUT {
-            break false;
+            break Ok(false);
         }
+        thread::sleep(LOOK_EVERY);
+        heard = client.peek(&mut byte);
     };
-    client.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    upstream.set_read_timeout(None)?;
-    Ok(client_first)
+    client.set_nonblocking(false)?;
+    upstream.set_nonblocking(false)?;
+    client_first
 }
 
 /// Reads the client's first bytes after the tunnel opens. If they start a TLS
 /// record, keeps reading until the whole record is here, so the strategy sees
-/// the complete ClientHello.
+/// the complete ClientHello. Anything else goes on as it came: A client that
+/// opens with a few bytes and then waits for the server is never held up, and
+/// one that stops in the middle of a record is relayed with what it sent.
 fn read_first_record(client: &mut TcpStream, mut buffer: Vec<u8>) -> io::Result<Vec<u8>> {
     let mut chunk = [0; 4096];
     loop {
         let wanted = match strategy::record_len(&buffer) {
             Some(len) if len <= HELLO_LIMIT => len,
-            _ if buffer.len() < 5 => 5,
+            _ if buffer.len() < 5 && may_start_record(&buffer) => 5,
             _ => return Ok(buffer),
         };
         if buffer.len() >= wanted {
             return Ok(buffer);
         }
-        let read = client.read(&mut chunk)?;
+        let read = match client.read(&mut chunk) {
+            Ok(read) => read,
+            Err(error) if net::is_timeout(&error) => return Ok(buffer),
+            Err(error) => return Err(error),
+        };
         if read == 0 {
             return Ok(buffer);
         }
         buffer.extend_from_slice(&chunk[..read]);
     }
+}
+
+/// Whether bytes too few to tell could still be the start of a TLS
+/// handshake record: `0x16`, then version `0x03`.
+fn may_start_record(start: &[u8]) -> bool {
+    start.first().is_none_or(|kind| *kind == 0x16) && start.get(1).is_none_or(|major| *major == 3)
 }
 
 pub(crate) struct Request {
@@ -1221,6 +1246,45 @@ mod tests {
         assert!(
             Request::parse("connect example.com:443 HTTP/1.1\r\n\r\n").is_some_and(|r| r.tunnel)
         );
+    }
+
+    /// A client that opens with a few bytes and then waits for the server
+    /// is carried at once, not held until it gives up.
+    #[test]
+    fn a_short_opening_that_is_not_tls_goes_on_at_once() {
+        let (target, received) = upstream(3);
+        let (_adapter, proxy) = started(Strategy::TlsRecordSplit);
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(client, "CONNECT {target} HTTP/1.1\r\n\r\n").unwrap();
+        read_until_blank_line(&mut client);
+        let started = Instant::now();
+        client.write_all(b"hi\n").unwrap();
+        let mut answer = [0; 4];
+        client.read_exact(&mut answer).unwrap();
+        assert_eq!(&answer, b"pong");
+        assert_eq!(received.join().unwrap(), b"hi\n");
+        assert!(started.elapsed() < HANDSHAKE_TIMEOUT / 3);
+    }
+
+    /// The start of a TLS record that never ends is relayed with what
+    /// came, once the wait is over, not dropped.
+    #[test]
+    fn a_record_that_stops_short_is_relayed_as_it_came() {
+        let (mut near, mut far) = pair();
+        far.set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        near.write_all(&[0x16, 0x03, 0x01]).unwrap();
+        assert_eq!(
+            read_first_record(&mut far, Vec::new()).unwrap(),
+            [0x16, 0x03, 0x01]
+        );
+        // A whole header that promises more than comes, too.
+        near.write_all(&[0x16, 0x03, 0x01, 0x00, 0x20, 1, 2])
+            .unwrap();
+        let first = read_first_record(&mut far, Vec::new()).unwrap();
+        assert_eq!(first, [0x16, 0x03, 0x01, 0x00, 0x20, 1, 2]);
+        assert!(may_start_record(&[]) && may_start_record(&[0x16]));
+        assert!(!may_start_record(b"hi\n") && !may_start_record(&[0x16, 0x02]));
     }
 
     /// A stop whose wake-up never reaches the accept loop gives up on it
