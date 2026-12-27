@@ -12,17 +12,94 @@ use serde::{Deserialize, Serialize};
 pub enum Strategy {
     /// Re-frame the TLS ClientHello as two TLS records, cut in the middle of
     /// the server name. The bytes on the wire change, but it is still valid
-    /// TLS. The default: equipment that reassembles TCP segments before
-    /// looking still doesn't see the name in one record.
-    #[default]
+    /// TLS: Equipment that reassembles TCP segments before looking still
+    /// doesn't see the name in one record.
     TlsRecordSplit,
     /// Send the ClientHello unchanged, as two TCP segments cut in the middle
     /// of the server name. Does nothing against equipment that reassembles
     /// TCP.
     SplitSni,
+    /// [`Strategy::TlsRecordSplit`] with more cuts: before the server name
+    /// and twice inside it, four records in all.
+    TlsRecordMulti,
+    /// [`Strategy::SplitSni`] with the first piece arriving last: It is sent
+    /// so that it dies on the way, and the system sends it again after the
+    /// second one. Equipment that expects the pieces in order loses track.
+    SplitDisorder,
+    /// Two TLS records, as [`Strategy::TlsRecordSplit`] makes them, with the
+    /// first arriving last, as in [`Strategy::SplitDisorder`].
+    TlsRecordDisorder,
+    /// [`Strategy::SplitSni`] with one byte of urgent data between the
+    /// pieces. A server leaves such a byte out of what it reads; equipment
+    /// that doesn't finds a name that is wrong.
+    SplitUrgent,
+    /// Each connection goes out unchanged first. One that is cut before the
+    /// server says anything is opened again with one strategy after
+    /// another, and what worked is remembered for that host. The default.
+    #[default]
+    Auto,
 }
 
-const HANDSHAKE: u8 = 0x16;
+impl Strategy {
+    /// The strategies that reshape something, in the order
+    /// [`Strategy::Auto`] tries them. On the filtered network where they
+    /// were measured, the first and third opened every site, those that
+    /// offer only TLS 1.2 included; the second and fourth needed TLS 1.3.
+    /// Those that wait for a piece to be sent again are slower, so they come
+    /// after their quicker kin.
+    pub const ALL: [Strategy; 6] = [
+        Strategy::TlsRecordMulti,
+        Strategy::TlsRecordSplit,
+        Strategy::SplitUrgent,
+        Strategy::TlsRecordDisorder,
+        Strategy::SplitSni,
+        Strategy::SplitDisorder,
+    ];
+
+    /// The name the config uses.
+    pub fn name(self) -> &'static str {
+        match self {
+            Strategy::TlsRecordSplit => "tls-record-split",
+            Strategy::SplitSni => "split-sni",
+            Strategy::TlsRecordMulti => "tls-record-multi",
+            Strategy::SplitDisorder => "split-disorder",
+            Strategy::TlsRecordDisorder => "tls-record-disorder",
+            Strategy::SplitUrgent => "split-urgent",
+            Strategy::Auto => "auto",
+        }
+    }
+}
+
+/// How a [`Piece`] is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    Normally,
+    /// With a hop limit so low that it never arrives, so the system sends it
+    /// again once what follows is out.
+    Late,
+    /// With one more byte after it, marked as urgent, which the server
+    /// doesn't read as part of the stream.
+    WithUrgentByte,
+}
+
+/// What is written at once, as a segment of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub bytes: Vec<u8>,
+    pub sent: Sent,
+}
+
+impl Piece {
+    fn normal(bytes: impl Into<Vec<u8>>) -> Self {
+        Piece {
+            bytes: bytes.into(),
+            sent: Sent::Normally,
+        }
+    }
+}
+
+/// The first byte of a TLS handshake record.
+pub(crate) const HANDSHAKE: u8 = 0x16;
 const CLIENT_HELLO: u8 = 0x01;
 const RECORD_HEADER: usize = 5;
 const SERVER_NAME: u16 = 0;
@@ -94,29 +171,45 @@ pub fn offers_tls13(data: &[u8]) -> bool {
 }
 
 /// Splits `data`, the first bytes a client sends, into the pieces to write
-/// one at a time. Anything that isn't a ClientHello comes back untouched.
-pub fn segments(strategy: Strategy, data: &[u8]) -> Vec<Vec<u8>> {
-    if !is_client_hello(data) {
-        return vec![data.to_vec()];
+/// one at a time. Anything that isn't a ClientHello comes back untouched,
+/// and so does everything under [`Strategy::Auto`], which only decides which
+/// of the others to use.
+pub fn pieces(strategy: Strategy, data: &[u8]) -> Vec<Piece> {
+    if !is_client_hello(data) || strategy == Strategy::Auto {
+        return vec![Piece::normal(data)];
     }
     // Without a readable server name, cutting the hello in half still keeps
     // it out of a single packet.
-    let cut = sni_range(data)
-        .map(|name| name.start + name.len() / 2)
-        .unwrap_or(data.len() / 2);
+    let name = sni_range(data).unwrap_or(data.len() / 2..data.len() / 2);
+    let middle = name.start + name.len() / 2;
+    let in_two = || vec![data[..middle].to_vec(), data[middle..].to_vec()];
 
-    if strategy == Strategy::TlsRecordSplit
-        && let Some(records) = split_record(data, cut)
-    {
-        return records;
-    }
-    vec![data[..cut].to_vec(), data[cut..].to_vec()]
+    let parts = match strategy {
+        Strategy::TlsRecordSplit | Strategy::TlsRecordDisorder => {
+            split_record(data, &[middle]).unwrap_or_else(in_two)
+        }
+        Strategy::TlsRecordMulti => {
+            let third = name.len() / 3;
+            let mut cuts = vec![name.start, name.start + third, name.end - third];
+            cuts.dedup();
+            split_record(data, &cuts).unwrap_or_else(in_two)
+        }
+        _ => in_two(),
+    };
+    let mut pieces: Vec<Piece> = parts.into_iter().map(Piece::normal).collect();
+    pieces[0].sent = match strategy {
+        Strategy::SplitDisorder | Strategy::TlsRecordDisorder => Sent::Late,
+        Strategy::SplitUrgent => Sent::WithUrgentByte,
+        _ => Sent::Normally,
+    };
+    pieces
 }
 
-/// Re-frames the first record of `data` as two records cut at `cut`.
-fn split_record(data: &[u8], cut: usize) -> Option<Vec<Vec<u8>>> {
+/// Re-frames the first record of `data` as several, cut at `cuts`, which
+/// go up.
+fn split_record(data: &[u8], cuts: &[usize]) -> Option<Vec<Vec<u8>>> {
     let end = record_len(data)?;
-    if end > data.len() || cut <= RECORD_HEADER || cut >= end {
+    if end > data.len() || *cuts.first()? <= RECORD_HEADER || *cuts.last()? >= end {
         return None;
     }
     let record = |payload: &[u8]| {
@@ -126,9 +219,14 @@ fn split_record(data: &[u8], cut: usize) -> Option<Vec<Vec<u8>>> {
         out.extend_from_slice(payload);
         out
     };
-    let mut second = record(&data[cut..end]);
-    second.extend_from_slice(&data[end..]);
-    Some(vec![record(&data[RECORD_HEADER..cut]), second])
+    let mut records = Vec::new();
+    let mut start = RECORD_HEADER;
+    for cut in cuts.iter().copied().chain([end]) {
+        records.push(record(&data[start..cut]));
+        start = cut;
+    }
+    records.last_mut()?.extend_from_slice(&data[end..]);
+    Some(records)
 }
 
 struct Cursor<'a> {
@@ -195,6 +293,13 @@ mod tests {
     use super::*;
 
     const NAME: &str = "blocked.example.com";
+
+    fn segments(strategy: Strategy, data: &[u8]) -> Vec<Vec<u8>> {
+        pieces(strategy, data)
+            .into_iter()
+            .map(|piece| piece.bytes)
+            .collect()
+    }
 
     fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         haystack
@@ -269,10 +374,51 @@ mod tests {
 
     #[test]
     fn other_traffic_is_left_alone() {
-        for strategy in [Strategy::SplitSni, Strategy::TlsRecordSplit] {
+        for strategy in Strategy::ALL.into_iter().chain([Strategy::Auto]) {
             let data = b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
             assert_eq!(segments(strategy, data), vec![data.to_vec()]);
             assert_eq!(segments(strategy, b""), vec![Vec::<u8>::new()]);
+        }
+    }
+
+    /// What every strategy promises: The server reads the same handshake,
+    /// and no piece carries the whole name.
+    #[test]
+    fn every_strategy_keeps_the_handshake_and_hides_the_name() {
+        let hello = sample_client_hello(NAME);
+        for strategy in Strategy::ALL {
+            let sent = segments(strategy, &hello).concat();
+            let mut payload = Vec::new();
+            let mut rest = &sent[..];
+            while !rest.is_empty() {
+                let len = record_len(rest).unwrap();
+                payload.extend_from_slice(&rest[RECORD_HEADER..len]);
+                rest = &rest[len..];
+            }
+            assert_eq!(payload, &hello[RECORD_HEADER..], "{strategy:?}");
+            for piece in pieces(strategy, &hello) {
+                assert!(!contains(&piece.bytes, NAME.as_bytes()), "{strategy:?}");
+            }
+        }
+        assert_eq!(segments(Strategy::TlsRecordMulti, &hello).len(), 4);
+        assert_eq!(segments(Strategy::Auto, &hello), vec![hello]);
+    }
+
+    #[test]
+    fn a_very_short_name_is_split_too() {
+        for name in ["a", "ab", "t.co"] {
+            let hello = sample_client_hello(name);
+            for strategy in Strategy::ALL {
+                assert!(segments(strategy, &hello).len() >= 2, "{strategy:?} {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn names_are_the_ones_the_config_uses() {
+        for strategy in Strategy::ALL.into_iter().chain([Strategy::Auto]) {
+            let written = serde_json::to_value(strategy).unwrap();
+            assert_eq!(written, strategy.name());
         }
     }
 }

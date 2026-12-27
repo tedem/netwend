@@ -121,23 +121,34 @@ listen = "127.0.0.1:8480"     # loopback only
 
 [profiles.web]
 mode = "global"               # direct | global | application | rule-based
-strategy = "tls-record-split" # tls-record-split (default) | split-sni
+strategy = "auto"             # auto (default), or one from the table below
 ```
 
-Strategies:
+Some networks read the name of the site you open, which the first message of
+a TLS connection, the ClientHello, carries unencrypted, and cut the connection.
+A strategy changes how Netwend's proxy sends that message. The site
+reads the same message, and Netwend never decrypts anything.
 
 | Name | What it does |
 | --- | --- |
-| `tls-record-split` | Re-frames the ClientHello as two TLS records, cut inside the server name. The default |
+| `auto` | Sends the ClientHello unchanged first. When the connection is cut or stays silent, tries the others in turn, unnoticed by the app, and remembers for each site what worked until Netwend stops. The default |
+| `tls-record-multi` | Re-frames the ClientHello as several small TLS records |
+| `tls-record-split` | Re-frames the ClientHello as two TLS records, cut inside the server name |
+| `split-urgent` | Slips one extra byte, marked urgent, into the server name. The site's system leaves it out; a filter may not |
+| `tls-record-disorder` | As `tls-record-split`, with the second record arriving first |
 | `split-sni` | Sends the ClientHello unchanged as two TCP segments, cut inside the server name. Does nothing against filtering that reassembles TCP |
+| `split-disorder` | As `split-sni`, with the second segment arriving first |
+
+A config that already names a strategy keeps it.
 
 To send one app through the proxy, give it the proxy address.
 
-What was measured on one filtered network with the `proxy` profile and
-`tls-record-split`: Browsers and Discord's web app opened; the Discord desktop
-app didn't, because its updater connects without offering TLS 1.3 and got no
-reply through the proxy. For the desktop app, start the WARP profile, then
-open Discord as usual. Voice and video use UDP, which the proxy doesn't carry.
+What was measured on one filtered network, where `discord.com` is cut when
+opened directly: `tls-record-multi` and `split-urgent` opened it with TLS 1.3
+and with TLS 1.2, `tls-record-split` and `tls-record-disorder` only with
+TLS 1.3, and the other two not at all. With `auto`, Discord's addresses opened
+on the second try, the first being cut. Other networks filter in other ways.
+Voice and video use UDP, which the proxy doesn't carry.
 
 Set `NETWEND_TRACE=1` before `netwend start` to print one line per connection
 to stderr: the host, how the first bytes were sent, and byte counts. Paths and

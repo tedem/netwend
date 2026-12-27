@@ -2,6 +2,7 @@
 //! through it. It needs no drivers and no special privileges, and in exchange
 //! it only sees what an app chooses to send through a proxy: TCP, no UDP.
 
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,6 +53,8 @@ struct Listening {
 struct Shared {
     stop: AtomicBool,
     strategy: Mutex<Strategy>,
+    /// What [`Strategy::Auto`] found out so far.
+    learned: Learned,
     /// Print one line per connection step to stderr. Hosts only, never paths.
     trace: bool,
 }
@@ -134,12 +137,15 @@ impl ProxyAdapter {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             strategy: Mutex::new(policy.strategy),
+            learned: Learned::default(),
             trace: std::env::var_os(TRACE_ENV).is_some(),
         });
-        let accept_loop = thread::spawn({
-            let shared = Arc::clone(&shared);
-            move || accept(&listener, &shared)
-        });
+        let accept_loop = thread::Builder::new()
+            .spawn({
+                let shared = Arc::clone(&shared);
+                move || accept(&listener, &shared)
+            })
+            .map_err(|error| Error::Adapter(format!("can't start the proxy: {error}")))?;
         let previous = self.running.replace(Listening {
             requested: policy.proxy_listen,
             bound,
@@ -357,7 +363,11 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
                 }
             };
             let strategy = *shared.strategy.lock().unwrap();
-            let segments = strategy::segments(strategy, &first);
+            if strategy == Strategy::Auto && strategy::is_client_hello(&first) {
+                let opened = open_somehow(upstream, &request, &first, shared)?;
+                return finish(client, opened, shared, &target, started);
+            }
+            let pieces = strategy::pieces(strategy, &first);
             trace!(
                 shared,
                 "{target}: first {} bytes, client hello: {}, offers TLS 1.3: {}, server name found: {}, sent as {:?}",
@@ -365,12 +375,12 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
                 strategy::is_client_hello(&first),
                 strategy::offers_tls13(&first),
                 strategy::sni_range(&first).is_some(),
-                segments.iter().map(Vec::len).collect::<Vec<_>>()
+                pieces
+                    .iter()
+                    .map(|piece| piece.bytes.len())
+                    .collect::<Vec<_>>()
             );
-            for segment in segments {
-                upstream.write_all(&segment)?;
-                upstream.flush()?;
-            }
+            net::send_pieces(&mut upstream, &pieces)?;
         }
     } else {
         trace!(shared, "{target}: plain HTTP");
@@ -378,6 +388,17 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
         upstream.write_all(&rest)?;
     }
 
+    finish(client, upstream, shared, &target, started)
+}
+
+/// Relays the rest of a connection whose beginning has been sent.
+fn finish(
+    client: TcpStream,
+    upstream: TcpStream,
+    shared: &Shared,
+    target: &str,
+    started: Instant,
+) -> io::Result<()> {
     client.set_read_timeout(None)?;
     let (sent, received) = tunnel(client, upstream)?;
     trace!(
@@ -386,6 +407,156 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
         started.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+/// How long a server gets to say something after the ClientHello. Every
+/// working one answers within a round trip or two; equipment that filters
+/// may swallow the connection without a word.
+const ANSWER_WAIT: Duration = Duration::from_secs(4);
+/// How long looking for a way through may take before the client is told.
+const SEARCH_LIMIT: Duration = Duration::from_secs(20);
+/// How long a host that answered none of the ways is left alone: Its
+/// connections go out unchanged, without a search each time.
+const REST: Duration = Duration::from_secs(60);
+/// How many hosts are remembered.
+const LEARNED_LIMIT: usize = 4096;
+
+/// Which strategy opened which host, for [`Strategy::Auto`]. Kept in memory
+/// only: It says which sites were visited, and another network may need
+/// another strategy.
+#[derive(Default)]
+struct Learned {
+    /// Hosts that needed a strategy, and the one that worked.
+    hosts: Mutex<HashMap<String, Strategy>>,
+    /// The one that worked last, whatever the host: The same equipment
+    /// likely filters the next host too.
+    last: Mutex<Option<Strategy>>,
+    /// Hosts that answered none of the ways, and when.
+    silent: Mutex<HashMap<String, Instant>>,
+}
+
+impl Learned {
+    /// The ways to try for `host`, the likeliest first. `None` sends the
+    /// ClientHello unchanged; it comes first unless the host is known to
+    /// need more, so what isn't filtered is never touched.
+    fn ways(&self, host: &str) -> Vec<Option<Strategy>> {
+        let known = self.hosts.lock().unwrap().get(host).copied();
+        let last = *self.last.lock().unwrap();
+        let all = Strategy::ALL.into_iter().map(Some);
+        let mut ways = Vec::new();
+        for way in known
+            .map(Some)
+            .into_iter()
+            .chain([None])
+            .chain(last.map(Some))
+            .chain(all)
+        {
+            if !ways.contains(&way) {
+                ways.push(way);
+            }
+        }
+        ways
+    }
+
+    fn worked(&self, host: &str, way: Option<Strategy>) {
+        self.silent.lock().unwrap().remove(host);
+        let mut hosts = self.hosts.lock().unwrap();
+        let Some(strategy) = way else {
+            hosts.remove(host);
+            return;
+        };
+        if hosts.len() >= LEARNED_LIMIT {
+            hosts.clear();
+        }
+        hosts.insert(host.to_owned(), strategy);
+        *self.last.lock().unwrap() = Some(strategy);
+    }
+
+    /// None of the ways worked for `host`.
+    fn give_up(&self, host: &str) {
+        self.hosts.lock().unwrap().remove(host);
+        let mut silent = self.silent.lock().unwrap();
+        silent.retain(|_, since| since.elapsed() < REST);
+        if silent.len() < LEARNED_LIMIT {
+            silent.insert(host.to_owned(), Instant::now());
+        }
+    }
+
+    fn resting(&self, host: &str) -> bool {
+        let silent = self.silent.lock().unwrap();
+        silent.get(host).is_some_and(|since| since.elapsed() < REST)
+    }
+}
+
+/// Sends `hello` to the server until one way of sending it gets an answer,
+/// and returns that connection. `upstream` is a fresh connection for the
+/// first try; each further one opens its own. The client notices nothing:
+/// It has received no byte yet, and a ClientHello alone changes nothing on
+/// a server.
+fn open_somehow(
+    mut upstream: TcpStream,
+    request: &Request,
+    hello: &[u8],
+    shared: &Shared,
+) -> io::Result<TcpStream> {
+    let host = format!("{}:{}", request.host.to_ascii_lowercase(), request.port);
+    if shared.learned.resting(&host) {
+        trace!(
+            shared,
+            "{host}: nothing worked a moment ago, sent unchanged"
+        );
+        upstream.write_all(hello)?;
+        return Ok(upstream);
+    }
+    let started = Instant::now();
+    let mut fresh = Some(upstream);
+    for way in shared.learned.ways(&host) {
+        if started.elapsed() >= SEARCH_LIMIT {
+            break;
+        }
+        let name = way.map_or("unchanged", Strategy::name);
+        let stream = match fresh.take() {
+            Some(stream) => Ok(stream),
+            None => net::connect(&request.host, request.port, CONNECT_TIMEOUT)
+                .and_then(|stream| stream.set_nodelay(true).map(|()| stream)),
+        };
+        let answered = stream.and_then(|mut stream| {
+            let pieces = strategy::pieces(way.unwrap_or(Strategy::Auto), hello);
+            net::send_pieces(&mut stream, &pieces)?;
+            let first = first_byte(&stream)?;
+            // A server that found the hello broken says so with an alert.
+            // Sent unchanged, whatever it says is its own answer.
+            if way.is_some() && first != strategy::HANDSHAKE {
+                return Err(io::Error::other("the server didn't take it"));
+            }
+            Ok(stream)
+        });
+        match answered {
+            Ok(stream) => {
+                trace!(shared, "{host}: opened, sent {name}");
+                shared.learned.worked(&host, way);
+                return Ok(stream);
+            }
+            Err(error) => trace!(shared, "{host}: sent {name}: {error}"),
+        }
+    }
+    shared.learned.give_up(&host);
+    Err(io::Error::new(
+        io::ErrorKind::ConnectionReset,
+        "the server answered none of the ways",
+    ))
+}
+
+/// Waits for the server's first byte, which stays to be read.
+fn first_byte(stream: &TcpStream) -> io::Result<u8> {
+    stream.set_read_timeout(Some(ANSWER_WAIT))?;
+    let mut byte = [0];
+    let read = stream.peek(&mut byte)?;
+    stream.set_read_timeout(None)?;
+    if read == 0 {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(byte[0])
 }
 
 /// Reads up to the blank line that ends the request head. Returns the head
@@ -841,6 +1012,130 @@ mod tests {
         assert_eq!(payload, &hello[5..]);
     }
 
+    /// What a server behind a filter does with one connection.
+    #[derive(Clone, Copy)]
+    enum Act {
+        Cut,
+        Alert,
+        Answer,
+    }
+
+    /// A server that does with each connection what `act` makes of its
+    /// number, from zero, and of whether the hello came in one record.
+    /// Counts the connections.
+    fn filtered(
+        act: impl Fn(usize, bool) -> Act + Send + 'static,
+    ) -> (SocketAddr, Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = Arc::clone(&count);
+        let whole = strategy::record_len(&sample_client_hello("blocked.example.com"));
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let number = seen.fetch_add(1, Ordering::SeqCst);
+                let mut header = [0; 5];
+                stream.read_exact(&mut header).unwrap();
+                let length = usize::from(u16::from_be_bytes([header[3], header[4]])) + 5;
+                match act(number, Some(length) == whole) {
+                    Act::Cut => {}
+                    Act::Alert => stream.write_all(&[0x15, 3, 3, 0, 2, 2, 50]).unwrap(),
+                    Act::Answer => stream.write_all(&[strategy::HANDSHAKE, 3, 3]).unwrap(),
+                }
+                // Read what is left, so closing sends no reset.
+                stream.shutdown(Shutdown::Write).unwrap();
+                let _ = stream.read_to_end(&mut Vec::new());
+            }
+        });
+        (address, count)
+    }
+
+    /// What a client gets back for its hello to `target`.
+    fn hello_through(proxy: SocketAddr, target: SocketAddr) -> Vec<u8> {
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(client, "CONNECT {target} HTTP/1.1\r\n\r\n").unwrap();
+        read_until_blank_line(&mut client);
+        client
+            .write_all(&sample_client_hello("blocked.example.com"))
+            .unwrap();
+        let mut answer = Vec::new();
+        let _ = client.read_to_end(&mut answer);
+        answer
+    }
+
+    #[test]
+    fn auto_leaves_alone_what_is_not_filtered() {
+        let hello = sample_client_hello("open.example.com");
+        let (target, received) = upstream(hello.len());
+        let (_adapter, proxy) = started(Strategy::Auto);
+        let mut client = TcpStream::connect(proxy).unwrap();
+        write!(client, "CONNECT {target} HTTP/1.1\r\n\r\n").unwrap();
+        read_until_blank_line(&mut client);
+        client.write_all(&hello).unwrap();
+        let mut answer = [0; 4];
+        client.read_exact(&mut answer).unwrap();
+        assert_eq!(&answer, b"pong");
+        assert_eq!(received.join().unwrap(), hello);
+    }
+
+    #[test]
+    fn auto_finds_a_way_unnoticed_and_remembers_it() {
+        let (target, count) = filtered(|_, whole| if whole { Act::Cut } else { Act::Answer });
+        let (_adapter, proxy) = started(Strategy::Auto);
+        assert_eq!(hello_through(proxy, target), [0x16, 3, 3]);
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        // The second connection goes the way that worked at once.
+        assert_eq!(hello_through(proxy, target), [0x16, 3, 3]);
+        assert_eq!(count.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn auto_goes_on_when_the_server_refuses_a_reshaped_hello() {
+        let (target, count) = filtered(|number, _| match number {
+            0 => Act::Cut,
+            1 => Act::Alert,
+            _ => Act::Answer,
+        });
+        let (_adapter, proxy) = started(Strategy::Auto);
+        assert_eq!(hello_through(proxy, target), [0x16, 3, 3]);
+        assert_eq!(count.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn auto_passes_on_what_a_server_says_to_an_unchanged_hello() {
+        let (target, count) = filtered(|_, _| Act::Alert);
+        let (_adapter, proxy) = started(Strategy::Auto);
+        assert_eq!(hello_through(proxy, target)[0], 0x15);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn auto_searches_once_for_a_host_that_never_answers() {
+        let (target, count) = filtered(|_, _| Act::Cut);
+        let (_adapter, proxy) = started(Strategy::Auto);
+        assert!(hello_through(proxy, target).is_empty());
+        let searched = Strategy::ALL.len() + 1;
+        assert_eq!(count.load(Ordering::SeqCst), searched);
+        assert!(hello_through(proxy, target).is_empty());
+        assert_eq!(count.load(Ordering::SeqCst), searched + 1);
+    }
+
+    #[test]
+    fn what_worked_comes_first_only_where_it_is_needed() {
+        let learned = Learned::default();
+        learned.worked("a:443", Some(Strategy::SplitUrgent));
+        assert_eq!(
+            learned.ways("a:443")[..2],
+            [Some(Strategy::SplitUrgent), None]
+        );
+        let elsewhere = learned.ways("b:443");
+        assert_eq!(elsewhere[..2], [None, Some(Strategy::SplitUrgent)]);
+        assert_eq!(elsewhere.len(), Strategy::ALL.len() + 1);
+        // Another network, without a filter.
+        learned.worked("a:443", None);
+        assert_eq!(learned.ways("a:443")[0], None);
+    }
     #[test]
     fn plain_http_is_forwarded_in_origin_form() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

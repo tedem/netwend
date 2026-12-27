@@ -1,12 +1,14 @@
 //! Opening and keeping TCP connections, for the proxy and the relay.
 
-use std::io;
+use std::io::{self, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use socket2::{SockRef, TcpKeepalive};
+
+use crate::strategy::{Piece, Sent};
 
 /// How long one address gets before the next is tried alongside it. A
 /// working address answers well within this; one that swallows packets,
@@ -40,6 +42,56 @@ pub fn keep_alive(stream: &TcpStream) -> io::Result<()> {
         .with_time(KEEPALIVE_AFTER)
         .with_interval(KEEPALIVE_EVERY);
     SockRef::from(stream).set_tcp_keepalive(&keepalive)
+}
+
+/// Writes `pieces` to `stream`, each as a segment of its own; the stream
+/// must have `TCP_NODELAY` set.
+pub fn send_pieces(stream: &mut TcpStream, pieces: &[Piece]) -> io::Result<()> {
+    for piece in pieces {
+        match piece.sent {
+            Sent::Normally => stream.write_all(&piece.bytes)?,
+            Sent::Late => {
+                // One hop reaches the router and no further. Where the
+                // limit can't be set, the piece just arrives in order.
+                let usual = hop_limit(stream);
+                let lowered = usual.is_ok() && set_hop_limit(stream, 1).is_ok();
+                let written = stream.write_all(&piece.bytes);
+                if lowered {
+                    // Without this nothing would arrive any more.
+                    set_hop_limit(stream, usual?)?;
+                }
+                written?;
+            }
+            Sent::WithUrgentByte => {
+                let mut bytes = piece.bytes.clone();
+                bytes.push(b'a');
+                // The last byte sent is the urgent one, so all of them have
+                // to go at once.
+                if SockRef::from(&*stream).send_out_of_band(&bytes)? != bytes.len() {
+                    return Err(io::ErrorKind::WriteZero.into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn hop_limit(stream: &TcpStream) -> io::Result<u32> {
+    let socket = SockRef::from(stream);
+    if stream.peer_addr()?.is_ipv6() {
+        socket.unicast_hops_v6()
+    } else {
+        socket.ttl_v4()
+    }
+}
+
+fn set_hop_limit(stream: &TcpStream, hops: u32) -> io::Result<()> {
+    let socket = SockRef::from(stream);
+    if stream.peer_addr()?.is_ipv6() {
+        socket.set_unicast_hops_v6(hops)
+    } else {
+        socket.set_ttl_v4(hops)
+    }
 }
 
 /// Whether `error` is a read or write that ran out of time while the
@@ -133,6 +185,36 @@ mod tests {
         assert!(!SockRef::from(&stream).keepalive().unwrap());
         keep_alive(&stream).unwrap();
         assert!(SockRef::from(&stream).keepalive().unwrap());
+    }
+
+    /// On a real connection, so it also shows that this system takes the
+    /// hop limit and the urgent byte, and keeps that byte out of the stream.
+    #[test]
+    fn every_strategy_reaches_the_server_whole() {
+        use crate::strategy::{Strategy, pieces, sample_client_hello};
+        use std::io::Read;
+
+        let hello = sample_client_hello("blocked.example.com");
+        for strategy in Strategy::ALL {
+            let pieces = pieces(strategy, &hello);
+            let expected: Vec<u8> = pieces.iter().flat_map(|p| p.bytes.clone()).collect();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            stream.set_nodelay(true).unwrap();
+            let usual = hop_limit(&stream).unwrap();
+            let server = thread::spawn(move || {
+                let (mut peer, _) = listener.accept().unwrap();
+                peer.set_read_timeout(Some(Duration::from_secs(10)))
+                    .unwrap();
+                let mut read = Vec::new();
+                peer.read_to_end(&mut read).unwrap();
+                read
+            });
+            send_pieces(&mut stream, &pieces).unwrap();
+            assert_eq!(hop_limit(&stream).unwrap(), usual, "{strategy:?}");
+            drop(stream);
+            assert_eq!(server.join().unwrap(), expected, "{strategy:?}");
+        }
     }
 
     #[test]
