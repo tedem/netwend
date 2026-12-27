@@ -2,7 +2,7 @@
 // Turkish dictionary holds nothing the app no longer says.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { NAMED } from "../src/i18n";
@@ -38,6 +38,8 @@ const strings = new Set<string>();
 
 for (const path of sources) {
   const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  // With `/` on Windows too, as the patterns below expect.
+  const file = relative(root, path).split(sep).join("/");
   const visit = (node: ts.Node) => {
     if (ts.isStringLiteralLike(node)) strings.add(node.text);
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text in KEYED) {
@@ -45,7 +47,7 @@ for (const path of sources) {
         const argument = node.arguments[index];
         if (!argument) continue;
         const found = literals(argument);
-        const where = `${path.slice(root.length + 1)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+        const where = `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
         if (found.length === 0) dynamic.push(`${where} ${argument.getText()}`);
         for (const key of found) keys.set(key, where);
       }
