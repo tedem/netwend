@@ -7,6 +7,7 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use netwend_core::process;
 use serde::Serialize;
 
 /// An app the user can add to a profile.
@@ -79,23 +80,22 @@ pub fn installed() -> Vec<InstalledApp> {
 
 /// Lists the Start menu's shortcuts, the user's and everyone's, with the
 /// programs they open, as `[{"name":"Google Chrome","path":"C:\\...\\chrome.exe"}]`.
+///
+/// `args` is what the shortcut passes to its program: Several shortcuts can
+/// open one program, and the one that passes nothing is the program itself.
 const START_MENU: &str = r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $shell = New-Object -ComObject WScript.Shell
 $folders = @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs")
 $found = @(Get-ChildItem -Path $folders -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
-  [pscustomobject]@{ name = $_.BaseName; path = $shell.CreateShortcut($_.FullName).TargetPath }
+  $shortcut = $shell.CreateShortcut($_.FullName)
+  [pscustomobject]@{ name = $_.BaseName; path = $shortcut.TargetPath; args = $shortcut.Arguments }
 })
 ConvertTo-Json -Compress -InputObject $found"#;
 
 /// The programs the Start menu opens.
 fn start_menu_apps() -> Vec<InstalledApp> {
-    let mut command = netwend_core::process::command("powershell");
-    command.args(["-NoProfile", "-NonInteractive", "-Command", START_MENU]);
-    let Ok(output) = command.output() else {
-        return Vec::new();
-    };
     let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    shortcut_apps(&String::from_utf8_lossy(&output.stdout), &windows)
+    shortcut_apps(&printed(&mut process::powershell(START_MENU)), &windows)
         .into_iter()
         // A Squirrel app's folder: `squirrel_apps` finds its newest copy.
         .filter(|(_, path)| {
@@ -112,16 +112,27 @@ fn start_menu_apps() -> Vec<InstalledApp> {
 }
 
 /// The programs in [`START_MENU`]'s list worth offering: shortcuts to an
-/// `.exe`, without uninstallers, Windows's own tools in `windows`, and
-/// Squirrel's updater, which [`squirrel_apps`] finds the apps of.
+/// `.exe`, without uninstallers, Windows's own tools in `windows`,
+/// Squirrel's updater, which [`squirrel_apps`] finds the apps of, and the
+/// launchers browsers make for installed websites (`chrome_proxy.exe`), which
+/// would all show up as one program under a website's name. A shortcut that
+/// passes its program nothing comes before those that do, so where several
+/// open one program, the list names it after the plain one.
 fn shortcut_apps(json: &str, windows: &str) -> Vec<(String, PathBuf)> {
     let windows = format!("{}\\", windows.trim_end_matches(['\\', '/']).to_lowercase());
     #[derive(serde::Deserialize)]
     struct Shortcut {
         name: String,
         path: Option<String>,
+        #[serde(default)]
+        args: Option<String>,
     }
-    let shortcuts: Vec<Shortcut> = serde_json::from_str(json.trim()).unwrap_or_default();
+    let mut shortcuts: Vec<Shortcut> = serde_json::from_str(json.trim()).unwrap_or_default();
+    // A stable sort: Among equals the Start menu's order stays.
+    shortcuts.sort_by_key(|shortcut| {
+        let args = shortcut.args.as_deref().unwrap_or_default();
+        !args.trim().is_empty()
+    });
     shortcuts
         .into_iter()
         .filter_map(|shortcut| {
@@ -133,6 +144,7 @@ fn shortcut_apps(json: &str, windows: &str) -> Vec<(String, PathBuf)> {
             let wanted = file.ends_with(".exe")
                 && !path.to_lowercase().starts_with(&windows)
                 && file != "update.exe"
+                && !file.ends_with("_proxy.exe")
                 && !file.starts_with("unins")
                 && !["uninstall", "kaldır"]
                     .iter()
@@ -330,57 +342,153 @@ pub fn command(app: &Path, url: &str) -> Launch {
     }
 }
 
-/// The command lines of the running processes of the app at `app`.
-fn processes(app: &Path) -> Vec<String> {
-    let ps = |columns: &str| {
-        netwend_core::process::command("ps")
-            .args(["-axo", columns])
-            .output()
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-            .unwrap_or_default()
-    };
+/// Prints each running process on Windows: its id, then its command line.
+const RUNNING: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }";
+
+/// A running process: its id, and its command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Process {
+    id: String,
+    command: String,
+}
+
+/// What `ps` prints with these columns, or nothing.
+fn ps(columns: &str) -> String {
+    printed(process::command("ps").args(["-axo", columns]))
+}
+
+/// What a tool that answers at once prints, or nothing when it fails.
+fn printed(command: &mut Command) -> String {
+    process::run(command, process::TOOL_TIMEOUT)
+        .map(|output| output.stdout_text())
+        .unwrap_or_default()
+}
+
+/// Where apps keep their data on macOS, and Squirrel its updated copies.
+fn support_folder() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    directories::BaseDirs::new().map(|dirs| dirs.data_dir().to_path_buf())
+}
+
+/// The running processes of the app at `app`.
+fn processes(app: &Path) -> Vec<Process> {
     if cfg!(target_os = "macos") {
-        // Matched by bundle name, not full path: Discord, for one, runs a
-        // copy of itself from its own data folder.
-        let name = app.file_name().unwrap_or_default().to_string_lossy();
-        let inside = format!("/{name}/Contents/MacOS/");
-        // By the program alone, which `comm` gives whole: where a command
-        // line's program ends and its arguments begin can't be told.
-        let ids = ids_inside(&ps("pid=,comm="), &inside);
-        if ids.is_empty() {
-            return Vec::new();
-        }
-        return commands_of(&ps("pid=,command="), &ids);
+        let support = support_folder();
+        // An app reached through a link, as Safari is, runs from where the
+        // link leads, and a Squirrel copy is started by the app in
+        // Applications, wherever that is: Both go by the bundle's name.
+        let by_name = app.is_symlink()
+            || support
+                .as_deref()
+                .is_some_and(|support| is_squirrel_copy(app, support));
+        return processes_where(|program| runs_from(program, app, by_name, support.as_deref()));
     }
     let inside = app.display().to_string().to_lowercase();
     let lines = if cfg!(windows) {
         // `wmic` is gone from recent Windows; the command lines also show
         // whether an app was started with the proxy flag.
-        let mut command = netwend_core::process::command("powershell");
-        command.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }",
-        ]);
-        command
-            .output()
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-            .unwrap_or_default()
+        printed(&mut process::powershell(RUNNING))
     } else {
-        ps("command=")
+        ps("pid=,command=")
     };
+    started_from(&lines, &inside)
+}
+
+/// From lines of a process id and its command line: the processes whose
+/// program is, or is inside, `inside`, given in lowercase.
+fn started_from(lines: &str, inside: &str) -> Vec<Process> {
     lines
         .lines()
-        .map(str::trim)
+        .filter_map(id_and_rest)
         // Windows quotes a program path, and doesn't care about case.
-        .filter(|line| {
-            line.trim_start_matches('"')
+        .filter(|(_, command)| {
+            command
+                .trim_start_matches('"')
                 .to_lowercase()
-                .starts_with(&inside)
+                .starts_with(inside)
         })
-        .map(str::to_owned)
+        .map(|(id, command)| Process {
+            id: id.to_owned(),
+            command: command.to_owned(),
+        })
         .collect()
+}
+
+/// On macOS: the processes whose program `wanted` accepts. By the program
+/// alone, which `comm` gives whole: where a command line's program ends and
+/// its arguments begin can't be told.
+fn processes_where(wanted: impl Fn(&str) -> bool) -> Vec<Process> {
+    let ids = ids_where(&ps("pid=,comm="), wanted);
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    commands_of(&ps("pid=,command="), &ids)
+}
+
+/// Whether the process whose program is `program` belongs to the app at
+/// `app`. It does when it runs from inside that bundle. Two copies of one
+/// app in different folders are different apps, so the name alone doesn't
+/// count, except where the path can't: with `by_name`, for a copy macOS
+/// made for one launch, and for the copy of itself that an app updated by
+/// Squirrel, such as Discord, runs from its data folder in `support`.
+fn runs_from(program: &str, app: &Path, by_name: bool, support: Option<&Path>) -> bool {
+    if program.starts_with(&format!("{}/Contents/MacOS/", app.display())) {
+        return true;
+    }
+    let Some(bundle) = app.file_name() else {
+        return false;
+    };
+    if !program.contains(&format!("/{}/Contents/MacOS/", bundle.to_string_lossy())) {
+        return false;
+    }
+    by_name
+        || program.contains("/AppTranslocation/")
+        || support.is_some_and(|support| squirrel_copy(program, app, support).is_some())
+}
+
+/// The folder Squirrel keeps the updated copies of the app at `app` in: the
+/// bundle's name in lowercase without spaces, inside `support`.
+fn squirrel_folder(app: &Path, support: &Path) -> Option<PathBuf> {
+    let stem = app.file_stem()?.to_string_lossy();
+    Some(support.join(stem.to_lowercase().replace(' ', "")))
+}
+
+/// Whether `app` is itself a copy Squirrel made: `<support>/<name>/app-<version>/<Name>.app`.
+fn is_squirrel_copy(app: &Path, support: &Path) -> bool {
+    let version = app.parent();
+    version.is_some_and(|version| {
+        version
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("app-"))
+            && squirrel_folder(app, support).as_deref() == version.parent()
+    })
+}
+
+/// For a process whose program is `program`: the updated copy of the app
+/// at `app` that it runs from, if it runs from one.
+fn squirrel_copy(program: &str, app: &Path, support: &Path) -> Option<PathBuf> {
+    let versions = format!("{}/app-", squirrel_folder(app, support)?.display());
+    let bundle = format!("/{}", app.file_name()?.to_string_lossy());
+    let rest = program.strip_prefix(&versions)?;
+    let end = rest.find(&format!("{bundle}/Contents/MacOS/"))?;
+    // One folder between: the version's.
+    if rest[..end].contains('/') {
+        return None;
+    }
+    Some(PathBuf::from(format!("{versions}{}{bundle}", &rest[..end])))
+}
+
+/// The updated copy of the app at `app` that runs now, if one does. The
+/// copies can't be listed (see [`newest_copy`]), but a running one shows
+/// where it is.
+fn running_copy(app: &Path, support: &Path) -> Option<PathBuf> {
+    let programs = ps("pid=,comm=");
+    programs
+        .lines()
+        .filter_map(id_and_rest)
+        .find_map(|(_, program)| squirrel_copy(program, app, support))
 }
 
 /// A line of `ps -o pid=,...` as the process id and the rest.
@@ -389,24 +497,27 @@ fn id_and_rest(line: &str) -> Option<(&str, &str)> {
     Some((id, rest.trim()))
 }
 
-/// From `ps -axo pid=,comm=`: the ids of the processes whose program has
-/// `inside` in its path.
-fn ids_inside(programs: &str, inside: &str) -> Vec<String> {
+/// From `ps -axo pid=,comm=`: the ids of the processes whose program
+/// `wanted` accepts.
+fn ids_where(programs: &str, wanted: impl Fn(&str) -> bool) -> Vec<String> {
     programs
         .lines()
         .filter_map(id_and_rest)
-        .filter(|(_, program)| program.contains(inside))
+        .filter(|(_, program)| wanted(program))
         .map(|(id, _)| id.to_owned())
         .collect()
 }
 
-/// From `ps -axo pid=,command=`: the command lines of the processes `ids`.
-fn commands_of(commands: &str, ids: &[String]) -> Vec<String> {
+/// From `ps -axo pid=,command=`: the processes `ids`.
+fn commands_of(commands: &str, ids: &[String]) -> Vec<Process> {
     commands
         .lines()
         .filter_map(id_and_rest)
         .filter(|(id, _)| ids.iter().any(|wanted| wanted == id))
-        .map(|(_, command)| command.to_owned())
+        .map(|(id, command)| Process {
+            id: id.to_owned(),
+            command: command.to_owned(),
+        })
         .collect()
 }
 
@@ -418,10 +529,15 @@ pub fn running(app: &Path) -> bool {
 
 /// Whether the app at `app` runs with its connections going to `url`.
 fn routed(app: &Path, url: &str) -> bool {
+    carry_flag(&processes(app), url)
+}
+
+/// Whether one of `processes` was started with its connections going to
+/// `url`.
+fn carry_flag(processes: &[Process], url: &str) -> bool {
     let flag = format!("--proxy-server={url}");
-    processes(app)
-        .iter()
-        .any(|line| line.split(' ').any(|word| word == flag))
+    let mut commands = processes.iter().map(|process| &process.command);
+    commands.any(|command| command.split(' ').any(|word| word == flag))
 }
 
 /// Whether the app at `app`, or the copy of it that runs, has its
@@ -481,14 +597,26 @@ fn quit(app: &Path) -> Result<(), String> {
     let status = if cfg!(target_os = "macos") {
         let name = app.file_stem().unwrap_or_default().to_string_lossy();
         let script = format!("quit app \"{}\"", name.replace('"', ""));
-        netwend_core::process::command("osascript")
-            .args(["-e", &script])
-            .status()
+        process::command("osascript").args(["-e", &script]).status()
     } else {
-        let file = app.file_name().unwrap_or_default().to_string_lossy();
-        netwend_core::process::command("taskkill")
-            .args(["/IM", &file])
-            .status()
+        // By process, not by the program's file name: Another program of
+        // the same name, such as a second copy of a browser, stays open.
+        let ids: Vec<String> = processes(app)
+            .into_iter()
+            .map(|process| process.id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        if cfg!(windows) {
+            // Without `/F` this asks, as closing the window does.
+            let asked = ids.iter().flat_map(|id| ["/PID", id.as_str()]);
+            process::command(process::system_tool("taskkill.exe"))
+                .args(asked)
+                .status()
+        } else {
+            process::command("kill").arg("-TERM").args(&ids).status()
+        }
     };
     status.map_err(|error| error.to_string())?;
     let started = Instant::now();
@@ -510,14 +638,68 @@ pub fn copy_to_start(app: &Path) -> PathBuf {
     if cfg!(windows) {
         return newest_squirrel_copy(app).unwrap_or_else(|| app.to_owned());
     }
-    let support = if cfg!(target_os = "macos") {
-        directories::BaseDirs::new().map(|dirs| dirs.data_dir().to_path_buf())
-    } else {
-        None
+    let Some(support) = support_folder() else {
+        return app.to_owned();
     };
-    support
-        .and_then(|support| newest_copy(app, &support))
+    newest_copy(app, &support)
+        // Further ahead than is looked for, or of a version numbered some
+        // other way: The copy that runs shows where it is.
+        .or_else(|| {
+            if updates_itself(app) {
+                running_copy(app, &support)
+            } else {
+                None
+            }
+        })
         .unwrap_or_else(|| app.to_owned())
+}
+
+/// Whether the macOS app at `app` updates through Squirrel, and so may run
+/// from a copy in its data folder.
+fn updates_itself(app: &Path) -> bool {
+    app.join("Contents/Frameworks/Squirrel.framework").is_dir()
+}
+
+/// How long, and how often, a started app is watched for handing over to an
+/// updated copy of itself.
+const HANDOVER_WAIT: Duration = Duration::from_secs(60);
+const HANDOVER_EVERY: Duration = Duration::from_secs(1);
+
+/// Watches the app at `app`, just started through `url` from where it is
+/// installed, for a while. An app that updates through Squirrel checks for
+/// updates and then starts the newest copy of itself, without the proxy it
+/// was given. When no such copy was found beforehand, this is where it
+/// shows: It is then started again through `url`, as long as the route
+/// still runs. Returns at once; the watching happens out of the way.
+fn follow_handover(app: PathBuf, url: String) {
+    let Some(support) = support_folder() else {
+        return;
+    };
+    thread::spawn(move || {
+        let started = Instant::now();
+        while started.elapsed() < HANDOVER_WAIT {
+            thread::sleep(HANDOVER_EVERY);
+            let Some(copy) = running_copy(&app, &support) else {
+                continue;
+            };
+            // The copy's own processes only: The app it was started from
+            // may still be there, with the proxy.
+            let inside = format!("{}/Contents/MacOS/", copy.display());
+            let own = processes_where(|program| program.starts_with(&inside));
+            if !carry_flag(&own, &url) && listens(&url) {
+                let _ = quit(&copy).and_then(|()| spawn(&command(&copy, &url)));
+            }
+            return;
+        }
+    });
+}
+
+/// Whether the proxy at `url` still takes connections.
+fn listens(url: &str) -> bool {
+    let address = url.rsplit("://").next().unwrap_or(url);
+    address.parse().is_ok_and(|address| {
+        std::net::TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
+    })
 }
 
 /// How many versions past the installed one are looked for.
@@ -533,12 +715,7 @@ const NEWER_VERSIONS: u64 = 200;
 /// only ever adds newer ones.
 fn newest_copy(app: &Path, support: &Path) -> Option<PathBuf> {
     let bundle = app.file_name()?;
-    let stem = app
-        .file_stem()?
-        .to_string_lossy()
-        .to_lowercase()
-        .replace(' ', "");
-    let folder = support.join(stem);
+    let folder = squirrel_folder(app, support)?;
     let version = installed_version(app)?;
     let (last, front) = version.split_last()?;
     let front: Vec<String> = front.iter().map(u64::to_string).collect();
@@ -583,7 +760,13 @@ pub fn launch_all(apps: &[(String, PathBuf)], url: &str, restart: bool) -> Vec<L
                 (Outcome::OpenElsewhere, String::new())
             } else {
                 let again = running(&start);
-                match quit_if(again, &start).and_then(|()| spawn(&command(&start, url))) {
+                let opened = quit_if(again, &start).and_then(|()| spawn(&command(&start, url)));
+                // Started from where it is installed, for want of a known
+                // copy: It may yet hand over to one.
+                if opened.is_ok() && start == *path && updates_itself(path) {
+                    follow_handover(path.clone(), url.to_owned());
+                }
+                match opened {
                     Ok(()) if again => (Outcome::Restarted, String::new()),
                     Ok(()) => (Outcome::Opened, String::new()),
                     Err(error) => (Outcome::Failed, error),
@@ -695,20 +878,101 @@ mod tests {
 ";
         // A name with " -" in it; not its helper, nor an app that only
         // names it in an argument.
-        let ids = ids_inside(programs, "/Foo - Bar.app/Contents/MacOS/");
+        let app = Path::new("/Applications/Foo - Bar.app");
+        let ids = ids_where(programs, |program| runs_from(program, app, false, None));
         assert_eq!(ids, ["501"]);
-        assert_eq!(
-            commands_of(commands, &ids),
-            [
-                "/Applications/Foo - Bar.app/Contents/MacOS/Foo - Bar --proxy-server=http://127.0.0.1:9"
-            ]
-        );
+        let found = commands_of(commands, &ids);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "501");
+        assert!(carry_flag(&found, "http://127.0.0.1:9"));
+        assert!(!carry_flag(&found, "http://127.0.0.1:90"));
         // A copy that runs from the app's own data folder.
+        let support = Path::new("/Users/me/Library/Application Support");
+        let discord = Path::new("/Applications/Discord.app");
         assert_eq!(
-            ids_inside(programs, "/Discord.app/Contents/MacOS/"),
+            ids_where(programs, |program| runs_from(
+                program,
+                discord,
+                false,
+                Some(support)
+            )),
             ["1504"]
         );
-        assert!(ids_inside(programs, "/Nowhere.app/Contents/MacOS/").is_empty());
+        let nowhere = Path::new("/Applications/Nowhere.app");
+        assert!(ids_where(programs, |program| runs_from(program, nowhere, true, None)).is_empty());
+    }
+
+    #[test]
+    fn two_copies_of_one_app_are_told_apart_when_they_run() {
+        let system = "/Applications/Browser.app/Contents/MacOS/Browser";
+        let own = "/Users/me/Applications/Browser.app/Contents/MacOS/Browser";
+        let first = Path::new("/Applications/Browser.app");
+        let second = Path::new("/Users/me/Applications/Browser.app");
+        assert!(runs_from(system, first, false, None));
+        assert!(!runs_from(system, second, false, None));
+        assert!(runs_from(own, second, false, None));
+        // "/Applications/Browser.app" is also the end of the second's path.
+        assert!(!runs_from(own, first, false, None));
+
+        // An app behind a link runs from somewhere else, as Safari does.
+        let linked = "/System/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari";
+        let safari = Path::new("/Applications/Safari.app");
+        assert!(!runs_from(linked, safari, false, None));
+        assert!(runs_from(linked, safari, true, None));
+        // So does one macOS copied for a single launch.
+        let copied =
+            "/private/var/folders/x/T/AppTranslocation/9A/d/Browser.app/Contents/MacOS/Browser";
+        assert!(runs_from(copied, first, false, None));
+    }
+
+    #[test]
+    fn a_running_updated_copy_shows_where_it_is() {
+        let support = Path::new("/Users/me/Library/Application Support");
+        let app = Path::new("/Applications/Discord PTB.app");
+        let program = "/Users/me/Library/Application Support/discordptb/app-1.2.3/Discord PTB.app/Contents/MacOS/Discord PTB";
+        let copy = support.join("discordptb/app-1.2.3/Discord PTB.app");
+        assert_eq!(squirrel_copy(program, app, support), Some(copy.clone()));
+        assert!(is_squirrel_copy(&copy, support));
+        assert!(!is_squirrel_copy(app, support));
+        // Its helpers run from inside the copy, and aren't the copy.
+        let helper = "/Users/me/Library/Application Support/discordptb/app-1.2.3/Discord PTB.app/Contents/Frameworks/Discord PTB Helper.app/Contents/MacOS/Discord PTB Helper";
+        assert_eq!(squirrel_copy(helper, app, support), None);
+        // Another app's copy, and the app itself.
+        let other = "/Users/me/Library/Application Support/discord/app-1.2.3/Discord.app/Contents/MacOS/Discord";
+        assert_eq!(squirrel_copy(other, app, support), None);
+        let installed = "/Applications/Discord PTB.app/Contents/MacOS/Discord PTB";
+        assert_eq!(squirrel_copy(installed, app, support), None);
+        // The copy is told from the app that started it by the path alone.
+        assert!(runs_from(installed, &copy, true, Some(support)));
+        assert!(!installed.starts_with(&format!("{}/Contents/MacOS/", copy.display())));
+    }
+
+    #[test]
+    fn processes_elsewhere_are_found_by_their_program_with_their_ids() {
+        // Windows: an id, then the command line, quoted or not.
+        let lines = "\
+4 \r
+812 \"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --proxy-server=http://127.0.0.1:9\r
+900 C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe --type=renderer\r
+977 \"C:\\Program Files\\Google\\Chrome Beta\\Application\\chrome.exe\"\r
+";
+        let found = started_from(
+            lines,
+            &r"C:\Program Files\Google\Chrome\Application\chrome.exe".to_lowercase(),
+        );
+        let ids: Vec<_> = found.iter().map(|process| process.id.as_str()).collect();
+        // Not the beta, which has the same file name.
+        assert_eq!(ids, ["812", "900"]);
+        assert!(carry_flag(&found, "http://127.0.0.1:9"));
+    }
+
+    #[test]
+    fn a_proxy_that_is_gone_does_not_listen() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        assert!(listens(&format!("http://{address}")));
+        assert!(listens(&format!("socks5://{address}")));
+        assert!(!listens("http://not an address"));
     }
 
     #[cfg(target_os = "macos")]
@@ -813,6 +1077,19 @@ mod tests {
         assert_eq!(found[0].0, "Google Chrome");
         assert!(found[0].1.to_string_lossy().ends_with("chrome.exe"));
         assert!(shortcut_apps("not json", r"C:\Windows").is_empty());
+
+        // Several shortcuts to one program: The plain one names it. A
+        // browser's launcher for installed websites isn't offered at all.
+        let json = r#"[
+            {"name":"Work profile","path":"C:\\Apps\\browser.exe","args":"--profile=Work"},
+            {"name":"Browser","path":"C:\\Apps\\browser.exe","args":""},
+            {"name":"Some website","path":"C:\\Program Files\\Google\\Chrome\\Application\\chrome_proxy.exe","args":"--app-id=abc"}
+        ]"#;
+        let names: Vec<_> = shortcut_apps(json, r"C:\Windows")
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["Browser", "Work profile"]);
     }
 
     #[test]
