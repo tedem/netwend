@@ -112,7 +112,12 @@ impl Builtin {
         if result.is_err() || !self.registered() {
             let _ = fs::remove_file(&self.account);
         }
-        result.map(|_| ())
+        result?;
+        // A client that says it registered and wrote no account didn't.
+        if !self.registered() {
+            return Err("The WARP registration failed: Netwend Tunnel wrote no account".into());
+        }
+        Ok(())
     }
 
     fn held_child(&self) -> std::sync::MutexGuard<'_, Option<Child>> {
@@ -451,6 +456,20 @@ esac
         builtin.stop().unwrap();
         assert!(!builtin.holds());
         assert_eq!(builtin.running(), None);
+    }
+
+    /// A client that ends well without writing an account hasn't
+    /// registered, whatever it says.
+    #[test]
+    fn a_registration_that_wrote_nothing_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("usque");
+        fs::write(&exe, "#!/bin/sh\necho done\n").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        let builtin = Builtin::with_exe(Some(exe), dir.path());
+        let error = builtin.register().unwrap_err();
+        assert!(error.contains("wrote no account"), "{error}");
+        assert!(!builtin.registered());
     }
 
     /// A client this process started leaves nothing in the process table
