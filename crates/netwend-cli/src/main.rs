@@ -13,7 +13,7 @@ use netwend_core::dns_settings::{DnsSettings, DnsState, PRESETS};
 use netwend_core::encrypted_dns::{self, EncryptedDns};
 use netwend_core::loaded;
 use netwend_core::netinfo;
-use netwend_core::store::{Paths, live_state, load_state, save_state};
+use netwend_core::store::{Paths, begin_start, live_state, load_state, save_state};
 use netwend_core::trace::{self, Hop, TraceOptions};
 use netwend_core::tunnel::{Exit, Provider};
 use netwend_core::warp::Warp;
@@ -207,6 +207,16 @@ enum EncryptedCommand {
     Remove,
 }
 
+/// Tells the user what went differently than asked, such as a record of
+/// what to put back that couldn't be read: on the error stream, so output
+/// that is read by a program stays as it is.
+fn warn(warnings: Vec<String>) {
+    for warning in warnings {
+        eprintln!("netwend: warning: {warning}");
+    }
+}
+
+/// The caches `netwend flush` clears for its flags: the DNS cache unless
 /// Exit code when a network test ran but couldn't reach its target.
 const UNREACHABLE: u8 = 7;
 
@@ -261,12 +271,21 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 move || interrupted.store(true, Ordering::SeqCst)
             });
             let interrupted = || interrupted.load(Ordering::SeqCst);
-            let state = engine.start(&config, profile.as_deref())?.clone();
+            // Says that a start is in progress until its state is saved: An
+            // open Netwend that looked in between would take what this has
+            // changed so far for what a crash left behind, and undo it.
+            let starting = begin_start(data_dir)?;
+            let started = engine.start(&config, profile.as_deref()).cloned();
+            warn(engine.adapter().take_warnings());
+            let state = started?;
             save_state(&paths.state, &state)?;
+            drop(starting);
             // Asked to end while it was starting: Nothing stays on.
             if interrupted() {
                 save_state(&paths.state, &EngineState::Stopped)?;
-                engine.stop()?;
+                let stopped = engine.stop().map(drop);
+                warn(engine.adapter().take_warnings());
+                stopped?;
                 println!("Stopped. Connections are direct.");
                 return Ok(ExitCode::SUCCESS);
             }
@@ -367,7 +386,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 save_state(&paths.state, &now)?;
             }
             if now == EngineState::Stopped {
-                engine.stop()?;
+                let stopped = engine.stop().map(drop);
+                warn(engine.adapter().take_warnings());
+                stopped?;
                 println!("Stopped. Connections are direct.");
             } else {
                 // Another profile took over: Close this proxy and leave
@@ -383,8 +404,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             if warp.has_pending_restore() {
                 let builtin = warp.builtin().holds() || warp.own().holds();
                 let everything = warp.tunnels_everything();
-                warp.turn_off().map_err(netwend_core::Error::Adapter)?;
-                if everything {
+                let stopped = warp.turn_off();
+                warn(warp.take_warnings());
+                stopped.map_err(netwend_core::Error::Adapter)?;
+                if everything && !builtin {
+                    println!("The proxy settings are back.");
+                } else if everything {
                     println!("Netwend Tunnel has stopped and the proxy settings are back.");
                 } else if builtin {
                     println!("Netwend Tunnel has stopped.");
@@ -795,6 +820,9 @@ fn print_dns_state(state: &DnsState) {
             "Changed by Netwend; `netwend dns restore` puts back {} on {}",
             before, saved.service
         );
+    }
+    if let Some(warning) = &state.warning {
+        eprintln!("netwend: warning: {warning}");
     }
 }
 

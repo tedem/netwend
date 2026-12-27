@@ -362,6 +362,10 @@ Netwend writes only to its own folders:
   Proxy route adds an entry named `NetwendRestore` to the current user's
   `RunOnce` registry key, which Windows drops at the next login.
 
+`netwend.lock` and `starting.lock` there keep the app and the CLI from changing
+the same setting at once. An undo record that can't be read is kept as
+`<name>.unreadable`, and Netwend says what to check by hand.
+
 It changes system settings only when you ask: the DNS servers, and the proxy
 settings while the Proxy route is on, each recorded and put back. The WARP
 profile changes WARP's own settings and puts them back.

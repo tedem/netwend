@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::admin::{self, AdminError};
+use crate::files::{self, Lock};
 use crate::netservice::{self, Tools};
 use crate::{Error, Result};
 
@@ -80,6 +81,10 @@ pub struct DnsState {
     pub servers: Vec<String>,
     /// What "Restore" puts back, while a change of Netwend's is in place.
     pub saved: Option<SavedDns>,
+    /// What the user should hear about this call: that Netwend's record of
+    /// the servers from before couldn't be read, so they can't be put back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 pub struct DnsSettings {
@@ -87,6 +92,8 @@ pub struct DnsSettings {
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
     restore_path: PathBuf,
+    /// Where the lock that guards the record is.
+    data_dir: PathBuf,
 }
 
 impl DnsSettings {
@@ -95,6 +102,7 @@ impl DnsSettings {
             tools: Tools::system(),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
             restore_path: data_dir.join(RESTORE_FILE),
+            data_dir: data_dir.to_owned(),
         }
     }
 
@@ -104,6 +112,7 @@ impl DnsSettings {
             tools: Tools::stand_ins(networksetup, route),
             osascript: None,
             restore_path: data_dir.join(RESTORE_FILE),
+            data_dir: data_dir.to_owned(),
         }
     }
 
@@ -129,6 +138,7 @@ impl DnsSettings {
                 service: None,
                 servers: Vec::new(),
                 saved: None,
+                warning: None,
             });
         }
         let service = self.active_service()?;
@@ -138,7 +148,32 @@ impl DnsSettings {
             service: Some(service),
             servers,
             saved: self.saved(),
+            warning: None,
         })
+    }
+
+    fn lock(&self) -> Result<Lock> {
+        files::lock_records(&self.data_dir).map_err(|source| Error::Io {
+            path: self.data_dir.clone(),
+            source,
+        })
+    }
+
+    /// Moves a record that is there but can't be read out of the way, and
+    /// returns what to tell the user. `None` when there is no such record.
+    fn set_unreadable_aside(&self) -> Result<Option<String>> {
+        if self.saved().is_some() || !self.restore_path.exists() {
+            return Ok(None);
+        }
+        let aside = files::set_aside(&self.restore_path).map_err(|source| Error::Io {
+            path: self.restore_path.clone(),
+            source,
+        })?;
+        let lost = "Netwend's record of the DNS servers from before couldn't be read, so they can't be put back: Set them yourself, or choose Automatic";
+        Ok(Some(match aside {
+            Some(aside) => format!("{lost}. The record is kept as {}", aside.display()),
+            None => lost.to_owned(),
+        }))
     }
 
     /// Sets the active service's DNS servers; an empty list goes back to the
@@ -148,7 +183,14 @@ impl DnsSettings {
         if servers.len() > 4 {
             return Err(Error::InvalidConfig("at most four DNS servers".into()));
         }
+        // From reading the record to writing it nothing else may change
+        // it: The CLI and the app share it.
+        let _lock = self.lock()?;
         let service = self.active_service()?;
+        // A record that can't be read says nothing about what was there.
+        // It is kept aside, and the servers in place now are the ones this
+        // change records.
+        let warning = self.set_unreadable_aside()?;
         // A change made on another network is put back first: The record
         // holds one service, and the screen shows the active one.
         if let Some(saved) = self.saved()
@@ -173,19 +215,25 @@ impl DnsSettings {
             }
             return Err(error);
         }
-        self.state()
+        Ok(DnsState {
+            warning,
+            ..self.state()?
+        })
     }
 
     /// Puts back what the service had before Netwend's first change.
     pub fn restore(&self) -> Result<DnsState> {
         self.ensure_supported()?;
+        let _lock = self.lock()?;
         let Some(saved) = self.saved() else {
             // A record that can't be read says nothing about what was
-            // there: It is dropped, and the servers stay as they are.
-            if self.restore_path.exists() {
-                self.remove_saved()?;
-            }
-            return self.state();
+            // there: The servers stay as they are, the record is kept
+            // aside, and the caller hears of it.
+            let warning = self.set_unreadable_aside()?;
+            return Ok(DnsState {
+                warning,
+                ..self.state()?
+            });
         };
         self.put_back(&saved)?;
         self.remove_saved()?;
@@ -436,12 +484,21 @@ esac
         assert!(!settings.restore_pending());
         assert_eq!(settings.state().unwrap().saved, None);
 
-        assert_eq!(settings.restore().unwrap().servers, ["1.1.1.1"]);
+        // Restore changes nothing, says why, and keeps the record aside.
+        let restored = settings.restore().unwrap();
+        assert_eq!(restored.servers, ["1.1.1.1"]);
+        let warning = restored.warning.expect("the caller hears of it");
+        assert!(warning.contains("couldn't be read"), "{warning}");
         assert!(!dir.path().join(RESTORE_FILE).exists());
+        let aside = dir.path().join(format!("{RESTORE_FILE}.unreadable"));
+        assert_eq!(fs::read_to_string(&aside).unwrap(), "{ not a record");
+        // Nothing left to tell the next time.
+        assert_eq!(settings.restore().unwrap().warning, None);
 
-        // A change after it records what is there now.
+        // A change after it records what is there now, and says so too.
         fs::write(dir.path().join(RESTORE_FILE), "{ not a record").unwrap();
-        settings.set(&ips(&["9.9.9.9"])).unwrap();
+        let changed = settings.set(&ips(&["9.9.9.9"])).unwrap();
+        assert!(changed.warning.is_some());
         assert_eq!(settings.saved().unwrap().servers, ["1.1.1.1"]);
     }
 

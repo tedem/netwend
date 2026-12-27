@@ -1,5 +1,5 @@
-//! Netwend's own files: written whole or not at all, and readable by the
-//! user only.
+//! Netwend's own files: written whole or not at all, readable by the user
+//! only, and guarded against two Netwend processes changing them at once.
 //!
 //! The config holds a proxy password, the records say what to put back, and
 //! the logs sit next to a WARP registration and a WireGuard key, so every
@@ -8,8 +8,14 @@
 
 use std::fs::{self, File};
 use std::io::{self, Write};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex};
+use std::thread::{self, ThreadId};
+
+/// The file that guards every change to the records in a data folder.
+const LOCK_FILE: &str = "netwend.lock";
 
 /// Makes each temporary file's name its own within this process.
 static WRITES: AtomicU64 = AtomicU64::new(0);
@@ -87,6 +93,22 @@ pub fn create_log(path: &Path) -> io::Result<File> {
     create_private(path)
 }
 
+/// Moves a record that can't be read out of the way, as
+/// `<name>.unreadable`, so what it held isn't destroyed. Returns the new
+/// path; when it can't be moved, it is removed and `None` comes back.
+pub fn set_aside(path: &Path) -> io::Result<Option<PathBuf>> {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".unreadable");
+    let aside = path.with_file_name(name);
+    if fs::rename(path, &aside).is_ok() {
+        return Ok(Some(aside));
+    }
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(None),
+    }
+}
+
 /// The last line of the text file at `path` that isn't blank, trimmed; empty
 /// when there is none. For the reason a tool gave in its log.
 pub(crate) fn last_line(path: &Path) -> String {
@@ -100,10 +122,177 @@ pub(crate) fn last_line(path: &Path) -> String {
         .to_owned()
 }
 
+/// A lock this process holds, by path.
+struct Held {
+    path: PathBuf,
+    owner: ThreadId,
+    /// How many guards the owner holds.
+    depth: usize,
+    /// Keeps the system's lock.
+    file: File,
+}
+
+static HELD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
+static LET_GO: Condvar = Condvar::new();
+
+/// A lock on a file, shared by every Netwend process: One holds it at a
+/// time. The system frees it when the process ends, however it ends, so a
+/// crash never leaves it locked.
+///
+/// The thread that holds it may take it again, so an operation can call
+/// another that locks too; other threads of the process wait.
+#[derive(Debug)]
+pub struct Lock {
+    path: PathBuf,
+    /// A guard is let go by the thread that took it.
+    _on_its_thread: PhantomData<*const ()>,
+}
+
+impl Lock {
+    /// Takes the lock at `path`, waiting for whoever holds it.
+    pub fn take(path: &Path) -> io::Result<Lock> {
+        let me = thread::current().id();
+        let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            match held.iter_mut().find(|held| held.path == path) {
+                Some(mine) if mine.owner == me => {
+                    mine.depth += 1;
+                    return Ok(Lock::guard(path));
+                }
+                Some(_) => {
+                    held = LET_GO
+                        .wait(held)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                }
+                None => break,
+            }
+        }
+        // No thread here holds it; another process may. The list is let
+        // go of while waiting for that one, so other locks, and looking at
+        // this one, never wait with it.
+        drop(held);
+        let file = open_lock(path)?;
+        file.lock()?;
+        let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        held.push(Held {
+            path: path.to_owned(),
+            owner: me,
+            depth: 1,
+            file,
+        });
+        Ok(Lock::guard(path))
+    }
+
+    /// Takes the lock at `path` unless another thread or process holds it:
+    /// `None` then, at once. For work that runs again soon anyway.
+    pub fn try_take(path: &Path) -> io::Result<Option<Lock>> {
+        let me = thread::current().id();
+        let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match held.iter_mut().find(|held| held.path == path) {
+            Some(mine) if mine.owner == me => {
+                mine.depth += 1;
+                return Ok(Some(Lock::guard(path)));
+            }
+            Some(_) => return Ok(None),
+            None => {}
+        }
+        let file = open_lock(path)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(fs::TryLockError::Error(error)) => return Err(error),
+        }
+        held.push(Held {
+            path: path.to_owned(),
+            owner: me,
+            depth: 1,
+            file,
+        });
+        Ok(Some(Lock::guard(path)))
+    }
+
+    /// Whether some process holds the lock at `path` right now, this one
+    /// included. Never waits.
+    #[cfg(test)]
+    pub(crate) fn is_taken(path: &Path) -> bool {
+        let held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if held.iter().any(|held| held.path == path) {
+            return true;
+        }
+        // A lock that can't be looked at counts as free: Nothing is known
+        // to hold it.
+        let Ok(file) = open_lock(path) else {
+            return false;
+        };
+        match file.try_lock() {
+            Ok(()) => {
+                let _ = file.unlock();
+                false
+            }
+            Err(fs::TryLockError::WouldBlock) => true,
+            Err(fs::TryLockError::Error(_)) => false,
+        }
+    }
+
+    fn guard(path: &Path) -> Lock {
+        Lock {
+            path: path.to_owned(),
+            _on_its_thread: PhantomData,
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(at) = held.iter().position(|held| held.path == self.path) {
+            held[at].depth -= 1;
+            if held[at].depth == 0 {
+                // Let go of by name, not only by closing the file: A
+                // program this process is starting at this moment holds a
+                // copy of the open file until it has started, and closing
+                // alone would leave the lock taken that long.
+                let _ = held.swap_remove(at).file.unlock();
+                LET_GO.notify_all();
+            }
+        }
+    }
+}
+
+fn open_lock(path: &Path) -> io::Result<File> {
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        fs::create_dir_all(dir)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+/// Takes the lock that guards the records in `data_dir`: what to put back,
+/// and what runs. Hold it for the whole of a change that reads a record,
+/// changes the system and writes the record, so no other Netwend process
+/// works from a record that is about to change.
+pub fn lock_records(data_dir: &Path) -> io::Result<Lock> {
+    Lock::take(&data_dir.join(LOCK_FILE))
+}
+
+/// [`lock_records`] that never waits: `None` when another thread or process
+/// holds the lock.
+pub fn try_lock_records(data_dir: &Path) -> io::Result<Option<Lock>> {
+    Lock::try_take(&data_dir.join(LOCK_FILE))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::thread;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
 
     #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
@@ -171,5 +360,89 @@ mod tests {
         assert_eq!(found.len(), 4096);
         assert!(found.iter().all(|byte| *byte == found[0]));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn an_unreadable_record_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dns-restore.json");
+        fs::write(&path, "not json").unwrap();
+        let aside = set_aside(&path).unwrap().unwrap();
+        assert!(!path.exists());
+        assert_eq!(aside, dir.path().join("dns-restore.json.unreadable"));
+        assert_eq!(fs::read_to_string(aside).unwrap(), "not json");
+        // Nothing there: nothing to do.
+        assert_eq!(set_aside(&path).unwrap(), None);
+    }
+
+    #[test]
+    fn the_holding_thread_takes_the_lock_again_and_others_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCK_FILE);
+        assert!(!Lock::is_taken(&path));
+        let outer = Lock::take(&path).unwrap();
+        // Nested, as when one operation calls another: no deadlock.
+        let inner = lock_records(dir.path()).unwrap();
+        assert!(Lock::is_taken(&path));
+
+        let got_it = Arc::new(AtomicBool::new(false));
+        let other = thread::spawn({
+            let (path, got_it) = (path.clone(), Arc::clone(&got_it));
+            move || {
+                let _lock = Lock::take(&path).unwrap();
+                got_it.store(true, Ordering::SeqCst);
+            }
+        });
+        thread::sleep(Duration::from_millis(100));
+        assert!(!got_it.load(Ordering::SeqCst), "the other thread waits");
+        let elsewhere = thread::spawn({
+            let dir = dir.path().to_owned();
+            move || try_lock_records(&dir).unwrap().is_none()
+        });
+        assert!(
+            elsewhere.join().unwrap(),
+            "and one that won't wait gets none"
+        );
+        assert!(try_lock_records(dir.path()).unwrap().is_some());
+        drop(inner);
+        thread::sleep(Duration::from_millis(100));
+        assert!(!got_it.load(Ordering::SeqCst), "one guard is still held");
+        drop(outer);
+        other.join().unwrap();
+        assert!(got_it.load(Ordering::SeqCst));
+        assert!(!Lock::is_taken(&path));
+    }
+
+    /// Another process holds the lock: This one sees it, and gets it once
+    /// that process is gone, however it went.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_held_by_another_process_frees_itself_when_that_process_dies() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCK_FILE);
+        drop(open_lock(&path).unwrap());
+        // Python's flock is the lock `File::lock` takes on Unix.
+        let script = "import fcntl, sys, time\nf = open(sys.argv[1], 'r+')\nfcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(60)\n";
+        let Ok(mut holder) = crate::process::command("python3")
+            .args(["-c", script])
+            .arg(&path)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+        else {
+            return; // the stand-in needs python3
+        };
+        let mut said = [0u8; 4];
+        use std::io::Read;
+        if holder.stdout.take().unwrap().read_exact(&mut said).is_err() {
+            let _ = holder.kill();
+            let _ = holder.wait();
+            return;
+        }
+        assert!(Lock::is_taken(&path));
+
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+        assert!(!Lock::is_taken(&path));
+        drop(Lock::take(&path).unwrap());
     }
 }

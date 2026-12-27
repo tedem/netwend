@@ -14,12 +14,13 @@
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::files;
+use crate::files::{self, Lock};
 use crate::process;
 use crate::system_proxy::SystemProxy;
 use crate::tunnel::{Exit, OwnTunnel};
@@ -81,17 +82,68 @@ pub struct Warp {
     system_proxy: SystemProxy,
     /// The user's own way out, used in place of WARP when they chose one.
     own: OwnTunnel,
+    /// Where the lock that guards the records is.
+    data_dir: PathBuf,
+    /// What the user should hear about what was put back; see
+    /// [`Self::take_warnings`].
+    warnings: Mutex<Vec<String>>,
 }
 
 impl Warp {
     pub fn new(data_dir: &Path) -> Self {
+        Self::with_parts(
+            find_cli(),
+            Builtin::new(data_dir),
+            OwnTunnel::new(data_dir),
+            data_dir,
+        )
+    }
+
+    fn with_parts(cli: Option<PathBuf>, builtin: Builtin, own: OwnTunnel, data_dir: &Path) -> Self {
         Warp {
-            cli: find_cli(),
+            cli,
             restore_file: data_dir.join("warp-restore.json"),
-            builtin: Builtin::new(data_dir),
+            builtin,
             system_proxy: SystemProxy::new(data_dir),
-            own: OwnTunnel::new(data_dir),
+            own,
+            data_dir: data_dir.to_owned(),
+            warnings: Mutex::new(Vec::new()),
         }
+    }
+
+    /// What the user should hear about the calls so far, such as a record
+    /// of what to put back that couldn't be read. Empties the list.
+    pub fn take_warnings(&self) -> Vec<String> {
+        std::mem::take(
+            &mut *self
+                .warnings
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+    }
+
+    fn warn(&self, warning: String) {
+        self.warnings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(warning);
+    }
+
+    /// Keeps the CLI and the app, which share the records of what to put
+    /// back, from changing a route at the same time. One thread may take it
+    /// again inside itself.
+    fn lock(&self) -> Result<Lock, String> {
+        files::lock_records(&self.data_dir)
+            .map_err(|error| format!("can't lock Netwend's records: {error}"))
+    }
+
+    /// Puts this computer's proxy settings back, and keeps what the user
+    /// should hear about it.
+    fn restore_proxy(&self) -> Result<(), String> {
+        if let Some(warning) = self.system_proxy.restore_reporting()? {
+            self.warn(warning);
+        }
+        Ok(())
     }
 
     /// Whether Cloudflare's WARP app is installed.
@@ -112,13 +164,12 @@ impl Warp {
     // Tests fake warp-cli with a shell script, so they run on Unix only.
     #[cfg(all(test, unix))]
     pub(crate) fn with_cli(cli: PathBuf, data_dir: &Path) -> Self {
-        Warp {
-            cli: Some(cli),
-            restore_file: data_dir.join("warp-restore.json"),
-            builtin: Builtin::with_exe(None, data_dir),
-            system_proxy: SystemProxy::new(data_dir),
-            own: OwnTunnel::with_exe(None, data_dir),
-        }
+        Self::with_parts(
+            Some(cli),
+            Builtin::with_exe(None, data_dir),
+            OwnTunnel::with_exe(None, data_dir),
+            data_dir,
+        )
     }
 
     /// Whether Netwend has a change of WARP's to undo, or runs its built-in
@@ -186,9 +237,10 @@ impl Warp {
     /// settings, in case the whole internet went through Netwend Tunnel
     /// before.
     pub fn turn_on_own_for_apps(&self, exit: &Exit) -> Result<SocketAddr, String> {
+        let _lock = self.lock()?;
         self.in_place_of_app(|| {
             let address = self.start_exit(exit)?;
-            self.system_proxy.restore()?;
+            self.restore_proxy()?;
             self.stop_other(exit)?;
             Ok(address)
         })
@@ -200,6 +252,7 @@ impl Warp {
     /// where the tunnel's proxy listens. The WARP app goes back as Netwend
     /// found it, in case it carried the route before.
     pub fn turn_on_tunnel(&self, exit: &Exit) -> Result<SocketAddr, String> {
+        let _lock = self.lock()?;
         self.in_place_of_app(|| {
             // A tunnel that already ran carries another route's apps, and
             // stays when the proxy settings are refused.
@@ -210,9 +263,14 @@ impl Warp {
             };
             let address = self.start_exit(exit)?;
             if let Err(error) = self.system_proxy.set(address) {
+                // Only the kind this call started goes: The other may be
+                // carrying the route that still runs.
                 if !held {
-                    let _ = self.builtin.stop();
-                    let _ = self.own.stop();
+                    let _ = if *exit == Exit::Warp {
+                        self.builtin.stop()
+                    } else {
+                        self.own.stop()
+                    };
                 }
                 return Err(error);
             }
@@ -276,7 +334,7 @@ impl Warp {
     }
 
     /// Switches WARP to a full tunnel and connects, saving what to undo.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn turn_on(&self) -> Result<WarpStatus, String> {
         self.turn_on_for(Scope::All)
     }
@@ -287,12 +345,13 @@ impl Warp {
     /// as it was before the call; should that fail too, the record stays, so
     /// `turn_off` can still do it.
     pub fn turn_on_for(&self, scope: Scope) -> Result<WarpStatus, String> {
+        let _lock = self.lock()?;
         let Some(cli) = self.cli.as_ref() else {
             if scope == Scope::Apps && self.builtin.available() {
                 self.builtin.start()?;
                 // Only the chosen apps from here on: The proxy settings go
                 // back, in case the whole internet went through the tunnel.
-                self.system_proxy.restore()?;
+                self.restore_proxy()?;
                 self.own.stop()?;
                 return self.status();
             }
@@ -333,7 +392,7 @@ impl Warp {
         }
         // The WARP app carries the route now: Netwend Tunnel, and the proxy
         // settings that pointed at it, go back.
-        self.system_proxy.restore()?;
+        self.restore_proxy()?;
         self.builtin.stop()?;
         self.own.stop()?;
         connected
@@ -368,9 +427,10 @@ impl Warp {
     /// connected before, in the mode it had. Does nothing when Netwend has
     /// nothing to undo.
     pub fn turn_off(&self) -> Result<WarpStatus, String> {
+        let _lock = self.lock()?;
         // The proxy settings first: pointed at a stopped tunnel, nothing
         // that follows them would connect.
-        self.system_proxy.restore()?;
+        self.restore_proxy()?;
         self.builtin.stop()?;
         self.own.stop()?;
         self.restore_app()?;
@@ -393,10 +453,23 @@ impl Warp {
             // stop from finishing.
             return fs::remove_file(&self.restore_file).map_err(|error| error.to_string());
         };
-        let restore: Restore = serde_json::from_slice(&text).unwrap_or(Restore {
-            mode: None,
-            was_connected: false,
-        });
+        let restore: Restore = match serde_json::from_slice(&text) {
+            Ok(restore) => restore,
+            Err(_) => {
+                // What WARP had is lost, but not that Netwend connected
+                // it: It is disconnected, its mode stays, the record is
+                // kept aside, and the user hears of it.
+                run(cli, &["disconnect"])?;
+                let aside =
+                    files::set_aside(&self.restore_file).map_err(|error| error.to_string())?;
+                let lost = "Netwend's record of how WARP was set before couldn't be read. WARP is disconnected; its mode stays as it is, so check it in the WARP app";
+                self.warn(match aside {
+                    Some(aside) => format!("{lost}. The record is kept as {}", aside.display()),
+                    None => lost.to_owned(),
+                });
+                return Ok(());
+            }
+        };
         if !restore.was_connected {
             run(cli, &["disconnect"])?;
         }
@@ -745,16 +818,59 @@ esac
         assert!(!warp.has_pending_restore());
     }
 
+    /// A record that can't be read: WARP is disconnected, its mode stays,
+    /// and the record is kept aside with a word to the user.
+    #[test]
+    fn an_unreadable_record_is_kept_aside_and_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "proxy"), dir.path());
+        fs::write(dir.path().join("state"), "Connected").unwrap();
+        fs::write(&warp.restore_file, "{ not a record").unwrap();
+
+        assert!(!warp.turn_off().unwrap().connected);
+        assert_eq!(read(dir.path(), "mode"), "proxy");
+        assert!(!warp.has_pending_restore());
+        let aside = dir.path().join("warp-restore.json.unreadable");
+        assert_eq!(fs::read_to_string(aside).unwrap(), "{ not a record");
+        let warnings = warp.take_warnings();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("couldn't be read"));
+        assert!(warp.take_warnings().is_empty(), "told once");
+    }
+
+    /// The CLI and the app share the records: While one changes a route,
+    /// the other waits rather than reading a half-made change.
+    #[test]
+    fn a_change_waits_for_one_in_progress_elsewhere() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let warp = Warp::with_cli(fake_cli(dir.path(), "dot"), dir.path());
+        let done = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let held = warp.lock().unwrap();
+            // The same thread may go on, as a change that calls another.
+            warp.turn_on().unwrap();
+            scope.spawn(|| {
+                warp.turn_off().unwrap();
+                done.store(true, Ordering::SeqCst);
+            });
+            thread::sleep(Duration::from_millis(300));
+            assert!(!done.load(Ordering::SeqCst), "the other waits");
+            drop(held);
+        });
+        assert!(done.load(Ordering::SeqCst));
+        assert_eq!(read(dir.path(), "mode"), "dot");
+    }
+
     #[test]
     fn missing_client_reports_not_installed() {
         let dir = tempfile::tempdir().unwrap();
-        let warp = Warp {
-            cli: None,
-            restore_file: dir.path().join("warp-restore.json"),
-            builtin: Builtin::with_exe(None, dir.path()),
-            system_proxy: SystemProxy::new(dir.path()),
-            own: OwnTunnel::with_exe(None, dir.path()),
-        };
+        let warp = Warp::with_parts(
+            None,
+            Builtin::with_exe(None, dir.path()),
+            OwnTunnel::with_exe(None, dir.path()),
+            dir.path(),
+        );
         assert!(!warp.status().unwrap().installed);
         assert!(warp.turn_on().unwrap_err().contains("isn't installed"));
     }
@@ -762,26 +878,24 @@ esac
     #[test]
     fn a_record_left_by_an_uninstalled_warp_does_not_block_turning_off() {
         let dir = tempfile::tempdir().unwrap();
-        let warp = Warp {
-            cli: None,
-            restore_file: dir.path().join("warp-restore.json"),
-            builtin: Builtin::with_exe(None, dir.path()),
-            system_proxy: SystemProxy::new(dir.path()),
-            own: OwnTunnel::with_exe(None, dir.path()),
-        };
+        let warp = Warp::with_parts(
+            None,
+            Builtin::with_exe(None, dir.path()),
+            OwnTunnel::with_exe(None, dir.path()),
+            dir.path(),
+        );
         fs::write(&warp.restore_file, r#"{"mode":"dot"}"#).unwrap();
         assert!(!warp.turn_off().unwrap().installed);
         assert!(!warp.has_pending_restore());
     }
 
     fn with_builtin(dir: &Path) -> Warp {
-        Warp {
-            cli: None,
-            restore_file: dir.join("warp-restore.json"),
-            builtin: Builtin::with_exe(Some(crate::warp_builtin::tests::fake_usque(dir)), dir),
-            system_proxy: SystemProxy::new(dir),
-            own: OwnTunnel::with_exe(None, dir),
-        }
+        Warp::with_parts(
+            None,
+            Builtin::with_exe(Some(crate::warp_builtin::tests::fake_usque(dir)), dir),
+            OwnTunnel::with_exe(None, dir),
+            dir,
+        )
     }
 
     #[test]

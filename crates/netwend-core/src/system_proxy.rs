@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::admin::{self, AdminError};
+use crate::files::{self, Lock};
 use crate::netservice::{self, Tools};
 use crate::process::{self, TOOL_TIMEOUT};
 
@@ -65,6 +66,8 @@ pub struct SystemProxy {
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
     restore_path: PathBuf,
+    /// Where the lock that guards the record is.
+    data_dir: PathBuf,
 }
 
 impl SystemProxy {
@@ -73,6 +76,7 @@ impl SystemProxy {
             tools: Tools::system(),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
             restore_path: data_dir.join(RESTORE_FILE),
+            data_dir: data_dir.to_owned(),
         }
     }
 
@@ -82,6 +86,7 @@ impl SystemProxy {
             tools: Tools::stand_ins(networksetup, route),
             osascript: None,
             restore_path: data_dir.join(RESTORE_FILE),
+            data_dir: data_dir.to_owned(),
         }
     }
 
@@ -110,6 +115,9 @@ impl SystemProxy {
     /// and with it every service Netwend changed before and hasn't put
     /// back.
     pub fn set(&self, proxy: SocketAddr) -> Result<(), String> {
+        // From reading the record to writing it nothing else may change
+        // it: The CLI and the app share it.
+        let _lock = self.lock()?;
         if cfg!(windows) {
             return self.set_windows(proxy);
         }
@@ -163,6 +171,14 @@ impl SystemProxy {
         if cfg!(windows) || !self.pending() {
             return Ok(false);
         }
+        // This runs every few seconds, so it never waits for a change in
+        // progress, which may be showing a password dialog: The next round
+        // comes soon. Under the lock the record is looked at afresh, since
+        // a stop may just have put everything back.
+        let Some(_lock) = files::try_lock_records(&self.data_dir).map_err(|e| e.to_string())?
+        else {
+            return Ok(false);
+        };
         let mut saved = self.saved();
         let Ok(service) = self.tools.active_service() else {
             return Ok(false);
@@ -260,8 +276,9 @@ impl SystemProxy {
     /// is lost, but not that Netwend pointed them at a tunnel on this
     /// computer, which is gone or no longer meant for them when this is
     /// called. Turns off every web and secure web proxy that still points
-    /// there, so connections go out again, and drops the record.
-    fn turn_off_stale(&self) -> Result<(), String> {
+    /// there, so connections go out again, and sets the record aside.
+    /// Returns what to tell the user.
+    fn turn_off_stale(&self) -> Result<String, String> {
         let stale = |setting: &ProxySetting| setting.enabled && setting.server == TUNNEL_HOST;
         let off = |setting: &ProxySetting| ProxySetting {
             enabled: setting.enabled && !stale(setting),
@@ -282,19 +299,44 @@ impl SystemProxy {
                 self.apply(&service, &commands, &off(&web), &off(&secure), true)?;
             }
         }
-        fs::remove_file(&self.restore_path).map_err(|error| error.to_string())
+        self.set_record_aside()
+    }
+
+    /// Moves a record that can't be read out of the way, and says so.
+    fn set_record_aside(&self) -> Result<String, String> {
+        let aside = files::set_aside(&self.restore_path).map_err(|error| error.to_string())?;
+        Ok(match aside {
+            Some(aside) => format!(
+                "Netwend's record of this computer's proxy settings couldn't be read, so what they were before can't be put back. The proxies that pointed at Netwend Tunnel are off; check the rest in the system's proxy settings. The record is kept as {}",
+                aside.display()
+            ),
+            None => "Netwend's record of this computer's proxy settings couldn't be read, so what they were before can't be put back. The proxies that pointed at Netwend Tunnel are off; check the rest in the system's proxy settings".to_owned(),
+        })
+    }
+
+    fn lock(&self) -> Result<Lock, String> {
+        files::lock_records(&self.data_dir)
+            .map_err(|error| format!("can't lock Netwend's records: {error}"))
     }
 
     /// Puts back what every changed service had before Netwend changed it.
     /// Does nothing when there is no change of Netwend's. A service that
     /// couldn't be put back stays in the record, for the next call.
     pub fn restore(&self) -> Result<(), String> {
+        self.restore_reporting().map(|_| ())
+    }
+
+    /// [`Self::restore`], which also returns what the user should hear:
+    /// that the record couldn't be read, so the settings from before are
+    /// lost, where that is so.
+    pub fn restore_reporting(&self) -> Result<Option<String>, String> {
+        let _lock = self.lock()?;
         if cfg!(windows) {
             return self.restore_windows();
         }
         let all = self.saved();
         if all.is_empty() && self.pending() {
-            return self.turn_off_stale();
+            return self.turn_off_stale().map(Some);
         }
         let mut left = Vec::new();
         let mut failure = None;
@@ -318,7 +360,7 @@ impl SystemProxy {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     Err(error.to_string())
                 }
-                _ => Ok(()),
+                _ => Ok(None),
             },
         }
     }
@@ -420,8 +462,8 @@ impl SystemProxy {
     /// Writes the record whole or not at all: one cut short, by a crash or
     /// a full disk, couldn't be read, and what was there would be lost.
     fn write_record(&self, text: &str) -> Result<(), String> {
-        crate::config::write_atomic(&self.restore_path, text.as_bytes())
-            .map_err(|error| error.to_string())
+        files::write_private(&self.restore_path, text.as_bytes())
+            .map_err(|error| format!("can't write {}: {error}", self.restore_path.display()))
     }
 
     /// Windows: points the web and secure web proxies at `proxy`, after
@@ -456,11 +498,16 @@ impl SystemProxy {
     }
 
     /// Windows: puts back what Netwend saved, if anything.
-    fn restore_windows(&self) -> Result<(), String> {
+    fn restore_windows(&self) -> Result<Option<String>, String> {
         if let Some(saved) = self.saved_windows() {
             self.write_windows(&saved)?;
-        } else if self.pending()
-            && let Ok(found) = self.read_windows()
+            let _ = fs::remove_file(&self.restore_path);
+            return Ok(None);
+        }
+        if !self.pending() {
+            return Ok(None);
+        }
+        if let Ok(found) = self.read_windows()
             && found.enabled
             && found
                 .server
@@ -475,8 +522,7 @@ impl SystemProxy {
                 server: None,
             })?;
         }
-        let _ = fs::remove_file(&self.restore_path);
-        Ok(())
+        self.set_record_aside().map(Some)
     }
 
     fn saved_windows(&self) -> Option<SavedWindowsProxy> {
@@ -611,7 +657,7 @@ fn run(program: &Path, args: &[String]) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -725,7 +771,7 @@ mod tests {
     /// proxies in files. With `refuse`, setting them does nothing, like a
     /// user without the right.
     #[cfg(unix)]
-    fn tools(dir: &Path, refuse: bool) -> SystemProxy {
+    pub(crate) fn tools(dir: &Path, refuse: bool) -> SystemProxy {
         use std::os::unix::fs::PermissionsExt;
         let state = dir.join("state");
         fs::create_dir_all(&state).unwrap();
@@ -991,13 +1037,57 @@ esac
         proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
         fs::write(dir.path().join(RESTORE_FILE), "not json").unwrap();
 
-        proxy.restore().unwrap();
+        // The caller hears that what was there before is lost, and the
+        // record is kept aside for whoever wants to look.
+        let warning = proxy.restore_reporting().unwrap().expect("a warning");
+        assert!(warning.contains("couldn't be read"), "{warning}");
         assert!(!proxy.pending());
+        let aside = dir.path().join(format!("{RESTORE_FILE}.unreadable"));
+        assert_eq!(fs::read_to_string(aside).unwrap(), "not json");
         assert!(!proxy.read("Wi-Fi", "-getwebproxy").unwrap().enabled);
         assert!(!proxy.read("Wi-Fi", "-getsecurewebproxy").unwrap().enabled);
         let other = proxy.read("Ethernet", "-getwebproxy").unwrap();
         assert!(other.enabled);
         assert_eq!(other.server, "10.0.0.1");
+        // Nothing more to tell, and an ordinary restore has nothing to.
+        assert_eq!(proxy.restore_reporting(), Ok(None));
+        proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
+        assert_eq!(proxy.restore_reporting(), Ok(None));
+    }
+
+    /// The app follows the network every few seconds while the CLI may be
+    /// stopping the route: A follow never works from a record another
+    /// change holds, and never waits for it.
+    #[cfg(unix)]
+    #[test]
+    fn a_follow_stays_out_of_a_change_in_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        let tunnel: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        proxy.set(tunnel).unwrap();
+        fs::write(dir.path().join("state/device"), "en5").unwrap();
+
+        // Another thread stands in for the other process.
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        let (taken, ready) = std::sync::mpsc::channel::<()>();
+        let other = std::thread::spawn({
+            let dir = dir.path().to_owned();
+            move || {
+                let _lock = files::lock_records(&dir).unwrap();
+                taken.send(()).unwrap();
+                let _ = held.recv();
+            }
+        });
+        ready.recv().unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(proxy.follow(tunnel), Ok(false));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(!proxy.read("Ethernet", "-getwebproxy").unwrap().enabled);
+
+        drop(hold);
+        other.join().unwrap();
+        assert_eq!(proxy.follow(tunnel), Ok(true));
+        proxy.restore().unwrap();
     }
 
     #[cfg(unix)]

@@ -84,6 +84,15 @@ impl ProxyAdapter {
         Ok(())
     }
 
+    /// What the user should hear about the last stop, such as a record of
+    /// what to put back that couldn't be read. Empties the list.
+    pub fn take_warnings(&self) -> Vec<String> {
+        self.warp
+            .as_ref()
+            .map(Warp::take_warnings)
+            .unwrap_or_default()
+    }
+
     fn apply_proxy(&mut self, policy: &Policy) -> Result<()> {
         if let Some(listening) = &mut self.running
             && listening.requested == policy.proxy_listen

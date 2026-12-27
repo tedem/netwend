@@ -11,6 +11,7 @@ use directories::ProjectDirs;
 use crate::config::write_atomic;
 use crate::engine::EngineState;
 use crate::error::{Error, Result};
+use crate::files::Lock;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
@@ -92,8 +93,9 @@ impl Paths {
 
 /// Reads the engine state left by the last start or stop.
 ///
-/// A missing or unreadable file means stopped: with the simulated adapter
-/// nothing outlives the process, so stopped is always the truth to fall back to.
+/// A missing or unreadable file means stopped. What a start changed outside
+/// the process, such as WARP's mode or this computer's proxy settings, has
+/// records of its own, so it can still be put back.
 pub fn load_state(path: &Path) -> EngineState {
     fs::read_to_string(path)
         .ok()
@@ -126,10 +128,85 @@ pub fn save_state(path: &Path, state: &EngineState) -> Result<()> {
     write_atomic(path, text.as_bytes())
 }
 
+/// The file whose lock says that a start is in progress.
+const STARTING_FILE: &str = "starting.lock";
+
+/// Says that this process is starting a profile, until the guard is let go
+/// of. Hold it from before the start until the state is saved: In between,
+/// what the start has changed isn't in the state file yet, and a Netwend
+/// that looked would take it for what a crash left behind and undo it.
+/// [`try_begin_start`] is how it looks first.
+///
+/// Another process that is starting is waited for. The system lets go of
+/// the mark when this process ends, however it ends.
+pub fn begin_start(data_dir: &Path) -> Result<Lock> {
+    let path = data_dir.join(STARTING_FILE);
+    Lock::take(&path).map_err(|source| Error::Io { path, source })
+}
+
+/// [`begin_start`] that never waits: `None` while another thread or process
+/// is in the middle of a start. Whoever cleans up after a crash holds the
+/// guard meanwhile, so no start begins in between.
+pub fn try_begin_start(data_dir: &Path) -> Result<Option<Lock>> {
+    let path = data_dir.join(STARTING_FILE);
+    Lock::try_take(&path).map_err(|source| Error::Io { path, source })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mode::Mode;
+
+    fn in_progress(data_dir: &Path) -> bool {
+        Lock::is_taken(&data_dir.join(STARTING_FILE))
+    }
+
+    #[test]
+    fn a_start_in_progress_shows_until_it_is_done() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!in_progress(dir.path()));
+        let starting = begin_start(dir.path()).unwrap();
+        assert!(in_progress(dir.path()));
+        // Another thread sees it too, and doesn't wait to.
+        let seen = std::thread::spawn({
+            let dir = dir.path().to_owned();
+            move || in_progress(&dir)
+        });
+        assert!(seen.join().unwrap());
+        drop(starting);
+        assert!(!in_progress(dir.path()));
+    }
+
+    /// The mark is another process's, which dies in the middle of its
+    /// start: The system lets go of it.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_that_died_is_no_longer_in_progress() {
+        use std::io::{BufRead, BufReader};
+        use std::process::Stdio;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STARTING_FILE);
+        let Ok(mut other) = crate::process::command("python3")
+            .args([
+                "-c",
+                "import fcntl, sys, time\nf = open(sys.argv[1], 'a')\nfcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(60)",
+            ])
+            .arg(&path)
+            .stdout(Stdio::piped())
+            .spawn()
+        else {
+            return; // needs python3
+        };
+        let mut line = String::new();
+        BufReader::new(other.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert_eq!(line.trim(), "held");
+        assert!(in_progress(dir.path()));
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert!(!in_progress(dir.path()));
+    }
 
     #[test]
     fn a_lowercase_folder_is_renamed_and_keeps_its_files() {
