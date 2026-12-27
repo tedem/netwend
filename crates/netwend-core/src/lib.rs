@@ -17,6 +17,7 @@ pub mod error;
 pub mod files;
 pub mod loaded;
 pub mod mode;
+pub mod net;
 pub mod netinfo;
 mod netservice;
 pub mod process;

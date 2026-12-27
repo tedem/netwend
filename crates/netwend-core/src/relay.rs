@@ -7,12 +7,13 @@
 
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::net;
 use crate::proxy::{Request, read_head, respond, tunnel};
 use crate::tunnel::{OwnProxy, ProxyScheme};
 
@@ -144,17 +145,22 @@ pub fn probe(upstream: &OwnProxy, wait: Duration) -> Result<(), String> {
 }
 
 fn connect(server: &str) -> io::Result<TcpStream> {
-    let mut last_error = io::Error::new(io::ErrorKind::NotFound, "the proxy's address has no IP");
-    for address in server.to_socket_addrs()? {
-        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
-            Ok(stream) => return Ok(stream),
-            Err(error) => last_error = error,
-        }
-    }
-    Err(io::Error::new(
-        last_error.kind(),
-        format!("can't reach the proxy at {server}: {last_error}"),
-    ))
+    let (host, port) = server
+        .rsplit_once(':')
+        .and_then(|(host, port)| Some((host, port.parse::<u16>().ok()?)))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("the proxy's address `{server}` has no port"),
+            )
+        })?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    net::connect(host, port, CONNECT_TIMEOUT).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("can't reach the proxy at {server}: {error}"),
+        )
+    })
 }
 
 fn refused(message: impl Into<String>) -> io::Error {

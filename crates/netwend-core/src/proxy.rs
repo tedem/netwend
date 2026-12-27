@@ -3,7 +3,7 @@
 //! it only sees what an app chooses to send through a proxy: TCP, no UDP.
 
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use crate::adapter::{NetworkAdapter, Policy};
 use crate::error::{Error, Result};
 use crate::mode::Mode;
+use crate::net;
 use crate::strategy::{self, Strategy};
 use crate::tunnel::Exit;
 use crate::warp::{Scope, Warp};
@@ -307,7 +308,7 @@ fn serve(mut client: TcpStream, shared: &Shared) -> io::Result<()> {
     };
     let target = format!("{}:{}", request.host, request.port);
     let started = Instant::now();
-    let mut upstream = match connect(&request.host, request.port) {
+    let mut upstream = match net::connect(&request.host, request.port, CONNECT_TIMEOUT) {
         Ok(upstream) => upstream,
         Err(error) => {
             trace!(shared, "{target}: can't connect: {error}");
@@ -519,17 +520,6 @@ fn split_authority(authority: &str, default_port: Option<u16>) -> Option<(String
     };
     let host = host.trim_start_matches('[').trim_end_matches(']');
     (!host.is_empty()).then(|| (host.to_owned(), port))
-}
-
-fn connect(host: &str, port: u16) -> io::Result<TcpStream> {
-    let mut last_error = io::Error::new(io::ErrorKind::NotFound, "host has no addresses");
-    for address in (host, port).to_socket_addrs()? {
-        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
-            Ok(stream) => return Ok(stream),
-            Err(error) => last_error = error,
-        }
-    }
-    Err(last_error)
 }
 
 pub(crate) fn respond(client: &mut TcpStream, status: &str) -> io::Result<()> {
