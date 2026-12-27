@@ -584,10 +584,15 @@ pub fn run() {
                     told = refused;
                 }
             });
-            if std::env::args().any(|arg| arg == HIDDEN)
-                && let Some(window) = app.get_webview_window("main")
-            {
-                tray::hide(&window);
+            // The window is made hidden (`tauri.conf.json`), so that opening
+            // at login shows nothing for a moment either.
+            if let Some(window) = app.get_webview_window("main") {
+                if std::env::args().any(|arg| arg == HIDDEN) {
+                    tray::hide(&window);
+                } else {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
             }
             Ok(())
         })

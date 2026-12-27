@@ -14,6 +14,7 @@
       {
         "label": "main",
         "title": "Netwend",
+        "visible": false,
         "fullscreen": false,
         "maximizable": false,
         "width": 960,
