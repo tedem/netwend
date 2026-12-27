@@ -15,13 +15,18 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Child, Stdio};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::process;
+
+/// What the client's process is called, to tell it from another program
+/// that got its process id.
+const PROCESS_NAME: &str = "usque";
 
 /// Points Netwend at a usque executable, for development.
 pub const EXE_ENV: &str = "NETWEND_USQUE";
@@ -42,6 +47,9 @@ pub struct Builtin {
     /// The running process, while there is one.
     run_file: PathBuf,
     log: PathBuf,
+    /// The client, while this process is the one that started it: Stopping
+    /// it then also waits for it, so nothing of it is left behind.
+    child: Mutex<Option<Child>>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -65,6 +73,7 @@ impl Builtin {
             account: data_dir.join("warp-account.json"),
             run_file: data_dir.join("warp-builtin.json"),
             log: data_dir.join("warp-builtin.log"),
+            child: Mutex::new(None),
         }
     }
 
@@ -106,12 +115,28 @@ impl Builtin {
         result.map(|_| ())
     }
 
+    fn held_child(&self) -> std::sync::MutexGuard<'_, Option<Child>> {
+        self.child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Where its proxy listens, if it is running.
     pub fn running(&self) -> Option<SocketAddr> {
         let run = self.read_run()?;
+        // A client of this process's that has ended is let go of here, so
+        // its process id is free to be told from a new program's.
+        {
+            let mut held = self.held_child();
+            if let Some(child) = held.as_mut()
+                && !matches!(child.try_wait(), Ok(None))
+            {
+                *held = None;
+            }
+        }
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, run.port));
         (run.http
-            && is_client(run.pid)
+            && process::is_running_as(run.pid, PROCESS_NAME)
             && TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok())
         .then_some(address)
     }
@@ -157,14 +182,14 @@ impl Builtin {
         let text = serde_json::to_vec(&run).map_err(|error| error.to_string())?;
         if let Err(error) = crate::config::write_atomic(&self.run_file, &text) {
             // Without the record nothing could stop the client later.
-            let _ = kill(child.id());
-            let _ = child.wait();
+            process::stop_child(&mut child);
             return Err(error.to_string());
         }
 
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        if let Err(error) = wait_until_listening(address, &mut child).and_then(|()| probe(address))
-        {
+        let started = wait_until_listening(address, &mut child).and_then(|()| probe(address));
+        *self.held_child() = Some(child);
+        if let Err(error) = started {
             let said = self.log_tail();
             let _ = self.stop();
             return Err(if said.is_empty() {
@@ -178,11 +203,25 @@ impl Builtin {
 
     /// Stops the client if Netwend started it.
     pub fn stop(&self) -> Result<(), String> {
-        if let Some(run) = self.read_run()
-            && is_client(run.pid)
-        {
-            kill(run.pid)?;
+        let run = self.read_run();
+        // The one this process started is waited for too. One that another
+        // process started, such as the CLI's while the app stops it, is
+        // found by the record.
+        if let Some(mut child) = self.held_child().take() {
+            let same = run.is_none_or(|run| run.pid == child.id());
+            process::stop_child(&mut child);
+            if same {
+                return self.forget_run();
+            }
         }
+        if let Some(run) = run {
+            process::stop_pid(run.pid, PROCESS_NAME)
+                .map_err(|_| "Netwend Tunnel didn't stop".to_owned())?;
+        }
+        self.forget_run()
+    }
+
+    fn forget_run(&self) -> Result<(), String> {
         match fs::remove_file(&self.run_file) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
             _ => Ok(()),
@@ -303,45 +342,6 @@ fn connect_through(proxy: SocketAddr) -> Result<(), String> {
     }
 }
 
-/// Whether `pid` is a running usque, so a reused process id is never touched.
-fn is_client(pid: u32) -> bool {
-    let output = if cfg!(windows) {
-        let mut command = crate::process::command("tasklist");
-        command.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
-        command.output()
-    } else {
-        crate::process::command("ps")
-            .args(["-p", &pid.to_string(), "-o", "command="])
-            .output()
-    };
-    output.is_ok_and(|output| {
-        String::from_utf8_lossy(&output.stdout)
-            .to_lowercase()
-            .contains("usque")
-    })
-}
-
-fn kill(pid: u32) -> Result<(), String> {
-    let mut command = if cfg!(windows) {
-        let mut command = crate::process::command("taskkill");
-        command.args(["/PID", &pid.to_string(), "/F"]);
-        command
-    } else {
-        let mut command = crate::process::command("kill");
-        command.arg(pid.to_string());
-        command
-    };
-    let status = command
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|error| format!("can't stop Netwend Tunnel: {error}"))?;
-    if !status.success() && is_client(pid) {
-        return Err("Netwend Tunnel didn't stop".into());
-    }
-    Ok(())
-}
-
 /// Runs the client to completion and returns what it printed.
 fn run(exe: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
     let mut command = process::command(exe);
@@ -451,6 +451,39 @@ esac
         builtin.stop().unwrap();
         assert!(!builtin.holds());
         assert_eq!(builtin.running(), None);
+    }
+
+    /// A client this process started leaves nothing in the process table
+    /// once stopped, and one that died is seen as gone.
+    #[test]
+    fn a_stopped_client_is_waited_for() {
+        if crate::process::command("python3")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
+            return; // the fake proxy needs python3
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let builtin = Builtin::with_exe(Some(fake_usque(dir.path())), dir.path());
+        builtin.register().unwrap();
+        builtin.start().unwrap();
+        let pid = builtin.read_run().unwrap().pid;
+        builtin.stop().unwrap();
+        // Not even a finished process that nobody waited for is left.
+        let left = crate::process::command("ps")
+            .args(["-p", &pid.to_string(), "-o", "pid="])
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&left.stdout).trim().is_empty());
+
+        // Another process, such as the CLI, finds and stops it by the record.
+        builtin.start().unwrap();
+        let other = Builtin::with_exe(Some(fake_usque(dir.path())), dir.path());
+        assert!(other.running().is_some());
+        other.stop().unwrap();
+        assert_eq!(builtin.running(), None);
+        builtin.stop().unwrap();
     }
 
     #[test]

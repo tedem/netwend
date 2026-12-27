@@ -20,7 +20,7 @@ use std::fs;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Child, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -37,6 +37,10 @@ pub const WIREPROXY_ENV: &str = "NETWEND_WIREPROXY";
 const PROXY_WAIT: Duration = Duration::ZERO;
 /// WireGuard connects on the first packet, so give the handshake time.
 const WIREGUARD_WAIT: Duration = Duration::from_secs(20);
+
+/// What wireproxy's process is called, to tell it from another program
+/// that got its process id.
+const PROCESS_NAME: &str = "wireproxy";
 
 /// The way out the user chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -187,6 +191,9 @@ pub struct OwnTunnel {
 struct Running {
     exit: Exit,
     relay: Relay,
+    /// wireproxy, for WireGuard: Stopping it also waits for it, so nothing
+    /// of it is left behind.
+    wireproxy: Option<Child>,
 }
 
 /// What runs, kept on disk so another Netwend process can stop it.
@@ -276,7 +283,7 @@ impl OwnTunnel {
         }
         // The new way out is tried before anything stops, so one that doesn't
         // answer leaves the way out that runs as it is.
-        let (upstream, wireproxy) = match exit {
+        let (upstream, mut wireproxy) = match exit {
             Exit::Warp => return Err("Cloudflare WARP isn't the user's own tunnel".into()),
             Exit::Proxy(proxy) => {
                 relay::probe(proxy, PROXY_WAIT)
@@ -284,10 +291,10 @@ impl OwnTunnel {
                 (proxy.clone(), None)
             }
             Exit::Wireguard => {
-                let (upstream, pid) = self.start_wireproxy()?;
+                let (upstream, mut child) = self.start_wireproxy()?;
                 if let Err(error) = relay::probe(&upstream, WIREGUARD_WAIT) {
                     let said = self.log_tail();
-                    stop_wireproxy(pid);
+                    process::stop_child(&mut child);
                     return Err(if said.is_empty() {
                         format!("Your WireGuard server didn't answer: {error}")
                     } else {
@@ -296,27 +303,33 @@ impl OwnTunnel {
                         )
                     });
                 }
-                (upstream, Some(pid))
+                (upstream, Some(child))
             }
         };
         // Until the record is written `stop` doesn't know of the new
         // wireproxy, so each failure up to there stops it by hand.
         if let Err(error) = self.stop() {
-            if let Some(pid) = wireproxy {
-                stop_wireproxy(pid);
+            if let Some(child) = wireproxy.as_mut() {
+                process::stop_child(child);
             }
             return Err(error);
         }
-        let text = serde_json::to_vec(&Run { wireproxy }).map_err(|error| error.to_string())?;
+        let run = Run {
+            wireproxy: wireproxy.as_ref().map(Child::id),
+        };
+        let text = serde_json::to_vec(&run).map_err(|error| error.to_string())?;
         if let Err(error) = crate::config::write_atomic(&self.run_file, &text) {
-            if let Some(pid) = wireproxy {
-                stop_wireproxy(pid);
+            if let Some(child) = wireproxy.as_mut() {
+                process::stop_child(child);
             }
             return Err(error.to_string());
         }
         let relay = match Relay::start(upstream) {
             Ok(relay) => relay,
             Err(error) => {
+                if let Some(child) = wireproxy.as_mut() {
+                    process::stop_child(child);
+                }
                 let _ = self.stop();
                 return Err(format!("can't open Netwend Tunnel's local proxy: {error}"));
             }
@@ -325,6 +338,7 @@ impl OwnTunnel {
         *self.running.lock().unwrap() = Some(Running {
             exit: exit.clone(),
             relay,
+            wireproxy,
         });
         Ok(address)
     }
@@ -332,14 +346,18 @@ impl OwnTunnel {
     /// Stops the relay if it runs in this process, and wireproxy wherever it
     /// was started.
     pub fn stop(&self) -> Result<(), String> {
-        drop(self.running.lock().unwrap().take());
+        let running = self.running.lock().unwrap().take();
+        if let Some(mut running) = running
+            && let Some(child) = running.wireproxy.as_mut()
+        {
+            process::stop_child(child);
+        }
         let run: Option<Run> = fs::read(&self.run_file)
             .ok()
             .and_then(|text| serde_json::from_slice(&text).ok());
-        if let Some(pid) = run.and_then(|run| run.wireproxy)
-            && is_wireproxy(pid)
-        {
-            kill(pid)?;
+        // One that another Netwend process started is found by the record.
+        if let Some(pid) = run.and_then(|run| run.wireproxy) {
+            process::stop_pid(pid, PROCESS_NAME).map_err(|_| "wireproxy didn't stop".to_owned())?;
         }
         match fs::remove_file(&self.run_file) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
@@ -347,7 +365,7 @@ impl OwnTunnel {
         }
     }
 
-    fn start_wireproxy(&self) -> Result<(OwnProxy, u32), String> {
+    fn start_wireproxy(&self) -> Result<(OwnProxy, Child), String> {
         let exe = self.wireproxy.as_ref().ok_or(NO_WIREPROXY)?;
         if !self.has_wireguard() {
             return Err(NO_WIREGUARD.into());
@@ -367,13 +385,10 @@ impl OwnTunnel {
             .stderr(log_err)
             .spawn()
             .map_err(|error| format!("can't run wireproxy: {error}"))?;
-        let pid = child.id();
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         if let Err(error) = wait_until_listening(address, &mut child) {
             let said = self.log_tail();
-            if is_wireproxy(pid) {
-                let _ = kill(pid);
-            }
+            process::stop_child(&mut child);
             return Err(if said.is_empty() {
                 error
             } else {
@@ -386,7 +401,7 @@ impl OwnTunnel {
             username: String::new(),
             password: String::new(),
         };
-        Ok((upstream, pid))
+        Ok((upstream, child))
     }
 
     /// The last line wireproxy wrote.
@@ -504,53 +519,6 @@ fn find_wireproxy() -> Option<PathBuf> {
                 .and_then(|exe| exe.parent().map(|dir| dir.join(name))),
         )
         .find(|path| fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
-}
-
-/// Whether `pid` is a running wireproxy, so a reused process id is never
-/// touched.
-/// Stops the wireproxy started as `pid`, if that process still is one.
-fn stop_wireproxy(pid: u32) {
-    if is_wireproxy(pid) {
-        let _ = kill(pid);
-    }
-}
-
-fn is_wireproxy(pid: u32) -> bool {
-    let output = if cfg!(windows) {
-        crate::process::command("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
-            .output()
-    } else {
-        crate::process::command("ps")
-            .args(["-p", &pid.to_string(), "-o", "command="])
-            .output()
-    };
-    output.is_ok_and(|output| {
-        String::from_utf8_lossy(&output.stdout)
-            .to_lowercase()
-            .contains("wireproxy")
-    })
-}
-
-fn kill(pid: u32) -> Result<(), String> {
-    let mut command = if cfg!(windows) {
-        let mut command = crate::process::command("taskkill");
-        command.args(["/PID", &pid.to_string(), "/F"]);
-        command
-    } else {
-        let mut command = crate::process::command("kill");
-        command.arg(pid.to_string());
-        command
-    };
-    let status = command
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|error| format!("can't stop wireproxy: {error}"))?;
-    if !status.success() && is_wireproxy(pid) {
-        return Err("wireproxy didn't stop".into());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
