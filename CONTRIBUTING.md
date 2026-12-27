@@ -30,7 +30,7 @@ cd apps/desktop && npx tauri dev
 
 `npm run prepare` also writes `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md` for AI agents. None of them is in the repository.
 
-There is no CI: These checks run on your computer only.
+`.github/workflows/ci.yml` runs the same checks on macOS and Windows after each push to `main` and for each pull request. On Linux, it checks the engine and the `netwend` command only.
 
 - `npm run check`: runs the UI build and its tests, rustfmt, Clippy, and the Rust tests, and changes no tracked file.
 - `npm run fix`: formats the Rust code.
@@ -55,7 +55,7 @@ There is no CI: These checks run on your computer only.
 ```text
 .github/
   assets/            The social preview, the logo, and the screenshots
-  workflows/         The release build for macOS and Windows; it only builds
+  workflows/         The checks of each push, and the release build for macOS and Windows
 apps/desktop/        Desktop app
   src/               React and TypeScript UI; translations in `src/locales/`
   src-tauri/         Tauri shell: commands, tray, settings, release check
@@ -73,7 +73,7 @@ The CLI and the desktop app read the same config and state files, in `~/Library/
 ## Code
 
 - **Rust:** edition 2024. Clippy runs with `-D warnings`, and `unsafe` code isn't allowed.
-- **Platforms:** Code that differs by system goes behind `cfg!(target_os = "macos")` or `cfg!(windows)`, and both branches are kept compiling. The checks run only on your computer, so check the Windows side with `cargo clippy --target x86_64-pc-windows-msvc -p netwend-core -p netwend-cli`, or on a Windows computer.
+- **Platforms:** Code that differs by system goes behind `cfg!(target_os = "macos")` or `cfg!(windows)`, and both branches are kept compiling. Before you push, check the Windows side with `cargo clippy --target x86_64-pc-windows-msvc -p netwend-core -p netwend-cli`, or on a Windows computer.
 - **System changes:** Netwend changes a system setting (DNS servers, proxy settings, WARP's mode) only when someone asks, and always keeps what it needs to put it back.
 - **UI text:** Every string people see goes through `t()`, with the English text as the key, and gets its Turkish in `apps/desktop/src/locales/tr/`.
 
