@@ -150,18 +150,61 @@ fn template(connected: bool) -> Image<'static> {
 }
 
 /// Shows whether a connection is up: on macOS the icon is drawn solid with a
-/// halo round its destination while connected, and dimmed otherwise; the
-/// tooltip and the menu's first line say what Netwend is doing.
+/// halo round its destination while connected, and dimmed otherwise;
+/// elsewhere the app's icon gets a green dot while connected. The tooltip
+/// and the menu's first line say what Netwend is doing.
 pub fn set_state<R: Runtime>(app: &AppHandle<R>, connected: bool, status: &str) {
     if let Some(tray) = app.tray_by_id("netwend") {
         if cfg!(target_os = "macos") {
             let _ = tray.set_icon_templated(Some(template(connected)));
+        } else if let Some(icon) = app.default_window_icon() {
+            let shown = if connected {
+                let (width, height) = (icon.width(), icon.height());
+                Image::new_owned(with_dot(icon.rgba(), width, height), width, height)
+            } else {
+                icon.clone()
+            };
+            let _ = tray.set_icon(Some(shown));
         }
         let _ = tray.set_tooltip(Some(format!("Netwend: {status}")));
     }
     if let Some(items) = app.try_state::<Items<R>>() {
         let _ = items.status.set_text(status);
     }
+}
+
+/// The dot that marks a connection: the green the system uses for "on", in a
+/// ring of the icon's own dark, so it reads on any icon and any taskbar.
+const DOT: [u8; 3] = [0x30, 0xD1, 0x58];
+const DOT_RING: [u8; 3] = [0x08, 0x0B, 0x12];
+
+/// The RGBA image `icon`, `width` by `height` pixels, with a dot in its
+/// lower right corner. Drawn here, from the icon the app already has, so
+/// there is no second icon file to keep in step with the first.
+fn with_dot(icon: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut pixels = icon.to_vec();
+    let size = width.min(height) as f64;
+    let radius = size * 0.24;
+    let ring = radius + size * 0.06;
+    let center = (width as f64 - ring, height as f64 - ring);
+    for y in 0..height {
+        for x in 0..width {
+            let from_center = distance((x as f64 + 0.5, y as f64 + 0.5), center);
+            let color = if from_center <= radius {
+                DOT
+            } else if from_center <= ring {
+                DOT_RING
+            } else {
+                continue;
+            };
+            let at = ((y * width + x) * 4) as usize;
+            if let Some(pixel) = pixels.get_mut(at..at + 4) {
+                pixel[..3].copy_from_slice(&color);
+                pixel[3] = 255;
+            }
+        }
+    }
+    pixels
 }
 
 /// Brings the window back from the icon.
@@ -385,6 +428,26 @@ mod tests {
             }
         }
         found
+    }
+
+    #[test]
+    fn a_connection_puts_a_dot_in_the_icons_corner() {
+        let (width, height) = (32, 32);
+        let icon = vec![7u8; (width * height * 4) as usize];
+        let marked = with_dot(&icon, width, height);
+        assert_eq!(marked.len(), icon.len());
+        let pixel = |x: u32, y: u32| {
+            let at = ((y * width + x) * 4) as usize;
+            marked[at..at + 4].to_vec()
+        };
+        // The dot's middle is green and solid; the far corner is untouched.
+        assert_eq!(pixel(22, 22), [DOT[0], DOT[1], DOT[2], 255]);
+        assert_eq!(pixel(2, 2), [7, 7, 7, 7]);
+        // Most of the icon stays as it was.
+        let changed = marked.iter().zip(&icon).filter(|(a, b)| a != b).count();
+        assert!(changed < icon.len() / 3, "{changed} bytes changed");
+        // An image shorter than its size says is left alone, not overrun.
+        assert_eq!(with_dot(&[1, 2, 3], 4, 4), [1, 2, 3]);
     }
 
     #[test]
