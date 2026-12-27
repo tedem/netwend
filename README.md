@@ -237,12 +237,14 @@ or Off the first time, and offers five routes:
   service, on Windows the current user's proxy settings. Voice keeps
   connecting directly. What was there is kept in `system-proxy-restore.json`
   and goes back when you disconnect, quit, or after a crash the next time
-  Netwend opens. A shutdown can cut Netwend off before it's done, so on
-  macOS the Proxy route adds a login item that puts the settings back at the
-  next login, without a window, and does nothing when nothing is left.
-  A network that uses an automatic proxy configuration (a PAC file or a
-  setup script), or on macOS a proxy with a password, is refused with a
-  reason: Netwend couldn't carry the first, nor put the second back.
+  Netwend opens. A shutdown can cut Netwend off before it's done, so the
+  Proxy route adds a login item that puts the settings back at the next
+  login, without a window, and does nothing when nothing is left. The
+  `-setup.exe` version puts them back when it's uninstalled too; with the
+  `.msi`, disconnect first. A network that uses an automatic proxy
+  configuration (a PAC file or a setup script), or on macOS a proxy with a
+  password, is refused with a reason: Netwend couldn't carry the first, nor
+  put the second back.
   macOS may ask for an administrator password; Windows doesn't. On macOS
   each network has proxy settings of its own, so when the
   computer moves to another one, such as from Wi-Fi to a cable, Netwend
@@ -346,7 +348,9 @@ Netwend writes only to its own folders:
   Discord in a browser window, also used `~/Library/Caches/Netwend`. The Proxy
   route adds a login item,
   `~/Library/LaunchAgents/com.netwend.desktop.restore.plist`.
-- **Windows:** `%APPDATA%\Netwend\config` and `%LOCALAPPDATA%\Netwend\data`.
+- **Windows:** `%APPDATA%\Netwend\config` and `%LOCALAPPDATA%\Netwend\data`. The
+  Proxy route adds an entry named `NetwendRestore` to the current user's
+  `RunOnce` registry key, which Windows drops at the next login.
 
 It changes system settings only when you ask: the DNS servers, and the proxy
 settings while the Proxy route is on, each recorded and put back. The WARP

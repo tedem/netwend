@@ -478,6 +478,11 @@ pub fn run() {
         let _ = backend.snapshot();
         return;
     }
+    // The Windows uninstaller: put everything back, and quit.
+    if std::env::args().any(|arg| arg == login_item::UNDO) {
+        backend.undo();
+        return;
+    }
     let preferences = SettingsStore::open(&backend.data_dir());
     tauri::Builder::default()
         .manage(backend)

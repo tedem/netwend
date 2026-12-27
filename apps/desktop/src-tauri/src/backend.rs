@@ -36,7 +36,7 @@ pub struct Backend {
     /// proxy it was given: They can't connect until started again.
     left_behind: Mutex<Vec<(String, PathBuf, String)>>,
     /// Puts the proxy settings back at login when a shutdown cut a stop
-    /// short; macOS only.
+    /// short; macOS and Windows.
     login_item: Option<LoginItem>,
 }
 
@@ -369,6 +369,16 @@ impl Backend {
         if *engine.state() != EngineState::Stopped {
             let _ = engine.stop();
             let _ = save_state(&self.paths.state, &EngineState::Stopped);
+        }
+    }
+
+    /// Puts back everything Netwend changed, whatever still runs: Netwend is
+    /// being uninstalled. An open Netwend sees the stop and follows it.
+    pub fn undo(&self) {
+        let _ = self.warp().turn_off();
+        let _ = save_state(&self.paths.state, &EngineState::Stopped);
+        if let Some(item) = &self.login_item {
+            let _ = item.remove();
         }
     }
 
@@ -740,7 +750,7 @@ impl Backend {
         if let Some(item) = &self.login_item
             && let Err(error) = item.remove()
         {
-            failures.push(format!("{}: {error}", item.file().display()));
+            failures.push(format!("{}: {error}", item.place()));
         }
         if !failures.is_empty() {
             return Err(CommandError::new(
@@ -971,6 +981,24 @@ executable = "/nonexistent/Discord.app"
         // The config is what the window hears about; the record is gone.
         assert_eq!(backend.snapshot().unwrap_err().code, 4);
         assert!(!record.exists());
+    }
+
+    #[test]
+    fn undoing_stops_even_a_route_that_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        let proxy = proxy_of(&backend.start(Some("everything")).unwrap());
+        let record = leave_a_tunnel_behind(dir.path());
+
+        // The uninstaller runs a Netwend of its own.
+        let other = Paths::resolve(Some(&backend.paths.config), Some(dir.path())).unwrap();
+        Backend::new(other).undo();
+        assert!(!record.exists());
+        assert_eq!(load_state(&backend.paths.state), EngineState::Stopped);
+
+        // The open one follows.
+        assert_eq!(backend.snapshot().unwrap().engine, EngineState::Stopped);
+        assert_proxy_closed(&proxy);
     }
 
     #[test]
@@ -1259,7 +1287,7 @@ executable = "/nonexistent/Discord.app"
         let mut backend = backend(dir.path());
         let item = LoginItem::at(&dir.path().join("LaunchAgents"), "/netwend".into());
         item.install().unwrap();
-        let file = item.file().to_owned();
+        let file = PathBuf::from(item.place());
         backend.login_item = Some(item);
         backend.remove_data().unwrap();
         assert!(!file.exists());
