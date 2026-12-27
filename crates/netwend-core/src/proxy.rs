@@ -24,6 +24,13 @@ pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a tunnel one side has closed may stay silent.
 const HALF_CLOSED_IDLE: Duration = Duration::from_secs(120);
+/// How long one side may take nothing at all while the other has bytes for
+/// it. A slow transfer keeps taking some and is never cut; a side that has
+/// stopped reading for this long isn't coming back.
+const WRITE_STALL: Duration = Duration::from_secs(300);
+/// How long stopping tries to wake an accept loop before leaving it to end
+/// by itself.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub struct ProxyAdapter {
@@ -253,10 +260,24 @@ impl Listening {
     /// Stops accepting connections. Tunnels already open run until either
     /// side closes them.
     fn shut_down(self) {
-        self.shared.stop.store(true, Ordering::SeqCst);
-        // The accept loop is blocked waiting; a connection wakes it up.
-        let _ = TcpStream::connect_timeout(&self.bound, Duration::from_millis(500));
-        let _ = self.accept_loop.join();
+        stop_accepting(self.bound, &self.shared.stop, self.accept_loop);
+    }
+}
+
+/// Ends the accept loop that listens on `bound`. The loop is blocked
+/// waiting, so a connection wakes it up. Should none get through, such as
+/// when the system is out of file descriptors, the loop is left to end at
+/// the next connection it accepts rather than waited for: Stopping never
+/// hangs.
+pub(crate) fn stop_accepting(bound: SocketAddr, stop: &AtomicBool, accept_loop: JoinHandle<()>) {
+    stop.store(true, Ordering::SeqCst);
+    let started = Instant::now();
+    while !accept_loop.is_finished() && started.elapsed() < STOP_WAIT {
+        let _ = TcpStream::connect_timeout(&bound, Duration::from_millis(200));
+        thread::sleep(Duration::from_millis(5));
+    }
+    if accept_loop.is_finished() {
+        let _ = accept_loop.join();
     }
 }
 
@@ -635,52 +656,62 @@ pub(crate) fn respond(client: &mut TcpStream, status: &str) -> io::Result<()> {
 /// Relays bytes both ways until both directions have closed. Returns the
 /// bytes relayed to the server and to the client.
 pub(crate) fn tunnel(client: TcpStream, upstream: TcpStream) -> io::Result<(u64, u64)> {
-    tunnel_with(client, upstream, HALF_CLOSED_IDLE)
+    tunnel_with(client, upstream, HALF_CLOSED_IDLE, WRITE_STALL)
 }
 
-/// [`tunnel`], with how long a half-closed tunnel may stay silent.
+/// [`tunnel`], with how long a half-closed tunnel may stay silent, and how
+/// long a side may take nothing of what the other sends.
 ///
 /// A side that closes cleanly only ends its own direction: the other may
 /// still have bytes to send. It then has `idle` of silence, at least, and
 /// twice that at most, before the tunnel closes, so a peer that never closes
 /// its end can't hold a thread for good. A direction that fails closes the
-/// whole tunnel at once. While both sides are open, silence never ends it.
-fn tunnel_with(client: TcpStream, upstream: TcpStream, idle: Duration) -> io::Result<(u64, u64)> {
-    client.set_read_timeout(Some(idle))?;
-    upstream.set_read_timeout(Some(idle))?;
-    let (client_reader, upstream_writer) = (client.try_clone()?, upstream.try_clone()?);
+/// whole tunnel at once. While both sides are open, silence never ends it;
+/// the system asks a silent side now and then whether it is still there
+/// ([`net::keep_alive`]), and one that has vanished fails.
+fn tunnel_with(
+    client: TcpStream,
+    upstream: TcpStream,
+    idle: Duration,
+    stall: Duration,
+) -> io::Result<(u64, u64)> {
+    for stream in [&client, &upstream] {
+        stream.set_read_timeout(Some(idle))?;
+        stream.set_write_timeout(Some(stall))?;
+        // Best effort: Without it the tunnel works as it did before.
+        let _ = net::keep_alive(stream);
+    }
     // Set once one direction has ended.
-    let half_closed = Arc::new(AtomicBool::new(false));
-    let outbound = thread::spawn({
-        let half_closed = Arc::clone(&half_closed);
-        move || relay_one_way(client_reader, upstream_writer, &half_closed)
-    });
-    let received = relay_one_way(upstream, client, &half_closed);
-    let sent = outbound.join().unwrap_or(0);
-    Ok((sent, received))
+    let half_closed = AtomicBool::new(false);
+    // Both directions read and write the same two sockets, so neither
+    // needs a copy of its own, which would cost two more open files.
+    thread::scope(|scope| {
+        let outbound = thread::Builder::new()
+            .spawn_scoped(scope, || relay_one_way(&client, &upstream, &half_closed))?;
+        let received = relay_one_way(&upstream, &client, &half_closed);
+        let sent = outbound.join().unwrap_or(0);
+        Ok((sent, received))
+    })
 }
 
 /// Copies `from` to `to` until `from` closes, fails, or stays silent for a
 /// whole read timeout after the other direction has ended. Returns the bytes
 /// copied.
-fn relay_one_way(mut from: TcpStream, mut to: TcpStream, half_closed: &AtomicBool) -> u64 {
+fn relay_one_way(mut from: &TcpStream, mut to: &TcpStream, half_closed: &AtomicBool) -> u64 {
     let mut buffer = [0; 16 * 1024];
     let mut copied = 0;
     let clean = loop {
         match from.read(&mut buffer) {
             Ok(0) => break true,
             Ok(read) => {
+                // A write that takes nothing for `WRITE_STALL` fails here.
                 if to.write_all(&buffer[..read]).is_err() {
                     break false;
                 }
                 copied += read as u64;
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) && !half_closed.load(Ordering::SeqCst) => {}
+            Err(error) if net::is_timeout(&error) && !half_closed.load(Ordering::SeqCst) => {}
             Err(_) => break false,
         }
     };
@@ -923,7 +954,7 @@ mod tests {
         let (mut app, client) = pair();
         let (upstream, server) = pair();
         let idle = Duration::from_millis(100);
-        let relayed = thread::spawn(move || tunnel_with(client, upstream, idle));
+        let relayed = thread::spawn(move || tunnel_with(client, upstream, idle, WRITE_STALL));
 
         // Silence alone ends nothing while both sides are open.
         thread::sleep(idle * 3);
@@ -946,7 +977,9 @@ mod tests {
     fn a_half_closed_tunnel_still_carries_the_answer() {
         let (mut app, client) = pair();
         let (upstream, mut server) = pair();
-        let relayed = thread::spawn(move || tunnel_with(client, upstream, Duration::from_secs(5)));
+        let relayed = thread::spawn(move || {
+            tunnel_with(client, upstream, Duration::from_secs(5), WRITE_STALL)
+        });
 
         // The app sends its request and closes its sending side.
         app.write_all(b"request").unwrap();
@@ -1190,6 +1223,27 @@ mod tests {
         );
     }
 
+    /// A stop whose wake-up never reaches the accept loop gives up on it
+    /// rather than waiting for good.
+    #[test]
+    fn stopping_never_waits_for_an_accept_loop_that_does_not_end() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let bound = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        // This loop never accepts, as one the system gave no room would.
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        let accept_loop = thread::spawn(move || {
+            let _listener = listener;
+            let _ = held.recv();
+        });
+        let started = Instant::now();
+        stop_accepting(bound, &stop, accept_loop);
+        assert!(stop.load(Ordering::SeqCst));
+        assert!(started.elapsed() >= STOP_WAIT);
+        assert!(started.elapsed() < STOP_WAIT * 3);
+        drop(hold);
+    }
+
     /// Moving from a WARP profile to a plain one while WARP can't be put
     /// back fails, and leaves no proxy of the new profile listening.
     #[cfg(unix)]
@@ -1232,6 +1286,93 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(dir.path().join("mode")).unwrap(),
             "dot"
+        );
+    }
+
+    /// A side that stops reading doesn't hold the tunnel for good: Once it
+    /// has taken nothing for the whole wait, the tunnel closes. One that
+    /// reads slowly keeps it.
+    #[test]
+    fn a_side_that_stops_reading_ends_the_tunnel() {
+        let (mut client, client_side) = pair();
+        let (upstream_side, server) = pair();
+        let stall = Duration::from_millis(400);
+        let relay = thread::spawn(move || {
+            tunnel_with(client_side, upstream_side, Duration::from_secs(30), stall)
+        });
+        // The server never reads; the client sends until nothing fits.
+        client
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let block = vec![0u8; 64 * 1024];
+        let started = Instant::now();
+        while client.write_all(&block).is_ok() && started.elapsed() < Duration::from_secs(20) {}
+        relay.join().unwrap().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(20));
+        drop(server);
+
+        // A slow reader takes a little at a time and loses nothing.
+        let (mut client, client_side) = pair();
+        let (upstream_side, mut server) = pair();
+        let relay = thread::spawn(move || {
+            tunnel_with(client_side, upstream_side, Duration::from_secs(30), stall)
+        });
+        let sent = 4 * 1024 * 1024;
+        let writer = thread::spawn(move || {
+            client.write_all(&vec![1u8; sent]).unwrap();
+            client.shutdown(Shutdown::Write).unwrap();
+            client
+        });
+        let mut got = 0;
+        let mut chunk = vec![0u8; 256 * 1024];
+        loop {
+            // Slower than the wait in all, but never silent for it.
+            thread::sleep(Duration::from_millis(100));
+            match server.read(&mut chunk).unwrap() {
+                0 => break,
+                read => got += read,
+            }
+        }
+        assert_eq!(got, sent);
+        drop(server);
+        drop(writer.join().unwrap());
+        assert_eq!(relay.join().unwrap().unwrap().0, sent as u64);
+    }
+
+    /// Both directions share the two sockets: A tunnel opens no files of
+    /// its own, and carries bytes both ways at once.
+    #[test]
+    fn a_tunnel_carries_both_ways_at_once() {
+        let (mut client, client_side) = pair();
+        let (upstream_side, mut server) = pair();
+        let relay = thread::spawn(move || tunnel(client_side, upstream_side).unwrap());
+        let block = vec![7u8; 256 * 1024];
+        let writer = thread::spawn({
+            let mut server = server.try_clone().unwrap();
+            let block = block.clone();
+            move || {
+                server.write_all(&block).unwrap();
+                server.shutdown(Shutdown::Write).unwrap();
+            }
+        });
+        let reader = thread::spawn({
+            let mut client = client.try_clone().unwrap();
+            move || {
+                let mut got = Vec::new();
+                client.read_to_end(&mut got).unwrap();
+                got.len()
+            }
+        });
+        client.write_all(&block).unwrap();
+        client.shutdown(Shutdown::Write).unwrap();
+        let mut got = Vec::new();
+        server.read_to_end(&mut got).unwrap();
+        assert_eq!(got.len(), block.len());
+        assert_eq!(reader.join().unwrap(), block.len());
+        writer.join().unwrap();
+        assert_eq!(
+            relay.join().unwrap(),
+            (block.len() as u64, block.len() as u64)
         );
     }
 

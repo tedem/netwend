@@ -6,11 +6,37 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use socket2::{SockRef, TcpKeepalive};
+
 /// How long one address gets before the next is tried alongside it. A
 /// working address answers well within this; one that swallows packets,
 /// such as IPv6 on a network that only pretends to have it, no longer holds
 /// up the rest.
 const HEAD_START: Duration = Duration::from_millis(300);
+
+/// A connection that has been silent this long is asked whether its other
+/// end is still there.
+const KEEPALIVE_AFTER: Duration = Duration::from_secs(60);
+const KEEPALIVE_EVERY: Duration = Duration::from_secs(15);
+
+/// Has the system ask a silent connection's other end whether it is still
+/// there, so one whose end vanished without a word (a computer that slept,
+/// a router that forgot the connection) fails instead of waiting forever.
+pub fn keep_alive(stream: &TcpStream) -> io::Result<()> {
+    let keepalive = TcpKeepalive::new()
+        .with_time(KEEPALIVE_AFTER)
+        .with_interval(KEEPALIVE_EVERY);
+    SockRef::from(stream).set_tcp_keepalive(&keepalive)
+}
+
+/// Whether `error` is a read or write that ran out of time while the
+/// connection itself is still good. On Unix that is `WouldBlock`, and
+/// `TimedOut` means the connection is dead; Windows says `TimedOut` for
+/// both, and a dead connection fails again on the next try.
+pub fn is_timeout(error: &io::Error) -> bool {
+    let kind = error.kind();
+    kind == io::ErrorKind::WouldBlock || (cfg!(windows) && kind == io::ErrorKind::TimedOut)
+}
 
 /// Connects to `host:port`, giving each address `timeout`. The addresses
 /// are tried in the order the system gives them, each with a head start
@@ -79,6 +105,15 @@ pub fn connect_any(addresses: &[SocketAddr], timeout: Duration) -> io::Result<Tc
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn a_connection_is_kept_alive() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        assert!(!SockRef::from(&stream).keepalive().unwrap());
+        keep_alive(&stream).unwrap();
+        assert!(SockRef::from(&stream).keepalive().unwrap());
+    }
 
     #[test]
     fn an_address_that_swallows_packets_does_not_hold_up_one_that_answers() {

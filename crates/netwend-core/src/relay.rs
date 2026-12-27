@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use crate::net;
 use crate::proxy::{
-    CONNECT_TIMEOUT, HANDSHAKE_TIMEOUT, HEAD_LIMIT, Request, read_head, respond, tunnel,
+    CONNECT_TIMEOUT, HANDSHAKE_TIMEOUT, HEAD_LIMIT, Request, read_head, respond, stop_accepting,
+    tunnel,
 };
 use crate::tunnel::{OwnProxy, ProxyScheme};
 
@@ -78,10 +79,8 @@ impl Relay {
 impl Drop for Relay {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        // The accept loop is blocked waiting; a connection wakes it up.
-        let _ = TcpStream::connect_timeout(&self.bound, Duration::from_millis(500));
         if let Some(accept_loop) = self.accept_loop.take() {
-            let _ = accept_loop.join();
+            stop_accepting(self.bound, &self.stop, accept_loop);
         }
     }
 }
