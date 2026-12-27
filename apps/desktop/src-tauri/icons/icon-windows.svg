@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!--
+    Netwend's icon on Windows: the mark alone on a clear background, on Microsoft's 48-pixel grid.
+    Its colors keep a contrast of 3:1 on the light and the dark taskbar. The route is an outline,
+    so that its open node is a real hole: an 8-wide stroke of
+    M9 39V17.4Q9 9 15 15L33 33Q39 39 39 30.6V9, and a disc of radius 9 at 9 39, less one of radius 4.
+  -->
+  <defs>
+    <linearGradient id="route" x1="9" y1="39" x2="39" y2="9" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0f9b8e"/>
+      <stop offset="0.5" stop-color="#2f86c8"/>
+      <stop offset="1" stop-color="#5b6cf0"/>
+    </linearGradient>
+    <linearGradient id="destination" x1="34.5" y1="1.2" x2="43.5" y2="16.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7c8cff"/>
+      <stop offset="1" stop-color="#5b6cf0"/>
+    </linearGradient>
+    <linearGradient id="shadow" x1="0" y1="17" x2="0" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b2542" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#1b2542" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#route)" d="M17.83 12.17L35 29.34L35 9L43 9L43 30.6C43 39.79 36.67 42.33 30.17 35.83L13 18.66L13 30.95C15.97 32.41 18 35.47 18 39C18 43.97 13.97 48 9 48C4.03 48 0 43.97 0 39C0 35.47 2.03 32.41 5 30.95L5 17.4C5 8.21 11.33 5.67 17.83 12.17ZM5 39C5 41.21 6.79 43 9 43C11.21 43 13 41.21 13 39C13 36.79 11.21 35 9 35C6.79 35 5 36.79 5 39Z"/>
+  <path fill="url(#shadow)" d="M35 9H43V23H35Z"/>
+  <circle cx="39" cy="9" r="9" fill="url(#destination)"/>
+</svg>

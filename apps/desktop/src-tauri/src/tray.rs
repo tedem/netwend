@@ -173,34 +173,33 @@ pub fn set_state<R: Runtime>(app: &AppHandle<R>, connected: bool, status: &str) 
     }
 }
 
-/// The dot that marks a connection: the green the system uses for "on", in a
-/// ring of the icon's own dark, so it reads on any icon and any taskbar.
+/// The dot that marks a connection: the green the system uses for "on".
 const DOT: [u8; 3] = [0x30, 0xD1, 0x58];
-const DOT_RING: [u8; 3] = [0x08, 0x0B, 0x12];
 
 /// The RGBA image `icon`, `width` by `height` pixels, with a dot in its
-/// lower right corner. Drawn here, from the icon the app already has, so
-/// there is no second icon file to keep in step with the first.
+/// lower right corner. A clear gap sets it apart from the mark on a light and
+/// a dark taskbar alike, and it is small enough to leave the N readable at 16
+/// pixels. Drawn here, from the icon the app already has, so there is no
+/// second icon file to keep in step with the first.
 fn with_dot(icon: &[u8], width: u32, height: u32) -> Vec<u8> {
     let mut pixels = icon.to_vec();
     let size = width.min(height) as f64;
-    let radius = size * 0.24;
-    let ring = radius + size * 0.06;
-    let center = (width as f64 - ring, height as f64 - ring);
+    let radius = size * 0.19;
+    let gap = radius + size * 0.06;
+    let center = (width as f64 - gap, height as f64 - gap);
     for y in 0..height {
         for x in 0..width {
             let from_center = distance((x as f64 + 0.5, y as f64 + 0.5), center);
             let color = if from_center <= radius {
-                DOT
-            } else if from_center <= ring {
-                DOT_RING
+                [DOT[0], DOT[1], DOT[2], 255]
+            } else if from_center <= gap {
+                [0; 4]
             } else {
                 continue;
             };
             let at = ((y * width + x) * 4) as usize;
             if let Some(pixel) = pixels.get_mut(at..at + 4) {
-                pixel[..3].copy_from_slice(&color);
-                pixel[3] = 255;
+                pixel.copy_from_slice(&color);
             }
         }
     }
@@ -441,7 +440,10 @@ mod tests {
             marked[at..at + 4].to_vec()
         };
         // The dot's middle is green and solid; the far corner is untouched.
-        assert_eq!(pixel(22, 22), [DOT[0], DOT[1], DOT[2], 255]);
+        assert_eq!(pixel(24, 24), [DOT[0], DOT[1], DOT[2], 255]);
+        // A clear gap surrounds it.
+        assert_eq!(pixel(16, 24), [0, 0, 0, 0]);
+        assert_eq!(pixel(24, 16), [0, 0, 0, 0]);
         assert_eq!(pixel(2, 2), [7, 7, 7, 7]);
         // Most of the icon stays as it was.
         let changed = marked.iter().zip(&icon).filter(|(a, b)| a != b).count();
