@@ -206,11 +206,24 @@ impl SystemProxy {
         Ok(())
     }
 
-    /// What `service` has now.
+    /// What `service` has now, to put back later. An error when a proxy that
+    /// is on asks for a password: macOS keeps the password to itself, and
+    /// setting another server turns the sign-in off, so that proxy couldn't
+    /// go back as it was.
     fn read_service(&self, service: &str) -> Result<SavedProxy, String> {
+        let read = |which: &str| {
+            let output = run(&self.networksetup, &[which.to_owned(), service.to_owned()])?;
+            let setting = parse_setting(&output);
+            if setting.enabled && signs_in(&output) {
+                return Err(format!(
+                    "{service} uses a proxy with a username and password, which Netwend couldn't put back as it was. To use this route, turn that proxy off in System Settings, under Network; you may have to enter its password again later"
+                ));
+            }
+            Ok(setting)
+        };
         Ok(SavedProxy {
-            web: self.read(service, "-getwebproxy")?,
-            secure: self.read(service, "-getsecurewebproxy")?,
+            web: read("-getwebproxy")?,
+            secure: read("-getsecurewebproxy")?,
             service: service.to_owned(),
         })
     }
@@ -446,9 +459,14 @@ impl SystemProxy {
     /// Windows: points the web and secure web proxies at `proxy`, after
     /// saving what was there, unless a change of Netwend's is already in place.
     fn set_windows(&self, proxy: SocketAddr) -> Result<(), String> {
+        let output = self.powershell(WINDOWS_READ)?;
+        // Windows asks a setup script (PAC) first, as macOS does.
+        if has_setup_script(&output) {
+            return Err("this computer uses a proxy setup script, which comes before Netwend's proxy. Turn it off in Windows Settings, under Network & internet, Proxy, to use this route".into());
+        }
         let mut fresh = None;
         if self.saved_windows().is_none() {
-            let saved = self.read_windows()?;
+            let saved = parse_windows(&output).ok_or(WINDOWS_UNREADABLE)?;
             let text = serde_json::to_string(&saved).expect("saved proxy serializes");
             self.write_record(&text)?;
             fresh = Some(saved);
@@ -500,7 +518,7 @@ impl SystemProxy {
 
     fn read_windows(&self) -> Result<SavedWindowsProxy, String> {
         let output = self.powershell(WINDOWS_READ)?;
-        parse_windows(&output).ok_or_else(|| "can't read this computer's proxy settings".to_owned())
+        parse_windows(&output).ok_or_else(|| WINDOWS_UNREADABLE.to_owned())
     }
 
     /// Writes `wanted`, tells Windows, and reads it back.
@@ -555,9 +573,11 @@ impl SystemProxy {
 /// Where Windows keeps the current user's proxy settings.
 const WINDOWS_KEY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 
-/// Prints the settings as `{"enabled":true,"server":"..."}`.
+const WINDOWS_UNREADABLE: &str = "can't read this computer's proxy settings";
+
+/// Prints the settings as `{"enabled":true,"server":"...","script":"..."}`.
 const WINDOWS_READ: &str = r#"$p = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-[pscustomobject]@{ enabled = [bool]$p.ProxyEnable; server = $p.ProxyServer } | ConvertTo-Json -Compress"#;
+[pscustomobject]@{ enabled = [bool]$p.ProxyEnable; server = $p.ProxyServer; script = $p.AutoConfigURL } | ConvertTo-Json -Compress"#;
 
 /// Tells Windows and the apps that follow it that the settings changed:
 /// `INTERNET_OPTION_SETTINGS_CHANGED` (39), then `INTERNET_OPTION_REFRESH` (37).
@@ -590,6 +610,12 @@ fn parse_windows(output: &str) -> Option<SavedWindowsProxy> {
     serde_json::from_str(output.trim()).ok()
 }
 
+/// Whether what [`WINDOWS_READ`] prints names a setup script (PAC).
+fn has_setup_script(output: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(output.trim())
+        .is_ok_and(|found| found["script"].as_str().is_some_and(|url| !url.is_empty()))
+}
+
 /// Whether `found` is `wanted`; a proxy that is off matches whatever server
 /// it keeps.
 fn same(found: &ProxySetting, wanted: &ProxySetting) -> bool {
@@ -615,6 +641,16 @@ fn parse_setting(output: &str) -> ProxySetting {
             .and_then(|value| value.parse().ok())
             .unwrap_or(0),
     }
+}
+
+/// Whether `networksetup -getwebproxy` says that the proxy asks for a
+/// username and password: `Authenticated Proxy Enabled: 1`.
+fn signs_in(output: &str) -> bool {
+    output.lines().any(|line| {
+        line.trim()
+            .strip_prefix("Authenticated Proxy Enabled:")
+            .is_some_and(|value| matches!(value.trim(), "1" | "Yes"))
+    })
 }
 
 fn run(program: &Path, args: &[String]) -> Result<String, String> {
@@ -646,6 +682,21 @@ mod tests {
             })
         );
         assert_eq!(parse_windows("Get-ItemProperty : access denied"), None);
+    }
+
+    #[test]
+    fn a_windows_setup_script_is_noticed() {
+        let with = r#"{"enabled":false,"server":null,"script":"http://proxy.example/proxy.pac"}"#;
+        assert!(has_setup_script(with));
+        // The rest reads as before.
+        assert!(parse_windows(with).is_some_and(|found| !found.enabled));
+        for without in [
+            r#"{"enabled":true,"server":"10.0.0.1:3128","script":null}"#,
+            r#"{"enabled":true,"server":"10.0.0.1:3128","script":""}"#,
+            "Get-ItemProperty : access denied",
+        ] {
+            assert!(!has_setup_script(without), "{without}");
+        }
     }
 
     #[test]
@@ -709,7 +760,8 @@ mod tests {
         if refuse {
             fs::write(state.join("refuse"), "").unwrap();
         }
-        // A `-` in a service's file stands for no server.
+        // A `-` in a service's file stands for no server. `<service>.auth`
+        // makes that service's proxies ask for a password.
         // `<service>.pac` gives that service a proxy configuration file.
         // `refuse` in the state folder refuses every change, `refuse-secure`
         // only those to the secure web proxy. `gone` takes Ethernet away.
@@ -722,7 +774,7 @@ mod tests {
                 r#"#!/bin/sh
 s="{state}"
 f="$s/$2"
-show() {{ set -- $(cat "$1"); printf 'Enabled: %s\nServer: %s\nPort: %s\n' "$1" "${{2#-}}" "$3"; }}
+show() {{ set -- $(cat "$1"); printf 'Enabled: %s\nServer: %s\nPort: %s\n' "$1" "${{2#-}}" "$3"; [ -e "$f.auth" ] && a=1 || a=0; echo "Authenticated Proxy Enabled: $a"; }}
 state() {{ set -- "$2" $(cat "$1"); [ "$1" = on ] && v=Yes || v=No; echo "$v $3 $4"; }}
 case "$1" in
   -listnetworkserviceorder)
@@ -826,6 +878,38 @@ esac
         fs::write(dir.path().join("state/device"), "en5").unwrap();
         assert!(proxy.follow(tunnel).is_err());
         assert!(!proxy.read("Ethernet", "-getwebproxy").unwrap().enabled);
+        assert_eq!(proxy.saved().len(), 1);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_proxy_with_a_password_is_refused_and_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = tools(dir.path(), false);
+        let tunnel: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        let web = dir.path().join("state/Wi-Fi.web");
+        fs::write(&web, "Yes 10.0.0.1 3128\n").unwrap();
+        fs::write(dir.path().join("state/Wi-Fi.auth"), "").unwrap();
+
+        let error = proxy.set(tunnel).unwrap_err();
+        assert!(error.contains("username and password"), "{error}");
+        assert!(!proxy.pending());
+        let found = proxy.read("Wi-Fi", "-getwebproxy").unwrap();
+        assert_eq!((found.server.as_str(), found.port), ("10.0.0.1", 3128));
+
+        // Turned off, as the message says, it is no longer in the way.
+        fs::write(&web, "No 10.0.0.1 3128\n").unwrap();
+        proxy.set(tunnel).unwrap();
+        proxy.restore().unwrap();
+        assert!(!proxy.read("Wi-Fi", "-getwebproxy").unwrap().enabled);
+
+        // Nor is a network with such a proxy followed to.
+        fs::remove_file(dir.path().join("state/Wi-Fi.auth")).unwrap();
+        proxy.set(tunnel).unwrap();
+        fs::write(dir.path().join("state/Ethernet.web"), "Yes 10.0.0.1 3128\n").unwrap();
+        fs::write(dir.path().join("state/Ethernet.auth"), "").unwrap();
+        fs::write(dir.path().join("state/device"), "en5").unwrap();
+        assert!(proxy.follow(tunnel).is_err());
         assert_eq!(proxy.saved().len(), 1);
     }
 

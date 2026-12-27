@@ -240,6 +240,9 @@ or Off the first time, and offers five routes:
   Netwend opens. A shutdown can cut Netwend off before it's done, so on
   macOS the Proxy route adds a login item that puts the settings back at the
   next login, without a window, and does nothing when nothing is left.
+  A network that uses an automatic proxy configuration (a PAC file or a
+  setup script), or on macOS a proxy with a password, is refused with a
+  reason: Netwend couldn't carry the first, nor put the second back.
   macOS may ask for an administrator password; Windows doesn't. On macOS
   each network has proxy settings of its own, so when the
   computer moves to another one, such as from Wi-Fi to a cable, Netwend
