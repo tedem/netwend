@@ -292,7 +292,8 @@ mod tests {
     #[test]
     fn a_refused_probe_is_not_a_timeout() {
         // Port 1: no listener, and out of reach of the ports tests bind.
-        let probe = probe("127.0.0.1", 1, Duration::from_secs(1));
+        // Windows asks a closed port again and says so after two seconds.
+        let probe = probe("127.0.0.1", 1, Duration::from_secs(10));
         assert_eq!(probe.ms, None);
         assert!(probe.error.is_some());
         assert!(!probe.timed_out);
