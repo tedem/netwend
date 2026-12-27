@@ -1,0 +1,66 @@
+# Runs the checks of `npm run check` on macOS and Windows, and those of the engine and the `netwend` command
+# on Linux, where the desktop app isn't built yet. It changes nothing and sees no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: '1.100.1'
+  NODE_VERSION: '22.22.1'
+
+jobs:
+  check:
+    name: Check (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-26
+          - name: Windows
+            os: windows-2025
+          - name: Linux
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
+        if: matrix.name != 'Linux'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt --no-self-update
+          rustup default "$RUST_VERSION"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+
+      - name: Check everything
+        if: matrix.name != 'Linux'
+        run: |
+          npm ci --ignore-scripts --prefix apps/desktop
+          npm run check
+
+      - name: Check the engine and the command
+        if: matrix.name == 'Linux'
+        run: |
+          cargo clippy --locked -p netwend-core -p netwend-cli --all-targets -- -D warnings
+          cargo test --locked -p netwend-core -p netwend-cli
