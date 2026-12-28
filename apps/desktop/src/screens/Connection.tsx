@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeftRight, Cloud, EyeOff, Laptop, Lightbulb, Power, RotateCw, SlidersHorizontal, Split, Waypoints, X } from "lucide-react";
+import { AppWindow, ArrowLeftRight, Cloud, EyeOff, Laptop, Lightbulb, Power, RotateCw, SlidersHorizontal, Split, Stethoscope, Waypoints, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { AppIcon } from "../components/AppIcon";
 import { Notice } from "../components/Notice";
@@ -55,6 +55,7 @@ export function Connection({
   onOpenApp,
   onLeave,
   onGo,
+  onCheckup,
 }: {
   snapshot: Snapshot;
   /** What connects next, and how. */
@@ -84,6 +85,8 @@ export function Connection({
   onLeave(): void;
   /** Opens another screen, on a part of it or a host where one is given. */
   onGo(screen: Screen, place?: Place): void;
+  /** Looks for what makes the internet slow. */
+  onCheckup(): void;
 }) {
   const running = activeProfile(snapshot);
   const live = choiceOf(snapshot, running);
@@ -225,6 +228,15 @@ export function Connection({
           )}
           {toOpen.length > 0 && <Launcher backend={backend} apps={toOpen} disabled={pending} onOpen={(executable) => void onOpenApp(executable)} onChange={() => setPicking({ connectAfter: false })} />}
         </div>
+
+        <button
+          type="button"
+          onClick={onCheckup}
+          className="mt-[18px] inline-flex h-9 items-center gap-2 rounded-full bg-accent/10 pr-4 pl-[13px] text-[0.875rem] font-medium text-accent transition-colors hover:bg-accent/16 short:mt-3"
+        >
+          <Stethoscope className="size-4" strokeWidth={1.9} aria-hidden />
+          {t("Why is my internet slow?")}
+        </button>
 
         {warnings.length > 0 && (
           <div className="mt-5 w-full max-w-[560px] text-left">

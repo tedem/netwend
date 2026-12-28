@@ -1,4 +1,4 @@
-import { Activity, Gauge, LoaderCircle, Moon, Network, Power, RefreshCw, RotateCw, Router, Sun, TriangleAlert, Unplug, Zap } from "lucide-react";
+import { Activity, Gauge, LoaderCircle, Moon, Network, Power, RefreshCw, RotateCw, Router, Stethoscope, Sun, TriangleAlert, Unplug, Zap } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
@@ -26,7 +26,8 @@ import { forgetKept, keep as keepValue } from "./kept";
 import { monitor, useMonitorRunning } from "./monitor";
 import { EASE } from "./motion";
 import { setPlatform } from "./platform";
-import { forgetRuns } from "./runs";
+import { forgetRuns, startCheckup } from "./runs";
+import { Checkup } from "./screens/Checkup";
 import { Connection } from "./screens/Connection";
 import { Dns } from "./screens/Dns";
 import { Monitor } from "./screens/Monitor";
@@ -185,7 +186,7 @@ export default function App() {
       });
   }
 
-  // The modifier with 1 to 4 moves between screens, and with a comma opens
+  // The modifier with 1 to 5 moves between screens, and with a comma opens
   // Settings. A dialog in front keeps the screen behind it where it is.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -372,6 +373,11 @@ export default function App() {
     }
   }
 
+  function checkUp() {
+    if (backend) void startCheckup(backend, sites);
+    go("Checkup");
+  }
+
   function switchTheme() {
     if (settings) changeSettings({ ...settings, theme: theme === "dark" ? "light" : "dark" });
   }
@@ -461,7 +467,8 @@ export default function App() {
       list.push({ label: t("Check again"), group: connection, icon: RotateCw, run: () => void runCheck() });
     }
     list.push(
-      { label: t("Router page"), group: t("Settings"), icon: Router, run: () => void openRouter() },
+      { label: t("Why is my internet slow?"), group: t("Checkup"), icon: Stethoscope, run: checkUp },
+      { label: t("Router page"), group: t("Checkup"), icon: Router, run: () => void openRouter() },
       measuring
         ? { label: t("Pause measuring"), group: t("Monitor"), icon: Activity, run: monitor.pause }
         : { label: t("Start measuring"), group: t("Monitor"), icon: Activity, run: () => (monitor.start(), go("Monitor")) },
@@ -561,7 +568,10 @@ export default function App() {
                     onOpenApp={(executable, restart) => open(executable, { restart })}
                     onLeave={forget}
                     onGo={go}
+                    onCheckup={checkUp}
                   />
+                ) : screen === "Checkup" ? (
+                  <Checkup backend={backend} sites={sites} onRouter={() => void openRouter()} onGo={go} />
                 ) : screen === "Monitor" ? (
                   <Monitor route={measuredRoute} />
                 ) : screen === "Settings" ? (

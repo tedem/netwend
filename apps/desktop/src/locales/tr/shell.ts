@@ -53,6 +53,7 @@ export const shell: Record<string, string> = {
 
   // components/TopBar.tsx
   "Connection": "Bağlantı",
+  "Checkup": "Teşhis",
   "Monitor": "İzleme",
   "Tests": "Testler",
   "Settings": "Ayarlar",
@@ -168,6 +169,7 @@ export const shell: Record<string, string> = {
   "Open page": "Sayfayı aç",
 
   // screens/Connection.tsx
+  "Why is my internet slow?": "İnternetim neden yavaş?",
   "Not connected": "Bağlı değil",
   "Press the button to connect": "Bağlanmak için düğmeye basın",
   "Press the button to disconnect": "Bağlantıyı kesmek için düğmeye basın",

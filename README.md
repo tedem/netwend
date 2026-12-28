@@ -89,7 +89,7 @@ A version before 0.5.0 can't do this: Download 0.5.0 or later once by hand.
 
 | | macOS | Windows |
 | --- | --- | --- |
-| Monitor, load test, route, network facts, and ports | Yes | Yes |
+| Checkup, monitor, load test, route, network facts, and ports | Yes | Yes |
 | DNS comparison and encrypted DNS test | Yes | Yes |
 | Clearing network caches | Yes | Yes |
 | Opening the page where a browser deletes its cookies | Yes | Not yet |
@@ -295,8 +295,9 @@ It hides your address, but it doesn't make you anonymous by itself:
   risk, use [Tor Browser](https://www.torproject.org/download/) instead.
 - **What the last server sees:** the content of connections without HTTPS.
 - **Netwend's own requests:** looking for updates, and what you start on
-  **Monitor**, **DNS**, and **Tests**, go directly. The ping of your own
-  connection rests while Tor is on.
+  **Checkup**, **Monitor**, **DNS**, and **Tests**, go directly. Only the
+  checkup's requests to your sites take Tor. The ping of your own connection
+  rests while Tor is on.
 
 It's slower than the other ways, and some sites refuse connections from Tor
 or ask you to prove that you're human. The first connection downloads a list
@@ -354,6 +355,9 @@ connection, at the right the way Netwend connects. A line rises when answers
 take longer and turns yellow, then red. While WARP carries the whole computer,
 nothing goes directly, so the left one rests. It rests with Tor too, so that
 nothing shows your address beside it.
+
+**Why is my internet slow?** under the two menus starts a
+[checkup](#finding-what-is-slow).
 
 The icon in the menu bar or notification area does this without the window:
 Its menu connects and disconnects, changes how and what to connect, and opens
@@ -450,13 +454,36 @@ working after an update. Discord does the same on macOS, in
   time: Netwend offers to restart it, which quits it and opens it again
   through the route.
 
+## Finding what is slow
+
+**Checkup** looks at each part of the way to the internet in about a minute:
+from this computer to your router, on to your provider, and out to the internet.
+It also times DNS, asks your sites, and measures the delay while the line is
+busy. Then it says in one sentence where the trouble is, what you can do about
+it, and whether the connection is good enough for video calls, games, films, and
+browsing.
+
+- **Everything goes directly**, except the requests to your sites, which take
+  the way Netwend connects.
+- **Not every router answers.** When your provider's don't, its part is counted
+  with what comes after it. When your own doesn't either, the checkup says that
+  it can't tell the two apart.
+- **A VPN or WARP** hides the way to your provider, so the checkup leaves that
+  part out.
+- **The last step uses data:** It fills the line for about 20 seconds. You can
+  cancel at any time.
+
+On macOS, allow Netwend under **System Settings -> Privacy & Security -> Local
+Network**, or it can't ask your router directly.
+
 ## Opening your router's page
 
 **Router page** opens the page where your router is set up in your browser.
-It's in **Settings** and in the icon's menu. Netwend reads the router's address
-from this computer's network settings. You sign in there yourself, and Netwend
-never sees the password. While the whole computer is connected through Netwend
-Tunnel or Tor, your browser can't reach the router, so disconnect first.
+It's on **Checkup**, in **Settings**, and in the icon's menu. Netwend reads the
+router's address from this computer's network settings. You sign in there
+yourself, and Netwend never sees the password. While the whole computer is
+connected through Netwend Tunnel or Tor, your browser can't reach the router,
+so disconnect first.
 
 ## Measuring the network
 

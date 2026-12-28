@@ -299,6 +299,8 @@ export interface Backend {
   openCookiePage(path: string): Promise<void>;
   /** The connection in use, and the router's ping times. */
   networkInfo(): Promise<NetworkReport>;
+  /** Pings `host` ten times. */
+  ping(host: string): Promise<PingReport>;
   /** Opens the page where the router is set up in the default browser. */
   openRouterPage(): Promise<void>;
   /** The address websites see, as Cloudflare reports it. */
@@ -398,6 +400,8 @@ export type PingReport = {
   host: string;
   sent: number;
   received: number;
+  /** The time of each reply, in order. */
+  samplesMs: number[];
   stats: { minMs: number; avgMs: number; maxMs: number; jitterMs: number } | null;
   error: string | null;
 };

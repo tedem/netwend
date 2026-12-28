@@ -539,6 +539,13 @@ fn network_info() -> NetworkReport {
     NetworkReport { network, router }
 }
 
+/// Pings `host` ten times, for finding where a connection is slow.
+#[tauri::command(async)]
+fn ping(host: String) -> netinfo::PingReport {
+    // The core refuses a host that `ping` would read as an option.
+    netinfo::ping(host.trim(), 10)
+}
+
 /// Opens the page where the router is set up in the default browser. The
 /// address is read from the system here, so the window can't name another.
 #[tauri::command(async)]
@@ -664,6 +671,7 @@ pub fn run() {
             set_menus,
             show_window,
             network_info,
+            ping,
             open_router_page,
             public_info,
             path_mtu,

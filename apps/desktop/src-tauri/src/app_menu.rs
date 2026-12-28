@@ -144,9 +144,10 @@ fn build<R: Runtime>(
         true,
         &[
             &screen("Connection", words.connection, "Cmd+1")?,
-            &screen("Monitor", words.monitor, "Cmd+2")?,
-            &screen("Tests", words.tests, "Cmd+3")?,
-            &screen("DNS", "DNS", "Cmd+4")?,
+            &screen("Checkup", words.checkup, "Cmd+2")?,
+            &screen("Monitor", words.monitor, "Cmd+3")?,
+            &screen("Tests", words.tests, "Cmd+4")?,
+            &screen("DNS", "DNS", "Cmd+5")?,
             &line()?,
             // The window answers to ⌘K itself, and would open and close the
             // list if this had the key too.
@@ -199,6 +200,7 @@ struct Words {
     paste: &'static str,
     select_all: &'static str,
     view: &'static str,
+    checkup: &'static str,
     monitor: &'static str,
     tests: &'static str,
     commands: &'static str,
@@ -230,6 +232,7 @@ impl Words {
                 paste: "Yapıştır",
                 select_all: "Tümünü seç",
                 view: "Görüntü",
+                checkup: "Teşhis",
                 monitor: "İzleme",
                 tests: "Testler",
                 commands: "Komut ara",
@@ -257,6 +260,7 @@ impl Words {
                 paste: "Paste",
                 select_all: "Select all",
                 view: "View",
+                checkup: "Checkup",
                 monitor: "Monitor",
                 tests: "Tests",
                 commands: "Search commands",

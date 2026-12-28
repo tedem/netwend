@@ -109,6 +109,7 @@ export function LoadTest({ backend, route }: { backend: Backend; route: string }
             {t(
               "Games and calls stutter when the line is busy and the router queues too much: That's bufferbloat. This test times connections while idle, then while downloading and uploading as fast as the line allows. It takes about 25 seconds and moves test data, a few hundred megabytes on a fast line.",
             )}
+            {active === "checkup" && " " + t("A checkup is running. The test can start when it ends.")}
             {active === "route" && " " + t("A route trace is running. The test can start when it ends.")}
           </p>
         ) : (

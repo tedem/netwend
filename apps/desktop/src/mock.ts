@@ -9,6 +9,8 @@
 //   localStorage["netwend-mock-release"] = "9.9.9"   a newer release is out
 //   localStorage["netwend-mock-on-route"] = "Discord,Slack"
 //   localStorage["netwend-mock-warnings"] = "1"      records that couldn't be read
+//   localStorage["netwend-mock-trouble"] = "home", "line", or "blocked"
+//                                                    what Checkup finds
 // Shift+Escape plays the close button, Shift+Backspace a quit with apps
 // open, Shift+Delete a quit that failed, Shift+Enter a network not followed.
 
@@ -461,11 +463,27 @@ export const mockBackend: Backend = {
         gateway: "192.168.1.1",
         dhcp: { server: "192.168.1.1", leaseSeconds: 86400 },
         dns: ["127.0.2.2", "127.0.2.3"],
-        internetVia: "utun6",
+        internetVia: engine.state === "running" && find(engine.profile).route === "warp" ? "utun6" : "en1",
         tunnels: [{ name: "utun6", address: "172.16.0.2", mtu: 1280 }],
         error: null,
       },
-      router: { host: "192.168.1.1", sent: 5, received: 5, stats: { minMs: 2.1, avgMs: 3.4, maxMs: 6.2, jitterMs: 1.1 }, error: null },
+      router: { host: "192.168.1.1", sent: 5, received: 5, samplesMs: [2.1, 3.0, 2.6, 6.2, 3.1], stats: { minMs: 2.1, avgMs: 3.4, maxMs: 6.2, jitterMs: 1.1 }, error: null },
+    };
+  },
+  ping: async (host) => {
+    await pause(1500);
+    const trouble = localStorage.getItem("netwend-mock-trouble");
+    const home = trouble === "home" ? [48, 21, 118, 86, 30, 104, 12, 91, 64, 88] : [3.1, 2.4, 4.8, 2.9, 3.6, 2.2, 5.1, 3.3, 2.7, 3.0];
+    const further = host === "192.168.1.1" ? 0 : host === "10.20.0.1" ? 8 : 15;
+    const late = trouble === "line" && further > 0 ? 95 : 0;
+    const samplesMs = trouble === "blocked" && further === 0 ? [] : home.map((ms, index) => ms + further + late + ((index * 7) % 5) * 0.6);
+    return {
+      host,
+      sent: 10,
+      received: samplesMs.length,
+      samplesMs,
+      stats: null,
+      error: samplesMs.length ? null : "No route to host. If this is your router, macOS may be keeping Netwend off the local network: allow it in System Settings, Privacy & Security, Local Network.",
     };
   },
   openRouterPage: async () => {

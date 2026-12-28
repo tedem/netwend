@@ -29,6 +29,8 @@ export function RouteTest({ backend, host, route }: { backend: Backend; host: st
       hint={
         active === "load"
           ? t("The load test is running. A trace can start when it ends.")
+          : active === "checkup"
+          ? t("A checkup is running. A trace can start when it ends.")
           : t(
               "The routers on the way, and the delay each one adds. Routers often answer slowly or not at all while passing traffic quickly, so only delay that carries on to the end means something. It takes up to a minute.",
             )

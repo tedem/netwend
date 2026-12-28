@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Activity, ArrowDownToLine, FlaskConical, Globe, LoaderCircle, Moon, Network, Power, Search, Settings, Sun, type LucideIcon } from "lucide-react";
+import { Activity, ArrowDownToLine, FlaskConical, Globe, LoaderCircle, Moon, Network, Power, Search, Settings, Stethoscope, Sun, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { t } from "../i18n";
 import { EASE } from "../motion";
@@ -12,7 +12,7 @@ import type { ReleaseInfo } from "../types";
 import { OPEN_COMMANDS } from "./Commands";
 import { Button, IconButton, StatusDot, Tooltip } from "./ui";
 
-export type Screen = "Connection" | "Monitor" | "Tests" | "DNS" | "Settings";
+export type Screen = "Connection" | "Checkup" | "Monitor" | "Tests" | "DNS" | "Settings";
 
 /** A part of Tests, and the host to have there. */
 export interface Place {
@@ -29,9 +29,10 @@ interface Item {
 
 export const screens: Item[] = [
   { name: "Connection", icon: Network, key: "1" },
-  { name: "Monitor", icon: Activity, key: "2" },
-  { name: "Tests", icon: FlaskConical, key: "3" },
-  { name: "DNS", icon: Globe, key: "4" },
+  { name: "Checkup", icon: Stethoscope, key: "2" },
+  { name: "Monitor", icon: Activity, key: "3" },
+  { name: "Tests", icon: FlaskConical, key: "4" },
+  { name: "DNS", icon: Globe, key: "5" },
 ];
 export const settingsItem: Item = { name: "Settings", icon: Settings, key: "," };
 
@@ -40,6 +41,8 @@ export function screenName(name: Screen): string {
   switch (name) {
     case "Connection":
       return t("Connection");
+    case "Checkup":
+      return t("Checkup");
     case "Monitor":
       return t("Monitor");
     case "Tests":
@@ -81,11 +84,11 @@ export function TopBar({
   onUpdate(): void;
 }) {
   const watching = useMonitorRunning();
-  const testing = useRuns().active !== null;
+  const { active } = useRuns();
   /** What goes on in a screen that isn't in front, as a dot on its tab. */
   const mark = (name: Screen): { color: string; words: string } | null => {
     if (name === "Connection") return status && (status.phase === "connected" || status.phase === "error") ? { color: phaseColor[status.phase], words: status.title } : null;
-    const measuring = name === "Monitor" ? watching : name === "Tests" && testing;
+    const measuring = name === "Monitor" ? watching : name === "Checkup" ? active === "checkup" : name === "Tests" && active !== null && active !== "checkup";
     return measuring ? { color: palette.accent, words: t("(measuring)") } : null;
   };
   return (

@@ -323,6 +323,8 @@ pub struct PingReport {
     pub host: String,
     pub sent: u32,
     pub received: u32,
+    /// The time of each reply, in order.
+    pub samples_ms: Vec<f64>,
     pub stats: Option<LatencyStats>,
     pub error: Option<String>,
 }
@@ -334,6 +336,7 @@ pub fn ping(host: &str, count: u32) -> PingReport {
         host: host.to_owned(),
         sent: count,
         received: 0,
+        samples_ms: Vec::new(),
         stats: None,
         error: None,
     };
@@ -360,7 +363,8 @@ pub fn ping(host: &str, count: u32) -> PingReport {
             let samples = parse_ping_times(&output.stdout_text());
             report.received = samples.len() as u32;
             report.stats = LatencyStats::from_samples(&samples);
-            if samples.is_empty() {
+            report.samples_ms = samples;
+            if report.samples_ms.is_empty() {
                 report.error = Some(if errors.contains("No route to host") {
                     "No route to host. If this is your router, macOS may be keeping Netwend off the local network: allow it in System Settings, Privacy & Security, Local Network.".into()
                 } else if let Some(line) = errors.lines().find(|line| !line.trim().is_empty()) {
