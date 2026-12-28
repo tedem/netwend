@@ -11,6 +11,7 @@ npm install
 npm --prefix apps/desktop install
 npm run prepare
 scripts/build-usque.sh      # Netwend Tunnel's client; optional
+scripts/build-arti.sh       # Tor; optional
 scripts/build-wireproxy.sh  # WireGuard, macOS only; optional
 ```
 
@@ -42,6 +43,10 @@ cd apps/desktop && npx tauri dev
 - **Another usque:** To try one with the CLI, point `NETWEND_USQUE` at it.
 - **A computer that has the WARP app:** To try Netwend Tunnel there, set `NETWEND_WARP=builtin` (for example, `NETWEND_WARP=builtin npx tauri dev`). Netwend then acts as if the WARP app weren't installed.
 - **A newer usque:** Change `COMMIT` in the script, and check that `licenses/usque.txt` still matches its license.
+
+`scripts/build-arti.sh` does the same for [Arti](https://gitlab.torproject.org/tpo/core/arti), the Tor Project's client, with Rust in place of Go. It takes a few minutes.
+
+- **A newer Arti:** Change `COMMIT`, check `licenses/arti.txt`, as for usque, and read its release notes for changed settings. Keep it current: Its updates close security holes.
 
 `scripts/build-wireproxy.sh` does the same for [wireproxy](https://github.com/windtf/wireproxy), which connects to the user's own WireGuard server. Only the macOS app carries it: `tauri.macos.conf.json` adds it to the bundle, and the release builds it for macOS only.
 
@@ -76,7 +81,7 @@ apps/desktop/        Desktop app
 crates/
   netwend-cli/       The `netwend` command-line client
   netwend-core/      Shared engine: profiles, proxy, WARP, DNS, measurements, diagnostics
-scripts/             Builds usque, Netwend Tunnel's client, and wireproxy, for WireGuard;
+scripts/             Builds usque, Netwend Tunnel's client, Arti, for Tor, and wireproxy, for WireGuard;
                      builds the icon files; writes the list of updates for a release
 solo.config.js       The checks of commits and pushes
 ```

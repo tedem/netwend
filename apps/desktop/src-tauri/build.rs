@@ -7,6 +7,11 @@ fn main() {
         "usque",
         "no built-in WARP client in this build: run scripts/build-usque.sh to add it",
     );
+    stand_in(
+        &target,
+        "arti",
+        "no Tor in this build: run scripts/build-arti.sh to add it",
+    );
     // Only the macOS app carries wireproxy (tauri.macos.conf.json).
     if target.ends_with("-apple-darwin") {
         stand_in(

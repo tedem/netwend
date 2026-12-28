@@ -77,6 +77,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           scripts/build-usque.sh "$TARGET"
+          scripts/build-arti.sh "$TARGET"
           if [ "$RUNNER_OS" = macOS ]; then scripts/build-wireproxy.sh "$TARGET"; fi
           for client in apps/desktop/src-tauri/binaries/*; do
             test -s "$client" || { echo "::error::$client is empty"; exit 1; }
