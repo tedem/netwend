@@ -539,6 +539,47 @@ pub fn check_ports(host: &str, ports: &[u16], timeout: Duration) -> Vec<PortResu
         .collect()
 }
 
+/// The ports a router's own page is on, the usual one first: Routers sign
+/// the encrypted one themselves, which browsers warn about.
+const ROUTER_PAGES: [(u16, &str); 2] = [(80, "http"), (443, "https")];
+
+/// The address of the page where the router at `gateway` is set up, if it
+/// has one that this computer reaches. Only a router of a home or an office
+/// counts: one with an address of a private network.
+pub fn router_page(gateway: &str) -> Result<String, String> {
+    let address = match gateway.parse::<IpAddr>() {
+        Ok(IpAddr::V4(address)) if address.is_private() => address,
+        _ => return Err("This network has no router with a page of its own".into()),
+    };
+    let ports = ROUTER_PAGES.map(|(port, _)| port);
+    let results = check_ports(gateway, &ports, Duration::from_secs(3));
+    page_scheme(&results)
+        .map(|scheme| format!("{scheme}://{address}/"))
+        .ok_or_else(|| "The router doesn't answer with a page".into())
+}
+
+/// How to open the page, by what the ports of [`ROUTER_PAGES`] answered.
+fn page_scheme(results: &[PortResult]) -> Option<&'static str> {
+    let scheme = |port: u16| {
+        ROUTER_PAGES
+            .iter()
+            .find(|page| page.0 == port)
+            .map(|page| page.1)
+    };
+    if let Some(open) = results.iter().find(|result| result.open) {
+        return scheme(open.port);
+    }
+    // macOS says this to an app it keeps off the local network. It says
+    // nothing about the router, and the browser has a permission of its own.
+    results
+        .iter()
+        .find(|result| {
+            let error = result.error.as_deref().unwrap_or_default();
+            error.contains("No route to host")
+        })
+        .and_then(|result| scheme(result.port))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicInfo {
@@ -739,6 +780,41 @@ utun6: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1280
         assert_eq!(info.colo.as_deref(), Some("IST"));
         assert_eq!(info.warp, Some(true));
         assert_eq!(parse_trace("warp=off").warp, Some(false));
+    }
+
+    #[test]
+    fn only_a_private_network_has_a_router_page() {
+        // Nothing is asked for these, so the test reaches no network.
+        for other in [
+            "1.1.1.1",
+            "127.0.0.1",
+            "example.com",
+            "link#14",
+            "fe80::1",
+            "",
+        ] {
+            assert!(router_page(other).unwrap_err().contains("no router"));
+        }
+    }
+
+    #[test]
+    fn the_router_page_opens_the_way_it_answers() {
+        let result = |port, open, error: &str| PortResult {
+            port,
+            open,
+            ms: None,
+            error: (!open).then(|| error.to_owned()),
+        };
+        let refused = "Connection refused (os error 61)";
+        let kept_off = "No route to host (os error 65)";
+        let both = [result(80, true, ""), result(443, true, "")];
+        assert_eq!(page_scheme(&both), Some("http"));
+        let encrypted = [result(80, false, refused), result(443, true, "")];
+        assert_eq!(page_scheme(&encrypted), Some("https"));
+        let none = [result(80, false, refused), result(443, false, refused)];
+        assert_eq!(page_scheme(&none), None);
+        let blocked = [result(80, false, kept_off), result(443, false, kept_off)];
+        assert_eq!(page_scheme(&blocked), Some("http"));
     }
 
     #[test]

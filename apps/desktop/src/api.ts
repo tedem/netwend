@@ -71,6 +71,7 @@ const tauriBackend: Backend = {
   cookieBrowsers: () => invoke<CookieBrowser[]>("cookie_browsers"),
   openCookiePage: (path) => invoke<void>("open_cookie_page", { path }),
   networkInfo: () => invoke<NetworkReport>("network_info"),
+  openRouterPage: () => invoke<void>("open_router_page"),
   publicInfo: () => invoke<PublicInfo>("public_info"),
   pathMtu: (host) => invoke<MtuReport>("path_mtu", { host }),
   checkPorts: (host, ports) => invoke<PortResult[]>("check_ports", { host, ports }),

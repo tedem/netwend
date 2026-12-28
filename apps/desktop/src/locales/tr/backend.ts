@@ -24,6 +24,8 @@ export const backend: Record<string, string> = {
   "Choose at least one app": "En az bir uygulama seçin",
   "This app isn't one of the chosen apps": "Bu uygulama seçili uygulamalardan biri değil",
   "Not installed": "Kurulu değil",
+  "This network has no router with a page of its own": "Bu ağda kendi arayüzü olan bir modem yok",
+  "The router doesn't answer with a page": "Modem bir arayüzle yanıt vermiyor",
   "This build of Netwend has no Netwend Tunnel": "Netwend'in bu sürümünde Netwend Tüneli yok",
   "Start a profile first": "Önce bir profil başlatın",
   "{name} isn't an app Netwend found on this computer": "{name}, Netwend'in bu bilgisayarda bulduğu bir uygulama değil",

@@ -299,6 +299,8 @@ export interface Backend {
   openCookiePage(path: string): Promise<void>;
   /** The connection in use, and the router's ping times. */
   networkInfo(): Promise<NetworkReport>;
+  /** Opens the page where the router is set up in the default browser. */
+  openRouterPage(): Promise<void>;
   /** The address websites see, as Cloudflare reports it. */
   publicInfo(): Promise<PublicInfo>;
   /** The largest packet that reaches `host` without being split. */

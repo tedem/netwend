@@ -539,6 +539,16 @@ fn network_info() -> NetworkReport {
     NetworkReport { network, router }
 }
 
+/// Opens the page where the router is set up in the default browser. The
+/// address is read from the system here, so the window can't name another.
+#[tauri::command(async)]
+fn open_router_page() -> Result<(), String> {
+    let gateway = netinfo::network_info()
+        .gateway
+        .ok_or("This network has no router with a page of its own")?;
+    open_in_browser(&netinfo::router_page(&gateway)?)
+}
+
 #[tauri::command(async)]
 fn public_info() -> netinfo::PublicInfo {
     netinfo::public_info(std::time::Duration::from_secs(5))
@@ -654,6 +664,7 @@ pub fn run() {
             set_menus,
             show_window,
             network_info,
+            open_router_page,
             public_info,
             path_mtu,
             check_ports,

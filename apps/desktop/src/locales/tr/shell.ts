@@ -153,6 +153,20 @@ export const shell: Record<string, string> = {
   "Netwend can open it for you each time you connect. It remembers your answer, and you can change it in Settings.":
     "Netwend her bağlandığınızda uygulamayı sizin için açabilir. Yanıtınızı hatırlar, Ayarlar'dan değiştirebilirsiniz.",
 
+  // The router's page, in App.tsx
+  "Your browser can't reach your router right now": "Tarayıcınız şu an modeminize ulaşamaz",
+  "The whole computer is connected through a tunnel, which leaves your own network. Disconnect first.":
+    "Tüm bilgisayar bir tünel üzerinden bağlı ve tünel kendi ağınızın dışına çıkıyor. Önce bağlantıyı kesin.",
+  "Your router's page opens in your browser": "Modeminizin arayüzü tarayıcınızda açılıyor",
+  "The user name and password are often on a label on the router. Netwend never sees them.":
+    "Kullanıcı adı ve parola çoğu zaman modemin üzerindeki etikette yazar. Netwend bunları hiçbir zaman görmez.",
+  "Your router's page didn't open": "Modeminizin arayüzü açılamadı",
+  "Netwend finds its address and opens it in your browser. You sign in there yourself.":
+    "Netwend adresini kendisi bulur ve tarayıcınızda açar. Oturumu orada siz açarsınız.",
+  "Your router": "Modeminiz",
+  "Router page": "Modem arayüzü",
+  "Open page": "Sayfayı aç",
+
   // screens/Connection.tsx
   "Not connected": "Bağlı değil",
   "Press the button to connect": "Bağlanmak için düğmeye basın",

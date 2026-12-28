@@ -450,6 +450,14 @@ working after an update. Discord does the same on macOS, in
   time: Netwend offers to restart it, which quits it and opens it again
   through the route.
 
+## Opening your router's page
+
+**Router page** opens the page where your router is set up in your browser.
+It's in **Settings** and in the icon's menu. Netwend reads the router's address
+from this computer's network settings. You sign in there yourself, and Netwend
+never sees the password. While the whole computer is connected through Netwend
+Tunnel or Tor, your browser can't reach the router, so disconnect first.
+
 ## Measuring the network
 
 These only measure; none of them changes a setting. In the app, the monitor and

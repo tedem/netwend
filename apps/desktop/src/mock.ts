@@ -468,6 +468,9 @@ export const mockBackend: Backend = {
       router: { host: "192.168.1.1", sent: 5, received: 5, stats: { minMs: 2.1, avgMs: 3.4, maxMs: 6.2, jitterMs: 1.1 }, error: null },
     };
   },
+  openRouterPage: async () => {
+    await pause(300);
+  },
   publicInfo: async () => {
     await pause(700);
     return { ip: "203.0.113.9", country: "TR", colo: "IST", warp: true, error: null };

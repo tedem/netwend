@@ -46,6 +46,7 @@ export function Settings({
   onDataRemoved,
   onCheckRelease,
   onUpdate,
+  onRouter,
 }: {
   backend: Backend;
   snapshot: Snapshot;
@@ -60,6 +61,8 @@ export function Settings({
   /** Asks GitHub now; resolves when it has answered. */
   onCheckRelease(): Promise<void>;
   onUpdate(): void;
+  /** Opens the router's own page. */
+  onRouter(): void;
 }) {
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -137,6 +140,18 @@ export function Settings({
       </section>
 
       {withTunnel && <TunnelSection backend={backend} />}
+
+      <section>
+        <SectionLabel>{t("Your router")}</SectionLabel>
+        <Panel>
+          <Row label={t("Router page")} hint={t("Netwend finds its address and opens it in your browser. You sign in there yourself.")}>
+            <Button onClick={onRouter}>
+              {t("Open page")}
+              <ExternalLink className="size-3.5 text-fg-3" aria-hidden />
+            </Button>
+          </Row>
+        </Panel>
+      </section>
 
       <section>
         <SectionLabel>{t("Connecting a single app")}</SectionLabel>

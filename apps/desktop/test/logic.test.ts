@@ -22,7 +22,7 @@ import { ariaShortcut, setPlatform, shortcut } from "../src/platform";
 import { add, judge, swing, typical } from "../src/pulse";
 import { siteName } from "../src/sites";
 import { status, trayText } from "../src/status";
-import { connectionItems, trayAction, type TrayItem } from "../src/tray";
+import { connectionItems, moreItems, trayAction, type TrayItem } from "../src/tray";
 import { delayStarts, verdict } from "../src/trace";
 import { CANCELED, type ConnectionCheck, type Hop, type Profile, type ResolverReport, type Snapshot, type TraceReport } from "../src/types";
 import { needsWarpTerms } from "../src/warp";
@@ -481,6 +481,8 @@ describe("the icon's menu", () => {
   it("reads back what it wrote, and nothing else", () => {
     const connect = named(connectionItems({ snapshot: snapshot(), choice, pending: false }), "Connect");
     expect(connect?.kind === "action" && trayAction(connect.id)).toEqual({ do: "connect" });
+    const router = named(moreItems(null), "Router page");
+    expect(router?.kind === "action" && trayAction(router.id)).toEqual({ do: "router" });
     expect(trayAction("open")).toBeNull();
     expect(trayAction("{}")).toBeNull();
   });

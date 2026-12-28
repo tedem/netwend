@@ -1,4 +1,4 @@
-import { Activity, Gauge, LoaderCircle, Moon, Network, Power, RefreshCw, RotateCw, Sun, TriangleAlert, Unplug, Zap } from "lucide-react";
+import { Activity, Gauge, LoaderCircle, Moon, Network, Power, RefreshCw, RotateCw, Router, Sun, TriangleAlert, Unplug, Zap } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
@@ -355,6 +355,23 @@ export default function App() {
     setScreen(next);
   }
 
+  /** Opens the page where the user's router is set up. */
+  async function openRouter() {
+    if (!backend) return;
+    if (running?.mode === "global" && (running.route === "tunnel" || running.route === "tor")) {
+      surface();
+      toast.info(t("Your browser can't reach your router right now"), { description: t("The whole computer is connected through a tunnel, which leaves your own network. Disconnect first.") });
+      return;
+    }
+    try {
+      await backend.openRouterPage();
+      toast.success(t("Your router's page opens in your browser"), { description: t("The user name and password are often on a label on the router. Netwend never sees them."), duration: 10_000 });
+    } catch (error) {
+      surface();
+      failed(t("Your router's page didn't open"), error);
+    }
+  }
+
   function switchTheme() {
     if (settings) changeSettings({ ...settings, theme: theme === "dark" ? "light" : "dark" });
   }
@@ -407,6 +424,8 @@ export default function App() {
           return;
         case "theme":
           return switchTheme();
+        case "router":
+          return await openRouter();
         case "update":
           surface();
           return await askUpdate();
@@ -442,6 +461,7 @@ export default function App() {
       list.push({ label: t("Check again"), group: connection, icon: RotateCw, run: () => void runCheck() });
     }
     list.push(
+      { label: t("Router page"), group: t("Settings"), icon: Router, run: () => void openRouter() },
       measuring
         ? { label: t("Pause measuring"), group: t("Monitor"), icon: Activity, run: monitor.pause }
         : { label: t("Start measuring"), group: t("Monitor"), icon: Activity, run: () => (monitor.start(), go("Monitor")) },
@@ -557,6 +577,7 @@ export default function App() {
                       onDataRemoved={forgetEverything}
                       onCheckRelease={() => checkRelease(false)}
                       onUpdate={() => void askUpdate()}
+                      onRouter={() => void openRouter()}
                     />
                   ) : (
                     <section className="grid h-full place-content-center px-8 text-center">

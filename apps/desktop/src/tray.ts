@@ -17,7 +17,7 @@ export type TrayItem =
 
 /** What was chosen in the menu. */
 export type TrayAction =
-  | { do: "connect" | "disconnect" | "update" | "commands" | "theme" }
+  | { do: "connect" | "disconnect" | "update" | "commands" | "theme" | "router" }
   | { do: "go"; screen: Screen }
   | { do: "method"; method: Method }
   | { do: "scope"; scope: Scope }
@@ -99,6 +99,7 @@ export function moreItems(release: ReleaseInfo | null): TrayItem[] {
   return [
     { kind: "line" },
     ...(release?.newer ? [{ kind: "action" as const, id: id({ do: "update" }), label: t("Update to v{version}", { version: release.latest ?? "" }), enabled: true }] : []),
+    { kind: "action", id: id({ do: "router" }), label: t("Router page"), enabled: true },
     { kind: "action", id: id({ do: "go", screen: "Settings" }), label: t("Settings"), enabled: true },
   ];
 }
