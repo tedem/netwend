@@ -478,7 +478,11 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="relative h-full bg-bg-0">
         <Backdrop />
-        <TopBar screen={screen} onGo={setScreen} status={current} release={release} onUpdate={() => void askUpdate()} />
+        <TopBar
+          theme={theme}
+          onTheme={switchTheme}
+          power={snapshot && choice ? { on: running !== undefined, busy: pending !== null, press: () => void (running ? stop() : connectOrAsk(choice)) } : null}
+          screen={screen} onGo={setScreen} status={current} release={release} onUpdate={() => void askUpdate()} />
 
         <main className="relative flex h-full flex-col">
           {!snapshot || !current || !backend || !choice ? (

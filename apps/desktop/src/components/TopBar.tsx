@@ -1,7 +1,8 @@
 import clsx from "clsx";
-import { Activity, ArrowDownToLine, FlaskConical, Globe, Network, Search, Settings, type LucideIcon } from "lucide-react";
-import { motion } from "motion/react";
+import { Activity, ArrowDownToLine, FlaskConical, Globe, LoaderCircle, Moon, Network, Power, Search, Settings, Sun, type LucideIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { t } from "../i18n";
+import { EASE } from "../motion";
 import { useMonitorRunning } from "../monitor";
 import { palette } from "../palette";
 import { ariaShortcut, shortcut } from "../platform";
@@ -64,12 +65,19 @@ export function TopBar({
   onGo,
   status,
   release,
+  theme,
+  power,
+  onTheme,
   onUpdate,
 }: {
   screen: Screen;
   onGo(screen: Screen): void;
   status: Status | null;
   release: ReleaseInfo | null;
+  theme: "light" | "dark";
+  /** The connection's switch, for the screens without the large button; null until it is known. */
+  power: { on: boolean; busy: boolean; press(): void } | null;
+  onTheme(): void;
   onUpdate(): void;
 }) {
   const watching = useMonitorRunning();
@@ -128,9 +136,20 @@ export function TopBar({
             <Tooltip text={t("Update to v{version}", { version: release.latest ?? "" })} side="bottom">
               <Button size="sm" variant="primary" onClick={onUpdate} className="mr-0.5 !h-8">
                 <ArrowDownToLine className="size-3.5" aria-hidden />
-                {t("Update")}
+                <span className="sr-only min-[940px]:not-sr-only">{t("Update")}</span>
               </Button>
             </Tooltip>
+          )}
+          {power && screen !== "Connection" && (
+            <IconButton
+              side="bottom"
+              label={power.on ? t("Disconnect") : t("Connect")}
+              disabled={power.busy}
+              onClick={power.press}
+              className={clsx("!size-8 !rounded-full", power.on && !power.busy && "!bg-main !text-white hover:!bg-main-hi")}
+            >
+              {power.busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Power className="size-4" strokeWidth={2.1} aria-hidden />}
+            </IconButton>
           )}
           <IconButton
             side="bottom"
@@ -141,6 +160,20 @@ export function TopBar({
             className="!size-8 !rounded-full"
           >
             <Search className="size-4" strokeWidth={1.9} aria-hidden />
+          </IconButton>
+          <IconButton side="bottom" label={theme === "dark" ? t("Use the light theme") : t("Use the dark theme")} onClick={onTheme} className="!size-8 !rounded-full">
+            {/* One goes down as the other comes up. */}
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={theme}
+                initial={{ y: 12, rotate: -50, opacity: 0 }}
+                animate={{ y: 0, rotate: 0, opacity: 1 }}
+                exit={{ y: -12, rotate: 50, opacity: 0 }}
+                transition={{ duration: 0.22, ease: EASE }}
+              >
+                {theme === "dark" ? <Sun className="size-4" strokeWidth={1.9} aria-hidden /> : <Moon className="size-4" strokeWidth={1.9} aria-hidden />}
+              </motion.span>
+            </AnimatePresence>
           </IconButton>
           <IconButton
             side="bottom"
