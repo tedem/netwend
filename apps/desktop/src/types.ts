@@ -1,6 +1,6 @@
 // Mirrors the Rust types in src-tauri/src/backend.rs and check.rs.
 
-export type Mode = "direct" | "global" | "application" | "rule-based";
+export type Mode = "direct" | "global" | "application";
 
 /**
  * How a profile carries traffic: Netwend's local proxy ("direct"), Cloudflare

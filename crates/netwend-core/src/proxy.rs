@@ -198,13 +198,6 @@ impl NetworkAdapter for ProxyAdapter {
             // In application mode the proxy runs as in global mode; the app
             // launcher points only the listed apps at it.
             Mode::Global | Mode::Application => {}
-            Mode::RuleBased => {
-                return Err(Error::Unsupported(
-                    "rule-based mode isn't available yet: the proxy can't match rules. \
-                     Use a profile with apps instead"
-                        .into(),
-                ));
-            }
         }
 
         let apps = policy.mode == Mode::Application;
@@ -1574,16 +1567,6 @@ mod tests {
             .apply(&policy(Mode::Direct, Strategy::SplitSni))
             .unwrap();
         assert_eq!(adapter.listening(), None);
-    }
-
-    #[test]
-    fn rule_based_mode_is_refused_and_keeps_the_running_proxy() {
-        let (mut adapter, proxy) = started(Strategy::SplitSni);
-        let error = adapter
-            .apply(&policy(Mode::RuleBased, Strategy::SplitSni))
-            .unwrap_err();
-        assert!(matches!(error, Error::Unsupported(_)));
-        assert_eq!(adapter.listening(), Some(proxy));
     }
 
     #[test]

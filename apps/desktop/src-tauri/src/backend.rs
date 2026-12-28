@@ -1011,9 +1011,6 @@ listen = "127.0.0.1:0"
 [profiles.everything]
 mode = "global"
 
-[profiles.rules]
-mode = "rule-based"
-
 [profiles.chat]
 mode = "application"
 
@@ -1249,7 +1246,6 @@ executable = "/nonexistent/Discord.app"
         assert_eq!(error.code, 5);
         assert_eq!(error.message, "profile `nope` doesn't exist");
 
-        assert_eq!(backend.start(Some("rules")).unwrap_err().code, 8);
         assert_eq!(backend.snapshot().unwrap().engine, EngineState::Stopped);
     }
 

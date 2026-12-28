@@ -159,7 +159,7 @@ listen = "127.0.0.1:8480"     # loopback only
 [profiles.default]            # direct mode: Nothing is processed
 
 [profiles.web]
-mode = "global"               # direct | global | application | rule-based
+mode = "global"               # direct | global | application
 strategy = "auto"             # auto (default), or one from the table below
 ```
 

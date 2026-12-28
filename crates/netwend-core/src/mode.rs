@@ -14,24 +14,16 @@ pub enum Mode {
     Global,
     /// Only the applications listed in the profile are processed.
     Application,
-    /// Traffic is processed according to explicit rules.
-    RuleBased,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 4] = [
-        Mode::Direct,
-        Mode::Global,
-        Mode::Application,
-        Mode::RuleBased,
-    ];
+    pub const ALL: [Mode; 3] = [Mode::Direct, Mode::Global, Mode::Application];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Direct => "direct",
             Mode::Global => "global",
             Mode::Application => "application",
-            Mode::RuleBased => "rule-based",
         }
     }
 }

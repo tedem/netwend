@@ -118,7 +118,6 @@ export const shell: Record<string, string> = {
   "Direct": "Doğrudan",
   "Whole computer": "Tüm bilgisayar",
   "Chosen apps": "Seçili uygulamalar",
-  "Rules": "Kurallar",
   "your own proxy": "kendi proxy'niz",
   "your WireGuard server": "WireGuard sunucunuz",
   "Cloudflare's network": "Cloudflare ağı",

@@ -360,6 +360,15 @@ executable = "/Applications/Discord.app"
     }
 
     #[test]
+    fn rejects_an_unknown_mode() {
+        // Netwend 0.6.0 and earlier read this one, but never ran it.
+        let text = "schema_version = 1\nactive_profile = \"rules\"\n[profiles.rules]\nmode = \"rule-based\"\n";
+        let error = Config::parse(text).unwrap_err();
+        assert!(matches!(error, Error::Parse(_)));
+        assert!(error.to_string().contains("rule-based"), "{error}");
+    }
+
+    #[test]
     fn rejects_undefined_active_profile() {
         let text = DISCORD.replace(r#"active_profile = "chat""#, r#"active_profile = "work""#);
         assert!(matches!(Config::parse(&text), Err(Error::InvalidConfig(_))));

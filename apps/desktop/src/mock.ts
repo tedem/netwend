@@ -146,7 +146,6 @@ export const mockBackend: Backend = {
   snapshot: async () => snapshot(),
   start: async (name) => {
     const profile = find(name);
-    if (profile.mode === "rule-based") refuse("rule-based mode isn't available yet");
     if (profile.route !== "direct") await pause(1200);
     const proxy =
       profile.route === "tunnel" || profile.route === "tor" || (profile.route === "warp" && profile.mode === "application" && !warpInstalled())

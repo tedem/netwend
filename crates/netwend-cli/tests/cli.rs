@@ -14,9 +14,6 @@ listen = "127.0.0.1:0"
 [profiles.everything]
 mode = "global"
 
-[profiles.rules]
-mode = "rule-based"
-
 [profiles.chat]
 mode = "application"
 
@@ -214,15 +211,6 @@ fn another_start_takes_over_from_a_running_profile() {
     assert!(!proxy_answers(&proxy));
     // The profile that took over is the one that shows.
     assert!(stdout(&netwend(dir.path(), &["status"])).contains("Mode:    direct"));
-}
-
-#[test]
-fn rule_based_mode_is_refused_with_code_8() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("config.toml"), CONFIG).unwrap();
-    let output = netwend(dir.path(), &["start", "--profile", "rules"]);
-    assert_eq!(output.status.code(), Some(8));
-    assert!(stdout(&netwend(dir.path(), &["status"])).contains("Engine:  stopped"));
 }
 
 #[test]

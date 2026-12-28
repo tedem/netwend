@@ -6,7 +6,6 @@ export const modeNames: Record<Mode, string> = {
   direct: msg("Direct"),
   global: msg("Whole computer"),
   application: msg("Chosen apps"),
-  "rule-based": msg("Rules"),
 };
 
 /** Where Netwend Tunnel goes out, in a word or two. */
