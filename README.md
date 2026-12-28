@@ -485,6 +485,29 @@ yourself, and Netwend never sees the password. While the whole computer is
 connected through Netwend Tunnel or Tor, your browser can't reach the router,
 so disconnect first.
 
+## Logging outages
+
+**Monitor -> Outages** shows when the internet was gone in the last seven days,
+for how long, and whether the trouble was your Wi-Fi or your provider's line.
+**Copy the log** copies the last 30 days as text, such as for your provider.
+
+The log is off until you start it there or in **Settings**. While it's on,
+Netwend opens a small connection to `1.1.1.1` every 15 seconds, or to `8.8.8.8`
+when the first doesn't answer, with its window closed too. The log is a file in
+Netwend's data folder and goes nowhere else. Entries older than 30 days are
+removed.
+
+Netwend records only what it sees. These times are left out:
+
+- **Off:** Netwend isn't running, or the computer sleeps.
+- **No network:** The computer isn't connected to one.
+- **Not online yet:** The internet hasn't answered on this network since
+  Netwend was opened, as before you sign in at a hotel.
+- **Tor:** A direct request would show your address.
+
+The cause comes from the router: When it answers during an outage, the trouble
+lies after it. When Netwend can't tell, it says so.
+
 ## Measuring the network
 
 These only measure; none of them changes a setting. In the app, the monitor and
@@ -493,7 +516,8 @@ the DNS comparison are on **Monitor** and **DNS**, and the rest is on **Tests**.
 - **Monitor** times a TCP connection to port 443 of each host once a second
   and shows latency, jitter (the mean change between consecutive samples),
   and loss over the last minute. It isn't ICMP ping. It starts with
-  well-known sites, and you can change the list.
+  well-known sites, and you can change the list. **Outages** there is the
+  [outage log](#logging-outages).
 - **Route** (`netwend diagnose route <host>`) runs the system's traceroute and
   marks the hop where delay rises and stays up. It stops after six silent hops
   in a row; WARP's tunnel hides the routers inside it.
@@ -549,7 +573,7 @@ Netwend writes only to its own folders:
 
 - **macOS:** `~/Library/Application Support/Netwend` holds the config, the
   state, Netwend Tunnel's WARP registration, your WireGuard configuration, what
-  the Tor client remembers, and the undo records of WARP, DNS, and the proxy
+  the Tor client remembers, the outage log, and the undo records of WARP, DNS, and the proxy
   settings. The files that hold them are readable only by your user. Connecting
   the whole computer, other than with the WARP app, adds a login item,
   `~/Library/LaunchAgents/com.netwend.desktop.restore.plist`.

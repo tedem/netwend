@@ -248,12 +248,12 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
 }
 
 /** Copies a whole result as plain text, written when the button is pressed. */
-export function CopyReport({ text, disabled }: { text(): string; disabled?: boolean }) {
+export function CopyReport({ text, disabled, label, size = "sm", variant = "ghost" }: { text(): string; disabled?: boolean; label?: string; size?: "sm" | "lg"; variant?: Variant }) {
   const [copied, run] = useCopied();
   return (
-    <Button size="sm" variant="ghost" disabled={disabled} onClick={() => run(text())}>
+    <Button size={size} variant={variant} disabled={disabled} onClick={() => run(text())}>
       {copied ? <Check className="size-3.5 text-ok" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-      <span aria-live="polite">{copied ? t("Copied") : t("Copy report")}</span>
+      <span aria-live="polite">{copied ? t("Copied") : (label ?? t("Copy report"))}</span>
     </Button>
   );
 }

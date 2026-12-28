@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { Pause, Play, Plus, RotateCcw, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useMemo, useState, type FormEvent, type PointerEvent } from "react";
+import { Segmented } from "../components/controls";
 import { Disclosure } from "../components/rows";
 import { Button, CopyReport, IconButton, Page, Tooltip } from "../components/ui";
 import { clock, dateTime, ms, num } from "../format";
@@ -11,6 +12,8 @@ import { rich } from "../rich";
 import { routeLine, routeWord } from "../trace";
 import { palette } from "../palette";
 import { t } from "../i18n";
+import type { Backend } from "../types";
+import { Outages } from "./Outages";
 
 /** Samples on the chart: half a minute at first, then one minute and two as they come in. */
 const SPANS = [30, 60, 120];
@@ -43,18 +46,41 @@ function monitorText(targets: Target[], route: string): string {
   return lines.join("\n");
 }
 
-export function Monitor({ route }: { route: string }) {
+type View = "now" | "outages";
+
+/** The connection as it is now, and when it was gone. */
+export function Monitor({ backend, route, logging, onLog }: { backend: Backend; route: string; /** The outage log is on. */ logging: boolean; /** Turns it on. */ onLog(): void }) {
+  const [view, setView] = useKept<View>("monitor.view", "now");
+  return (
+    <Page title={t("Monitor")}>
+      <div className="mb-8 flex shrink-0 justify-center short:mb-5">
+        <Segmented<View>
+          label={t("What to show")}
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "now", label: t("Now") },
+            { value: "outages", label: t("Outages") },
+          ]}
+        />
+      </div>
+      {view === "now" ? <Live route={route} /> : <Outages backend={backend} logging={logging} onLog={onLog} />}
+    </Page>
+  );
+}
+
+function Live({ route }: { route: string }) {
   const { targets, running } = useMonitor();
   const [chosen, setChosen] = useKept("monitor.chosen", targets[0]?.host ?? "");
   const selected = targets.find((target) => target.host === chosen) ?? targets[0];
   const hasData = targets.some((target) => target.samples.length > 0);
 
   return (
-    <Page title={t("Monitor")}>
+    <>
       {selected && <Focus host={selected.host} samples={selected.samples} running={running} route={route} />}
       <Hosts targets={targets} selected={selected?.host} onSelect={setChosen} />
       {selected && <More samples={selected.samples} report={() => monitorText(targets, route)} hasData={hasData} />}
-    </Page>
+    </>
   );
 }
 

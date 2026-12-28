@@ -102,6 +102,26 @@ export interface DnsReport {
 }
 
 /** One of Netwend's folders on this computer. */
+/** Where the trouble was: the provider's line, the Wi-Fi, a network on a cable, or nobody knows. */
+export type OutageCause = "line" | "wifi" | "network" | "unknown";
+
+/** Times are in milliseconds since 1970. */
+export interface Outage {
+  from: number;
+  to: number;
+  cause: OutageCause;
+}
+
+export interface OutageLog {
+  /** When Netwend was looking, outages included, oldest first. */
+  watched: { from: number; to: number }[];
+  outages: Outage[];
+  /** The last outage goes on. */
+  ongoing: boolean;
+  /** What the last look came to; null before the first one, and while the log is off. */
+  look: { at: number; found: "answer" | "silence" | "nothing" | "hidden"; ms: number | null } | null;
+}
+
 export interface StoredFolder {
   path: string;
   bytes: number;
@@ -299,6 +319,9 @@ export interface Backend {
   openCookiePage(path: string): Promise<void>;
   /** The connection in use, and the router's ping times. */
   networkInfo(): Promise<NetworkReport>;
+  /** The outages of the last 30 days, and when Netwend was looking. */
+  outageLog(): Promise<OutageLog>;
+  clearOutageLog(): Promise<void>;
   /** Pings `host` ten times. */
   ping(host: string): Promise<PingReport>;
   /** Opens the page where the router is set up in the default browser. */
@@ -473,6 +496,8 @@ export type AppSettings = {
   openApp: OpenApp;
   /** Whether to ask GitHub now and then if a newer release is out. */
   checkUpdates: boolean;
+  /** Whether Netwend looks at the connection all the time and keeps a log of its outages. */
+  outageLog: boolean;
   /** The sites checked beside the wider internet, by host name. */
   sites: string[];
 };

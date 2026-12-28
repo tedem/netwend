@@ -573,7 +573,12 @@ export default function App() {
                 ) : screen === "Checkup" ? (
                   <Checkup backend={backend} sites={sites} onRouter={() => void openRouter()} onGo={go} />
                 ) : screen === "Monitor" ? (
-                  <Monitor route={measuredRoute} />
+                  <Monitor
+                    backend={backend}
+                    route={measuredRoute}
+                    logging={settings?.outageLog ?? false}
+                    onLog={() => settings && changeSettings({ ...settings, outageLog: true })}
+                  />
                 ) : screen === "Settings" ? (
                   settings ? (
                     <Settings

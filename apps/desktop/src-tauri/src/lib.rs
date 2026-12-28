@@ -6,6 +6,7 @@ mod cancel;
 mod check;
 mod icons;
 mod login_item;
+mod outages;
 mod pulse;
 mod release;
 mod settings;
@@ -64,8 +65,15 @@ fn stored_data(backend: State<'_, Backend>) -> Vec<StoredFolder> {
 }
 
 #[tauri::command(async)]
-fn remove_data(app: tauri::AppHandle, backend: State<'_, Backend>) -> CommandResult {
+fn remove_data(
+    app: tauri::AppHandle,
+    backend: State<'_, Backend>,
+    outages: State<'_, outages::Outages>,
+) -> CommandResult {
     let snapshot = backend.remove_data()?;
+    // The file is gone; what is in memory would bring it back.
+    app.state::<SettingsStore>().stop_outage_log();
+    let _ = outages.clear();
     // Opening at login is the one thing Netwend keeps outside its folders
     // besides its login item: It goes with them. Best effort, as the files
     // are gone already.
@@ -594,6 +602,17 @@ fn trace_route(
     })
 }
 
+/// The outages of the last 30 days, and when Netwend was looking.
+#[tauri::command(async)]
+fn outage_log(outages: State<'_, outages::Outages>) -> outages::View {
+    outages.view()
+}
+
+#[tauri::command(async)]
+fn clear_outage_log(outages: State<'_, outages::Outages>) -> Result<(), String> {
+    outages.clear()
+}
+
 /// Times one connection to `host` on port 443, for the live monitor.
 #[tauri::command(async)]
 fn probe(host: String) -> diag::Probe {
@@ -625,6 +644,7 @@ pub fn run() {
     if !preferences.discord_gathered() && backend.gather_discord().is_ok() {
         preferences.set_discord_gathered();
     }
+    let outages = outages::Outages::open(&backend.data_dir());
     tauri::Builder::default()
         // First, as it must be: A second Netwend ends here, before it sets
         // anything up. The `--restore` and `--undo` runs above never get
@@ -640,6 +660,7 @@ pub fn run() {
         .manage(cancel::Runs::default())
         .manage(pulse::Pulse::default())
         .manage(preferences)
+        .manage(outages)
         .invoke_handler(tauri::generate_handler![
             snapshot,
             start,
@@ -658,6 +679,8 @@ pub fn run() {
             test_latency,
             lookup_dns,
             probe,
+            outage_log,
+            clear_outage_log,
             compare_resolvers,
             trace_route,
             dns_settings,
@@ -732,6 +755,13 @@ pub fn run() {
                     told = refused;
                 }
             });
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                handle.state::<outages::Outages>().follow(
+                    || handle.state::<SettingsStore>().get().outage_log,
+                    || handle.state::<Backend>().runs_through_tor(),
+                );
+            });
             // The window is made hidden (`tauri.conf.json`), so that opening
             // at login shows nothing for a moment either.
             if let Some(window) = app.get_webview_window("main") {
@@ -782,8 +812,11 @@ pub fn run() {
             // Reached without the request above when the system ends
             // Netwend, and after an update: Stop what still runs. After a
             // stop that failed it isn't tried a third time.
-            RunEvent::Exit if !QUIT_FAILED.load(Ordering::SeqCst) => {
-                let _ = app.state::<Backend>().shut_down();
+            RunEvent::Exit => {
+                app.state::<outages::Outages>().save();
+                if !QUIT_FAILED.load(Ordering::SeqCst) {
+                    let _ = app.state::<Backend>().shut_down();
+                }
             }
             // A click on the Dock icon, or opening the app again, brings the
             // window back.

@@ -11,6 +11,7 @@
 //   localStorage["netwend-mock-warnings"] = "1"      records that couldn't be read
 //   localStorage["netwend-mock-trouble"] = "home", "line", or "blocked"
 //                                                    what Checkup finds
+//   localStorage["netwend-mock-outages"] = "none", "now", or "new"
 // Shift+Escape plays the close button, Shift+Backspace a quit with apps
 // open, Shift+Delete a quit that failed, Shift+Enter a network not followed.
 
@@ -26,6 +27,7 @@ import {
   type EngineState,
   type InstalledApp,
   type LoadSample,
+  type OutageLog,
   type Platform,
   type Profile,
   type RunKind,
@@ -134,7 +136,10 @@ const MOCK_DOH: DohProvider[] = [
 ];
 let mockEncrypted: EncryptedDnsState = { supported: true, installed: null, downloaded: null };
 
-const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", onClose: "ask", openApp: "ask", checkUpdates: true, sites: [] };
+/** The outage log has something in it until it is deleted. */
+let mockLog = true;
+
+const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", onClose: "ask", openApp: "ask", checkUpdates: true, outageLog: false, sites: [] };
 
 let updateProgress: ((percent: number | null) => void) | null = null;
 
@@ -485,6 +490,40 @@ export const mockBackend: Backend = {
       stats: null,
       error: samplesMs.length ? null : "No route to host. If this is your router, macOS may be keeping Netwend off the local network: allow it in System Settings, Privacy & Security, Local Network.",
     };
+  },
+  outageLog: async () => {
+    if (!mockLog) return { watched: [], outages: [], ongoing: false, look: null };
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    const at = (daysAgo: number, hour: number) => new Date(midnight).setDate(new Date(midnight).getDate() - daysAgo) + hour * 3_600_000;
+    const wanted = localStorage.getItem("netwend-mock-outages");
+    const now = Date.now();
+    if (wanted === "new") return { watched: [{ from: now - 180_000, to: now }], outages: [], ongoing: false, look: { at: now, found: "answer", ms: 14 } };
+    const cut = (span: { from: number; to: number }) => ({ from: span.from, to: Math.min(span.to, now) });
+    const watched = [
+      { from: at(18, 9), to: at(18, 23) },
+      { from: at(6, 8.6), to: at(6, 23.4) },
+      { from: at(5, 8.2), to: at(5, 23.7) },
+      { from: at(4, 9.1), to: at(3, 0) },
+      { from: at(3, 10.4), to: at(3, 18.1) },
+      { from: at(3, 19.6), to: at(2, 1.3) },
+      { from: at(2, 10.9), to: at(1, 0) },
+      { from: at(1, 8.4), to: at(0, 0.6) },
+      { from: at(0, 0.9), to: now },
+    ];
+    const outages: OutageLog["outages"] = [{ from: at(18, 13), to: at(18, 13.05), cause: "wifi" }];
+    if (wanted !== "none") {
+      outages.push(
+        { from: at(5, 20.24), to: at(5, 20.44), cause: "line" },
+        { from: at(3, 14.08), to: at(3, 14.15), cause: "wifi" },
+        { from: at(2, 21.52), to: at(2, 21.6), cause: "line" },
+        { from: at(1, 20.8), to: at(1, 20.833), cause: "line" },
+      );
+    }
+    if (wanted === "now") outages.push({ from: now - 200_000, to: now, cause: "line" });
+    return { watched: watched.map(cut).filter((span) => span.to > span.from), outages: outages.filter((outage) => outage.from < now), ongoing: wanted === "now", look: { at: now, found: wanted === "now" ? "silence" : "answer", ms: wanted === "now" ? null : 12 + Math.random() * 8 } };
+  },
+  clearOutageLog: async () => {
+    mockLog = false;
   },
   openRouterPage: async () => {
     await pause(300);

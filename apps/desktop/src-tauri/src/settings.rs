@@ -78,6 +78,9 @@ pub struct Settings {
     pub open_app: OpenApp,
     /// Whether to ask GitHub now and then if a newer release is out.
     pub check_updates: bool,
+    /// Whether to look at the connection all the time and keep a log of its
+    /// outages.
+    pub outage_log: bool,
     /// The sites the window checks beside the wider internet, by host name.
     pub sites: Vec<String>,
 }
@@ -90,6 +93,7 @@ impl Default for Settings {
             on_close: OnClose::default(),
             open_app: OpenApp::default(),
             check_updates: true,
+            outage_log: false,
             sites: Vec::new(),
         }
     }
@@ -148,6 +152,16 @@ impl SettingsStore {
         let _ = self.save(|stored| stored.discord_gathered = true);
     }
 
+    /// Turns the outage log off without writing it: Netwend's files were just
+    /// removed, and the log would begin new ones.
+    pub fn stop_outage_log(&self) {
+        self.current
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .settings
+            .outage_log = false;
+    }
+
     /// Saves `settings`; they take effect even if writing the file fails.
     pub fn set(&self, mut settings: Settings) -> Result<Settings, String> {
         settings.sites = crate::check::sites(&settings.sites);
@@ -188,6 +202,7 @@ mod tests {
                 on_close: OnClose::Ask,
                 open_app: OpenApp::Ask,
                 check_updates: true,
+                outage_log: false,
                 sites: Vec::new(),
             }
         );
@@ -202,6 +217,7 @@ mod tests {
             on_close: OnClose::Quit,
             open_app: OpenApp::Never,
             check_updates: false,
+            outage_log: true,
             sites: vec!["example.com".into()],
         };
         SettingsStore::open(dir.path()).set(chosen.clone()).unwrap();
@@ -223,6 +239,22 @@ mod tests {
             (Theme::Dark, OnClose::Ask)
         );
         assert!(partial.check_updates);
+    }
+
+    #[test]
+    fn the_outage_log_stops_without_a_new_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::open(dir.path());
+        store
+            .set(Settings {
+                outage_log: true,
+                ..Settings::default()
+            })
+            .unwrap();
+        std::fs::remove_file(dir.path().join("settings.json")).unwrap();
+        store.stop_outage_log();
+        assert!(!store.get().outage_log);
+        assert!(!dir.path().join("settings.json").exists());
     }
 
     #[test]

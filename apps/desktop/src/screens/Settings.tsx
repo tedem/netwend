@@ -66,6 +66,9 @@ export function Settings({
 }) {
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  /** The first press asks, the second deletes. */
+  const [sure, setSure] = useState(false);
+  const [cleared, setCleared] = useState(false);
   const [checking, setChecking] = useState(false);
   const [solid, setSolid] = useState(transparencyReduced);
   // Netwend Tunnel through the system's proxy settings is on macOS only.
@@ -82,6 +85,16 @@ export function Settings({
     setFailure(null);
     try {
       setAutostart(await backend.setAutostart(!autostart));
+    } catch (error) {
+      setFailure(errorMessage(error));
+    }
+  }
+
+  async function clearLog() {
+    setFailure(null);
+    try {
+      await backend.clearOutageLog();
+      setCleared(true);
     } catch (error) {
       setFailure(errorMessage(error));
     }
@@ -148,6 +161,23 @@ export function Settings({
             <Button onClick={onRouter}>
               {t("Open page")}
               <ExternalLink className="size-3.5 text-fg-3" aria-hidden />
+            </Button>
+          </Row>
+        </Panel>
+      </section>
+
+      <section>
+        <SectionLabel>{t("Outage log")}</SectionLabel>
+        <Panel>
+          <Row
+            label={t("Keep a log of outages")}
+            hint={t("Asks 1.1.1.1 or 8.8.8.8 for an answer every 15 seconds while Netwend runs. The log stays on this computer for 30 days.")}
+          >
+            <Switch checked={settings.outageLog} onChange={() => update({ outageLog: !settings.outageLog })} label={t("Keep a log of outages")} />
+          </Row>
+          <Row label={t("Delete the log")} hint={cleared ? t("The log is empty.") : t("Removes every outage recorded so far.")}>
+            <Button variant="danger" disabled={cleared} onClick={() => (sure ? void clearLog() : setSure(true))} onBlur={() => setSure(false)}>
+              {sure ? t("Delete for good?") : t("Delete")}
             </Button>
           </Row>
         </Panel>

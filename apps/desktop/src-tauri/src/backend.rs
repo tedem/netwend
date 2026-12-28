@@ -556,7 +556,7 @@ impl Backend {
     }
 
     /// Whether the running profile goes through Tor.
-    fn runs_through_tor(&self) -> bool {
+    pub fn runs_through_tor(&self) -> bool {
         let EngineState::Running { profile, .. } = live_state(&self.paths.state) else {
             return false;
         };
