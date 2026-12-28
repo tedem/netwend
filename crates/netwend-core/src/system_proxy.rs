@@ -14,6 +14,9 @@
 //! registry, which Windows's own connections, most browsers, and many apps
 //! follow. Netwend saves `ProxyEnable` and `ProxyServer`, points them at the
 //! tunnel, and tells Windows they changed; no administrator is needed.
+//!
+//! On Linux the settings are the desktop's; `desktop_proxy` has the ones
+//! Netwend knows.
 
 use std::fs;
 use std::net::SocketAddr;
@@ -22,6 +25,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::admin::{self, AdminError};
+use crate::desktop_proxy::{DesktopProxy, Saved};
 use crate::files::{self, Lock};
 use crate::netservice::{self, Tools};
 use crate::process::{self, TOOL_TIMEOUT};
@@ -60,9 +64,17 @@ struct SavedServices {
     services: Vec<SavedProxy>,
 }
 
+/// What a Linux desktop had before Netwend changed it.
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedDesktop {
+    desktop: Vec<Saved>,
+}
+
 #[derive(Debug, Clone)]
 pub struct SystemProxy {
     tools: Tools,
+    /// The desktop's settings; on Linux only, in place of `tools`.
+    desktop: Option<DesktopProxy>,
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
     restore_path: PathBuf,
@@ -74,6 +86,7 @@ impl SystemProxy {
     pub fn new(data_dir: &Path) -> Self {
         SystemProxy {
             tools: Tools::system(),
+            desktop: cfg!(target_os = "linux").then(DesktopProxy::system),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
             restore_path: data_dir.join(RESTORE_FILE),
             data_dir: data_dir.to_owned(),
@@ -84,6 +97,7 @@ impl SystemProxy {
     pub fn with_tools(networksetup: PathBuf, route: PathBuf, data_dir: &Path) -> Self {
         SystemProxy {
             tools: Tools::stand_ins(networksetup, route),
+            desktop: None,
             osascript: None,
             restore_path: data_dir.join(RESTORE_FILE),
             data_dir: data_dir.to_owned(),
@@ -91,7 +105,7 @@ impl SystemProxy {
     }
 
     pub fn supported() -> bool {
-        cfg!(any(target_os = "macos", windows))
+        cfg!(any(target_os = "macos", target_os = "linux", windows))
     }
 
     /// Whether Netwend changed the settings and hasn't put them back yet.
@@ -120,6 +134,9 @@ impl SystemProxy {
         let _lock = self.lock()?;
         if cfg!(windows) {
             return self.set_windows(proxy);
+        }
+        if let Some(desktop) = &self.desktop {
+            return self.set_desktop(desktop, proxy);
         }
         if !Self::supported() && self.osascript.is_some() {
             return Err("setting this computer's proxy isn't supported on this system".into());
@@ -168,7 +185,8 @@ impl SystemProxy {
     /// the computer moved to another network, such as from Wi-Fi to a cable.
     /// Never asks for an administrator. Returns whether a service was added.
     pub fn follow(&self, proxy: SocketAddr) -> Result<bool, String> {
-        if cfg!(windows) || !self.pending() {
+        // The settings of Windows and of a Linux desktop hold for every network.
+        if cfg!(windows) || self.desktop.is_some() || !self.pending() {
             return Ok(false);
         }
         // This runs every few seconds, so it never waits for a change in
@@ -334,6 +352,9 @@ impl SystemProxy {
         if cfg!(windows) {
             return self.restore_windows();
         }
+        if let Some(desktop) = &self.desktop {
+            return self.restore_desktop(desktop);
+        }
         let all = self.saved();
         if all.is_empty() && self.pending() {
             return self.turn_off_stale().map(Some);
@@ -464,6 +485,73 @@ impl SystemProxy {
     fn write_record(&self, text: &str) -> Result<(), String> {
         files::write_private(&self.restore_path, text.as_bytes())
             .map_err(|error| format!("can't write {}: {error}", self.restore_path.display()))
+    }
+
+    /// Linux: points the desktop's web and secure web proxies at `proxy`,
+    /// after saving what was there. A setting that is part of an earlier
+    /// change keeps what the record says it had.
+    fn set_desktop(&self, desktop: &DesktopProxy, proxy: SocketAddr) -> Result<(), String> {
+        let wanted = desktop.wanted(proxy)?;
+        let fresh = !self.pending();
+        let mut saved = self.saved_desktop();
+        let known = saved.len();
+        for Saved { setting, .. } in &wanted {
+            if !saved.iter().any(|saved| saved.setting == *setting) {
+                saved.push(Saved {
+                    value: desktop.read(setting)?,
+                    setting: setting.clone(),
+                });
+            }
+        }
+        if saved.len() > known {
+            self.write_desktop(&saved)?;
+        }
+        let result = desktop.write(&wanted);
+        // The record goes only when this call wrote it and nothing changed;
+        // otherwise it is still needed to put the settings back.
+        if result.is_err() && fresh && saved.iter().all(|saved| desktop.holds(saved)) {
+            let _ = fs::remove_file(&self.restore_path);
+        }
+        result
+    }
+
+    /// Linux: puts back what Netwend saved, if anything. What turns the proxy
+    /// on was saved last and goes back first.
+    fn restore_desktop(&self, desktop: &DesktopProxy) -> Result<Option<String>, String> {
+        let mut saved = self.saved_desktop();
+        if saved.is_empty() {
+            if !self.pending() {
+                return Ok(None);
+            }
+            // The record can't be read, so what was there is lost. The
+            // tunnel the settings point at is gone: Turn the proxy off, so
+            // connections go out again.
+            desktop.write(&desktop.turned_off(TUNNEL_HOST))?;
+            return self.set_record_aside().map(Some);
+        }
+        saved.reverse();
+        saved.retain(|saved| desktop.has(&saved.setting));
+        desktop.write(&saved)?;
+        match fs::remove_file(&self.restore_path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(None),
+        }
+    }
+
+    fn saved_desktop(&self) -> Vec<Saved> {
+        fs::read_to_string(&self.restore_path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<SavedDesktop>(&text).ok())
+            .map(|saved| saved.desktop)
+            .unwrap_or_default()
+    }
+
+    fn write_desktop(&self, saved: &[Saved]) -> Result<(), String> {
+        let text = serde_json::to_string(&SavedDesktop {
+            desktop: saved.to_vec(),
+        })
+        .expect("saved proxy serializes");
+        self.write_record(&text)
     }
 
     /// Windows: points the web and secure web proxies at `proxy`, after
@@ -747,6 +835,123 @@ pub(crate) mod tests {
         assert!(!quoted.get_args().any(|arg| arg == "Bypass"));
         // What is read comes back as plain ASCII, whatever the code page.
         assert!(windows_read_script().contains("Out-Ascii"));
+    }
+
+    /// The settings of a Linux desktop, with stand-ins for its tools.
+    #[cfg(unix)]
+    fn on_linux(dir: &Path, has_gnome: bool, has_kde: bool) -> SystemProxy {
+        let mut proxy = tools(dir, false);
+        proxy.desktop = Some(desktop::tools(dir, has_gnome, has_kde));
+        proxy
+    }
+
+    #[cfg(unix)]
+    use crate::desktop_proxy::tests as desktop;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linux_desktop_goes_back_to_what_it_had() {
+        for (has_gnome, has_kde) in [(true, false), (false, true), (true, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let proxy = on_linux(dir.path(), has_gnome, has_kde);
+            let state = |name: &str| desktop::state(dir.path(), name);
+            let file = |name: &str| dir.path().join("state").join(name);
+            // A server of the user's own that is off stays, and stays off.
+            if has_gnome {
+                fs::write(file("org.gnome.system.proxy.http.host"), "'10.0.0.1'\n").unwrap();
+                fs::write(file("org.gnome.system.proxy.http.port"), "3128\n").unwrap();
+            }
+            if has_kde {
+                fs::write(file("kde.httpProxy"), "http://10.0.0.1 3128\n").unwrap();
+            }
+
+            proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
+            assert!(proxy.pending());
+            // A second change keeps the first record.
+            proxy.set("127.0.0.1:41235".parse().unwrap()).unwrap();
+            if has_gnome {
+                assert_eq!(state("org.gnome.system.proxy.mode"), "'manual'");
+                assert_eq!(state("org.gnome.system.proxy.http.port"), "41235");
+            }
+            if has_kde {
+                assert_eq!(state("kde.httpProxy"), "http://127.0.0.1 41235");
+            }
+            assert_eq!(proxy.follow("127.0.0.1:41235".parse().unwrap()), Ok(false));
+
+            assert_eq!(proxy.restore_reporting(), Ok(None));
+            assert!(!proxy.pending());
+            if has_gnome {
+                assert_eq!(state("org.gnome.system.proxy.mode"), "'none'");
+                assert_eq!(state("org.gnome.system.proxy.http.host"), "'10.0.0.1'");
+                assert_eq!(state("org.gnome.system.proxy.http.port"), "3128");
+                assert_eq!(state("org.gnome.system.proxy.https.host"), "''");
+            }
+            if has_kde {
+                assert_eq!(state("kde.httpProxy"), "http://10.0.0.1 3128");
+                assert!(!file("kde.ProxyType").exists(), "there was none");
+                assert!(!file("kde.httpsProxy").exists());
+            }
+            // Restoring again changes nothing.
+            proxy.restore().unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linux_desktop_with_a_configuration_file_is_left_alone() {
+        for (has_kde, name, value) in [
+            (false, "org.gnome.system.proxy.mode", "'auto'"),
+            (true, "kde.ProxyType", "2"),
+            (true, "kde.ProxyType", "3"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let proxy = on_linux(dir.path(), !has_kde, has_kde);
+            fs::write(dir.path().join("state").join(name), value).unwrap();
+            let error = proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap_err();
+            assert!(error.contains("automatic proxy configuration"), "{error}");
+            assert!(!proxy.pending());
+            assert_eq!(desktop::state(dir.path(), name), value);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linux_desktop_that_refuses_keeps_only_a_record_it_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = on_linux(dir.path(), true, true);
+        let refuse = dir.path().join("state/refuse");
+        fs::write(&refuse, "").unwrap();
+        assert!(proxy.set("127.0.0.1:41234".parse().unwrap()).is_err());
+        assert!(!proxy.pending(), "nothing changed");
+
+        fs::remove_file(&refuse).unwrap();
+        proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
+        fs::write(&refuse, "").unwrap();
+        assert!(proxy.set("127.0.0.1:41235".parse().unwrap()).is_err());
+        assert!(proxy.restore().is_err());
+        assert!(proxy.pending(), "the original settings can still go back");
+
+        fs::remove_file(&refuse).unwrap();
+        proxy.restore().unwrap();
+        assert_eq!(
+            desktop::state(dir.path(), "org.gnome.system.proxy.mode"),
+            "'none'"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linux_record_that_cannot_be_read_turns_the_dead_tunnel_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = on_linux(dir.path(), true, true);
+        proxy.set("127.0.0.1:41234".parse().unwrap()).unwrap();
+        fs::write(dir.path().join(RESTORE_FILE), "not json").unwrap();
+        let warning = proxy.restore_reporting().unwrap().expect("a warning");
+        assert!(warning.contains("couldn't be read"), "{warning}");
+        assert!(!proxy.pending());
+        let state = |name: &str| desktop::state(dir.path(), name);
+        assert_eq!(state("org.gnome.system.proxy.mode"), "'none'");
+        assert_eq!(state("kde.ProxyType"), "0");
     }
 
     #[test]

@@ -8,6 +8,7 @@ pub mod adapter;
 mod admin;
 pub mod cache;
 pub mod config;
+mod desktop_proxy;
 pub mod diag;
 pub mod dns;
 pub mod dns_settings;
