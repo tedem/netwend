@@ -1,29 +1,30 @@
-import clsx from "clsx";
-import { Activity, RefreshCw, TriangleAlert } from "lucide-react";
+import { Activity, Gauge, LoaderCircle, Moon, Network, Power, RefreshCw, RotateCw, Sun, TriangleAlert, Unplug, Zap } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { errorMessage } from "./api";
-import { APPEARANCE_KEY, useAppearance } from "./appearance";
+import { APPEARANCE_KEY, reduceTransparency, useAppearance } from "./appearance";
+import { Backdrop } from "./components/Backdrop";
 import { CloseDialog } from "./components/CloseDialog";
+import { Commands, OPEN_COMMANDS, type Command } from "./components/Commands";
 import { dialogOpen } from "./components/Dialog";
+import { OpenAppDialog } from "./components/OpenAppDialog";
 import { QuitDialog } from "./components/QuitDialog";
-import { screens, settingsItem, Sidebar, type Screen } from "./components/Sidebar";
+import { screenName, screens, settingsItem, TopBar, type Place, type Screen } from "./components/TopBar";
 import { Button } from "./components/ui";
 import { UpdateDialog } from "./components/UpdateDialog";
 import { WarpTermsDialog } from "./components/WarpTermsDialog";
-import { appsRoute, CHOICE_KEY, OLD_CHOICE_KEY, wholeProfile, type Choice } from "./connection";
-import { activeProfile } from "./describe";
+import { appsProfile, appsRoute, CHOICE_KEY, lastChoice, obstacle, OLD_CHOICE_KEY, settle, wholeProfile, type Choice } from "./connection";
+import { activeProfile, enabledApps } from "./describe";
 import { useAppLauncher } from "./hooks/useAppLauncher";
 import { useConnectionCheck } from "./hooks/useConnectionCheck";
 import { useRelease } from "./hooks/useRelease";
 import { useSnapshot } from "./hooks/useSnapshot";
 import { fromBackend, language, setLanguage, t, type Language } from "./i18n";
-import { forgetKept } from "./kept";
-import { monitor } from "./monitor";
+import { forgetKept, keep as keepValue } from "./kept";
+import { monitor, useMonitorRunning } from "./monitor";
 import { EASE } from "./motion";
-import { palette } from "./palette";
-import { platform, setPlatform } from "./platform";
+import { setPlatform } from "./platform";
 import { forgetRuns } from "./runs";
 import { Connection } from "./screens/Connection";
 import { Dns } from "./screens/Dns";
@@ -31,7 +32,7 @@ import { Monitor } from "./screens/Monitor";
 import { Settings } from "./screens/Settings";
 import { Tests } from "./screens/Tests";
 import { status, trayText, type Pending, type Phase } from "./status";
-import type { AppSettings, Backend, Snapshot } from "./types";
+import type { AppRule, AppSettings, Backend, Snapshot } from "./types";
 import { needsWarpTerms } from "./warp";
 
 const failed = (title: string, error: unknown) => toast.error(title, { description: fromBackend(errorMessage(error)) });
@@ -50,6 +51,8 @@ export default function App() {
   }, [told]);
   const [screen, setScreen] = useState<Screen>("Connection");
   const lastPhase = useRef<Phase | null>(null);
+  const [commanding, setCommanding] = useState(false);
+  const measuring = useMonitorRunning();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [askClose, setAskClose] = useState(false);
@@ -58,6 +61,8 @@ export default function App() {
   const [quitting, setQuitting] = useState(false);
   /** A start waiting for the user to agree to Cloudflare's terms. */
   const [warpTerms, setWarpTerms] = useState<Choice | null>(null);
+  /** A start waiting for the user to say whether its only app should open. */
+  const [askOpen, setAskOpen] = useState<{ app: AppRule; choice: Choice; from: Snapshot } | null>(null);
   const [registering, setRegistering] = useState(false);
   /** Apps the update will restart, while its window is open. */
   const [updating, setUpdating] = useState<string[] | null>(null);
@@ -109,7 +114,7 @@ export default function App() {
           description: (
             <>
               {t("It couldn't put this computer's settings back, so it kept running. Quit again to quit anyway; the settings then stay as they are.")}
-              <span className="selectable mt-1 block font-mono text-[0.75rem]">{fromBackend(message)}</span>
+              <span className="selectable mt-1 block tabular text-[0.75rem]">{fromBackend(message)}</span>
             </>
           ),
           duration: Infinity,
@@ -182,14 +187,24 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || dialogOpen()) return;
+      if (event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommanding(true);
+        return;
+      }
       const target = [...screens, settingsItem].find((item) => item.key === event.key);
       if (target) {
         event.preventDefault();
         setScreen(target.name);
       }
     };
+    const onCommands = () => setCommanding(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_COMMANDS, onCommands);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_COMMANDS, onCommands);
+    };
   }, []);
 
   const ready = snapshot !== null;
@@ -199,7 +214,7 @@ export default function App() {
   const running = snapshot ? activeProfile(snapshot) : undefined;
   const measuredRoute = running?.mode === "global" && running.route === "warp" ? "Cloudflare WARP" : "Direct";
   const { check, history, checking, runCheck } = useConnectionCheck(ready ? backend : null, sites, running !== undefined);
-  const { openApps, offerDirectRestart } = useAppLauncher(backend);
+  const { openApp, offerRestart, elsewhere, forget } = useAppLauncher(backend, screen === "Connection");
   const current = snapshot ? status(snapshot, check, pending) : null;
   const phase = current?.phase;
 
@@ -253,13 +268,32 @@ export default function App() {
     else startChoice(choice, from);
   }
 
-  function startChoice({ scope, method }: Choice, from: Snapshot) {
+  function startChoice(choice: Choice, from: Snapshot, answered?: boolean) {
+    const { scope, method } = choice;
     const whole = wholeProfile(from, method);
-    void run({ stopping: false }, (api) => (scope === "apps" || !whole ? api.startApps(appsRoute[method]) : api.start(whole.name))).then((started) => {
+    const chosen = scope === "apps" || !whole ? (appsProfile(from)?.apps.filter((app) => app.enabled) ?? []) : [];
+    // One chosen app is what the user connects for: It can open by itself.
+    // With more, they open the ones they want.
+    const only = chosen.length === 1 ? chosen[0] : null;
+    const opens = answered ?? settings?.openApp === "open";
+    if (only && answered === undefined && settings?.openApp === "ask") {
+      setAskOpen({ app: only, choice, from });
+      return;
+    }
+    forget();
+    void run({ stopping: false }, (api) => (scope === "apps" || !whole ? api.startApps(appsRoute[method]) : api.start(whole.name))).then(async (started) => {
       if (!started) return;
-      if (scope === "apps") void openApps();
-      void offerDirectRestart();
+      const opened = only && opens ? await openApp(only.executable, { itself: true }) : null;
+      void offerRestart(opened?.outcome === "open-elsewhere" ? opened.name : undefined);
     });
+  }
+
+  /** Whether the only chosen app opens, now and from now on; then connects as they asked. */
+  function answerOpen(open: boolean) {
+    if (!askOpen) return;
+    if (settings) changeSettings({ ...settings, openApp: open ? "open" : "never" });
+    setAskOpen(null);
+    startChoice(askOpen.choice, askOpen.from, open);
   }
 
   /** The user agreed to Cloudflare's terms: register, then connect as they asked. */
@@ -278,14 +312,59 @@ export default function App() {
     }
   }
 
-  const stop = () =>
+  const stop = () => {
+    forget();
     void run({ stopping: true }, (api) => api.stop()).then((stopped) => {
-      if (stopped) void offerDirectRestart();
+      if (stopped) void offerRestart();
     });
+  };
+
+  function go(next: Screen, place?: Place) {
+    if (place) keepValue("tests.tab", place.tab);
+    if (place?.host) keepValue("tests.host", place.host);
+    setScreen(next);
+  }
+
+  /** What the command list offers now. */
+  function commands(): Command[] {
+    if (!snapshot || !backend) return [];
+    const connection = t("Connection");
+    const list: Command[] = [];
+    if (!pending) {
+      if (running) list.push({ label: t("Disconnect"), group: connection, icon: Unplug, run: stop });
+      else {
+        const choice = settle(snapshot, lastChoice(snapshot));
+        // Without a chosen app or a way that works here, the screen says what is missing.
+        const ready = !obstacle(snapshot, choice) && (choice.scope === "all" || enabledApps(appsProfile(snapshot)).length > 0);
+        list.push({ label: t("Connect"), group: connection, icon: Power, run: () => (ready ? connect(choice) : go("Connection")) });
+      }
+      list.push({ label: t("Check again"), group: connection, icon: RotateCw, run: () => void runCheck() });
+    }
+    list.push(
+      measuring
+        ? { label: t("Pause measuring"), group: t("Monitor"), icon: Activity, run: monitor.pause }
+        : { label: t("Start measuring"), group: t("Monitor"), icon: Activity, run: () => (monitor.start(), go("Monitor")) },
+      { label: t("This connection"), group: t("Tests"), icon: Network, run: () => go("Tests", { tab: "connection" }) },
+      { label: t("Trace a route"), group: t("Tests"), icon: Zap, run: () => go("Tests", { tab: "site" }) },
+      { label: t("Under load"), group: t("Tests"), icon: Gauge, run: () => go("Tests", { tab: "load" }) },
+      ...[...screens, settingsItem].map((item): Command => ({ label: screenName(item.name), group: t("Screen"), icon: item.icon, run: () => go(item.name) })),
+    );
+    if (settings) {
+      const dark = theme === "dark";
+      list.push({
+        label: dark ? t("Use the light theme") : t("Use the dark theme"),
+        group: t("Appearance"),
+        icon: dark ? Sun : Moon,
+        run: () => changeSettings({ ...settings, theme: dark ? "light" : "dark" }),
+      });
+    }
+    return list;
+  }
 
   /** Netwend's files are gone: What this window kept of them goes too, and the settings are read again. */
   function forgetEverything() {
     for (const key of [CHOICE_KEY, OLD_CHOICE_KEY, APPEARANCE_KEY]) localStorage.removeItem(key);
+    reduceTransparency(false);
     forgetKept();
     forgetRuns();
     monitor.reset();
@@ -295,23 +374,16 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex h-full bg-bg-0">
-        <Sidebar
-          screen={screen}
-          onGo={setScreen}
-          status={current}
-          release={release}
-          version={snapshot?.version ?? null}
-          onUpdate={() => void askUpdate()}
-        />
+      <div className="relative h-full bg-bg-0">
+        <Backdrop />
+        <TopBar screen={screen} onGo={setScreen} status={current} release={release} onUpdate={() => void askUpdate()} />
 
-        <main className="relative flex min-w-0 flex-1 flex-col">
-          {platform() === "macos" && <div data-tauri-drag-region className="absolute inset-x-0 top-0 z-10 h-3" />}
+        <main className="relative flex h-full flex-col">
           {!snapshot || !current || !backend ? (
             loadError ? (
               <section className="m-auto max-w-md px-8 text-center">
-                <h1 className="text-[1.25rem] font-medium tracking-[-0.02em]">{t("Netwend can't read its settings")}</h1>
-                <p role="alert" className="selectable mt-3 rounded-lg bg-bad/8 p-3 text-left font-mono text-[0.75rem] text-bad">
+                <h1 className="text-[1.0625rem] font-semibold">{t("Netwend can't read its settings")}</h1>
+                <p role="alert" className="selectable mt-3 rounded-lg bg-bad/8 p-3 text-left tabular text-[0.75rem] text-bad">
                   {fromBackend(loadError)}
                 </p>
                 <p className="mt-3 text-fg-2">{t("Fix the config file, then check again. Nothing on your system was changed.")}</p>
@@ -322,7 +394,7 @@ export default function App() {
               </section>
             ) : (
               <div className="m-auto flex items-center gap-2 text-fg-3" role="status">
-                <Activity className="size-4 animate-pulse" aria-hidden />
+                <LoaderCircle className="size-4 animate-spin" aria-hidden />
                 {t("Loading")}
               </div>
             )
@@ -330,7 +402,7 @@ export default function App() {
             <>
               {loadError && (
                 // An older snapshot is still good to look at: Say what failed and keep the screen.
-                <div role="alert" className="flex shrink-0 items-center gap-2.5 border-b border-line bg-warn/8 px-6 py-2 text-[0.78125rem] text-warn">
+                <div role="alert" className="mt-14 flex shrink-0 items-center gap-2.5 bg-warn/8 px-5 py-2 text-[0.8125rem] text-warn">
                   <TriangleAlert className="size-4 shrink-0" aria-hidden />
                   <span className="selectable min-w-0 flex-1">
                     {t("Netwend can't read its state right now, so this may be out of date: {error}", { error: fromBackend(loadError) })}
@@ -357,7 +429,10 @@ export default function App() {
                     onCheck={() => void runCheck()}
                     onConnect={connect}
                     onStop={stop}
-                    onOpenApps={() => void openApps()}
+                    elsewhere={elsewhere}
+                    onOpenApp={(executable, restart) => openApp(executable, { restart })}
+                    onLeave={forget}
+                    onGo={go}
                   />
                 ) : screen === "Monitor" ? (
                   <Monitor route={measuredRoute} />
@@ -376,11 +451,11 @@ export default function App() {
                       onUpdate={() => void askUpdate()}
                     />
                   ) : (
-                    <section className="m-auto max-w-md px-8 py-10 text-center">
+                    <section className="grid h-full place-content-center px-8 text-center">
                       {settingsError ? (
                         <>
-                          <h1 className="text-[1.25rem] font-medium tracking-[-0.02em]">{t("Netwend can't read its preferences")}</h1>
-                          <p role="alert" className="selectable mt-3 rounded-lg bg-bad/8 p-3 text-left font-mono text-[0.75rem] text-bad">
+                          <h1 className="text-[1.0625rem] font-semibold">{t("Netwend can't read its preferences")}</h1>
+                          <p role="alert" className="selectable mt-3 rounded-lg bg-bad/8 p-3 text-left tabular text-[0.75rem] text-bad">
                             {fromBackend(settingsError)}
                           </p>
                           <Button variant="primary" className="mt-5" onClick={loadSettings}>
@@ -405,6 +480,7 @@ export default function App() {
           )}
         </main>
 
+        <Commands open={commanding} commands={commands()} onClose={() => setCommanding(false)} />
         <CloseDialog open={askClose} busy={closing} onAnswer={(quit, remember) => void answerClose(quit, remember)} onCancel={() => setAskClose(false)} />
         <QuitDialog apps={askQuit} busy={quitting} onAnswer={answerQuit} onCancel={cancelQuit} />
         {backend && (
@@ -416,6 +492,7 @@ export default function App() {
             onClose={() => setUpdating(null)}
           />
         )}
+        {backend && <OpenAppDialog backend={backend} app={askOpen?.app ?? null} onAnswer={answerOpen} onCancel={() => setAskOpen(null)} />}
         <WarpTermsDialog
           open={warpTerms !== null}
           apps={warpTerms?.scope === "apps"}
@@ -431,69 +508,27 @@ export default function App() {
           gap={8}
           closeButton
           containerAriaLabel={t("Notifications")}
-          toastOptions={{
-            closeButtonAriaLabel: t("Close"),
-            style: {
-              background: palette.bg2,
-              border: "1px solid var(--color-line-2)",
-              color: palette.fg,
-              fontFamily: "var(--font-sans)",
-              fontSize: "0.8125rem",
-              borderRadius: "10px",
-            },
-          }}
+          toastOptions={{ closeButtonAriaLabel: t("Close") }}
         />
       </div>
     </MotionConfig>
   );
 }
 
-/**
- * Where the screen is drawn. It scrolls when the window is too small for the
- * screen, with a thin bar, and a soft edge at the bottom says there is more
- * below.
- */
+/** Where the screen is drawn; one gives way to the next with a short fade. */
 function ScreenArea({ name, children }: { name: string; children: React.ReactNode }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
-
-  useEffect(() => {
-    const element = scroller.current;
-    if (!element) return;
-    const measure = () => setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 8);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    if (element.firstElementChild) observer.observe(element.firstElementChild);
-    element.addEventListener("scroll", measure, { passive: true });
-    return () => {
-      observer.disconnect();
-      element.removeEventListener("scroll", measure);
-    };
-  }, [name]);
-
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={name}
-          ref={scroller}
-          className="thin-scroll min-h-0 flex-1"
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -2 }}
-          transition={{ duration: 0.16, ease: EASE }}
-        >
-          {children}
-        </motion.div>
-      </AnimatePresence>
-      <div
-        aria-hidden
-        className={clsx(
-          "pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-[linear-gradient(0deg,var(--color-bg-0),transparent)] transition-opacity duration-200",
-          more ? "opacity-100" : "opacity-0",
-        )}
-      />
-    </div>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={name}
+        className="min-h-0 flex-1"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.12, ease: EASE }}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
   );
 }

@@ -23,7 +23,6 @@ import {
   type EncryptedDnsState,
   type EngineState,
   type InstalledApp,
-  type Launched,
   type LoadSample,
   type Platform,
   type Profile,
@@ -131,7 +130,7 @@ const MOCK_DOH: DohProvider[] = [
 ];
 let mockEncrypted: EncryptedDnsState = { supported: true, installed: null, downloaded: null };
 
-const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 20, onClose: "ask", checkUpdates: true, sites: [] };
+const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 20, onClose: "ask", openApp: "ask", checkUpdates: true, sites: [] };
 
 let updateProgress: ((percent: number | null) => void) | null = null;
 
@@ -180,6 +179,8 @@ export const mockBackend: Backend = {
     await pause(250);
     return installed;
   },
+  // The browser can't read the apps' files: Their first letters stand in.
+  appIcon: async () => null,
   setApps: async (apps) => {
     await pause(200);
     const chosen: Profile = { name: "apps", mode: "application", route: "direct", ...profiles.find((profile) => profile.name === "apps"), apps: rules(apps) };
@@ -191,30 +192,29 @@ export const mockBackend: Backend = {
     profiles = profiles.map((profile) => (profile.name === "apps" ? { ...profile, route } : profile));
     return mockBackend.start("apps");
   },
-  launchApps: async (restart = false) => {
+  launchApp: async (executable, restart) => {
     await pause(400);
     if (engine.state !== "running") return refuse("Start a profile first");
-    const proxy = engine.proxy;
+    const app = find(engine.profile).apps.find((rule) => rule.executable === executable);
+    if (!app) return refuse("This app isn't one of the chosen apps");
+    const { name } = app;
     // In the mock, Discord starts out open without the route.
-    return find(engine.profile).apps.map((app): Launched => {
-      if (app.name !== "Discord" || openedThrough === proxy) {
-        if (app.name === "Discord") openedThrough = proxy;
-        return { name: app.name, ok: true, outcome: app.name === "Discord" ? "already-routed" : "opened", message: "" };
-      }
-      if (!restart) return { name: app.name, ok: false, outcome: "open-elsewhere", message: "" };
-      openedThrough = proxy;
-      return { name: app.name, ok: true, outcome: "restarted", message: "" };
-    });
+    if (name !== "Discord") return { name, ok: true, outcome: "opened", message: "" };
+    if (openedThrough === engine.proxy) return { name, ok: true, outcome: "already-routed", message: "" };
+    if (!restart) return { name, ok: false, outcome: "open-elsewhere", message: "" };
+    openedThrough = engine.proxy;
+    return { name, ok: true, outcome: "restarted", message: "" };
   },
   // In the mock, Discord stays open through whatever route opened it.
   appsLeftBehind: async () => {
     const routed = typeof openedThrough === "string" && openedThrough !== "none";
     return routed && (engine.state !== "running" || engine.proxy !== openedThrough) ? ["Discord"] : [];
   },
-  restartAppsDirectly: async () => {
+  restartAppsLeftBehind: async () => {
     await pause(400);
-    openedThrough = "none";
-    return [{ name: "Discord", ok: true, outcome: "restarted", message: "" }];
+    const chosen = engine.state === "running" && find(engine.profile).apps.some((app) => app.name === "Discord");
+    openedThrough = engine.state === "running" && chosen ? engine.proxy : "none";
+    return [{ name: "Discord", ok: true, outcome: chosen ? "restarted" : "restarted-directly", message: "" }];
   },
   checkConnection: async (sites) => {
     await pause(900);
@@ -550,6 +550,16 @@ export const mockBackend: Backend = {
     return { host, address: "203.0.113.7", hops, reached: true, gaveUpAfterSilence: null, error: null };
   },
   // Invented numbers for the browser preview only; the app measures for real.
+  pulse: async () => {
+    await pause(20);
+    const second = Date.now() / 1000;
+    const beat = (base: number) => ({
+      ms: Math.random() < 0.02 ? null : base + Math.sin(second / 5) * 3 + Math.random() * 6 + (Math.random() < 0.08 ? 25 + Math.random() * 110 : 0),
+    });
+    const profile = engine.state === "running" ? find(engine.profile) : undefined;
+    const whole = profile?.route === "warp" && profile.mode === "global";
+    return { own: whole ? null : beat(46), netwend: profile ? beat(24) : null };
+  },
   probe: async (host) => {
     const base = 18 + ([...host].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 40);
     const wave = Math.sin(Date.now() / 7000) * 4;

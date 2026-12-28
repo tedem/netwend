@@ -108,13 +108,13 @@ export function ClearCaches({ backend }: { backend: Backend }) {
         {caches.map((cache) => {
           const on = chosen.includes(cache);
           return (
-            <label key={cache} className="flex cursor-default items-start gap-3 px-3 py-2.5 hover:bg-bg-2/60">
+            <label key={cache} className="flex cursor-default items-start gap-3 px-5 py-3.5 hover:bg-bg-2">
               <input type="checkbox" checked={on} onChange={() => toggle(cache)} disabled={busy} className="peer sr-only" />
               <span
                 aria-hidden
                 className={clsx(
                   "mt-0.5 grid size-4 shrink-0 place-items-center rounded-[4px] transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus",
-                  on ? "bg-accent text-on-accent" : "shadow-[inset_0_0_0_1px_var(--color-line-2)]",
+                  on ? "bg-accent text-on-accent" : "shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]",
                 )}
               >
                 {on && <Check className="size-3" strokeWidth={3} />}
@@ -131,7 +131,7 @@ export function ClearCaches({ backend }: { backend: Backend }) {
             </label>
           );
         })}
-        <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 px-3 py-2">
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 px-5 py-2.5">
           <p className="text-[0.75rem] text-fg-3">{asksFirst().short}</p>
           <Button size="sm" busy={busy} disabled={chosen.length === 0} onClick={() => setConfirming(true)}>
             {!busy && <Eraser className="size-3.5" aria-hidden />}
@@ -162,10 +162,10 @@ function ConfirmClear({ open, caches, onConfirm, onCancel }: { open: boolean; ca
     >
       <div className="thin-scroll mt-4 min-h-0 space-y-3 px-5">
         {caches.map((cache) => (
-          <div key={cache} className="rounded-lg bg-bg-1 p-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
+          <div key={cache} className="rounded-lg bg-bg-1 p-3">
             <h3 className="text-[0.8125rem] font-medium">{cacheTitle(cache)}</h3>
             <p className="mt-1 text-[0.75rem] leading-relaxed text-fg-2">{howCleared(cache)}</p>
-            <p className="mt-2 text-[0.71875rem] font-medium text-fg-3">{t("What happens next")}</p>
+            <p className="mt-2 text-[0.75rem] font-medium text-fg-3">{t("What happens next")}</p>
             <ul className="mt-1 space-y-1">
               {whatFollows(cache).map((line) => (
                 <li key={line} className="flex gap-2 text-[0.75rem] leading-relaxed text-fg-2">

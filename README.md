@@ -272,9 +272,10 @@ quitting the app, stops wireproxy; after a crash, opening Netwend or
 
 ## Connecting
 
-The app's first screen, **Connection**, asks two things and has one button,
-**Connect**. It opens on what you chose last. The dot on a choice marks what is
-on now; choose something else and select **Switch to this** to change over.
+The app's first screen, **Connection**, asks two things and has one round
+power button, which connects and disconnects. It opens on what you chose last.
+In each menu, "On now" marks what is connected; choose something else and
+select **Switch to this** to change over.
 
 **What to connect**
 
@@ -297,11 +298,17 @@ on now; choose something else and select **Switch to this** to change over.
 
 The first two carry TCP only, so voice connects directly.
 
-**Status** shows whether the wider internet answers, and how fast. Add the
-sites you care about, up to eight, and Netwend asks each of them too, about
-every 30 seconds while the window is open or something is connected. When one
-of them doesn't answer while the internet does, Netwend says what may help,
-but it never switches by itself.
+At the bottom, add the sites you care about, up to eight, to see whether each
+one answers, and how fast. Netwend asks them, and the wider internet, about
+every 30 seconds while the window is open or something is connected. When a site
+doesn't answer while the internet does, Netwend says what may help, but it
+never switches by itself.
+
+The lines at the button are your ping, measured with one small request to
+Cloudflare a second each while that screen is open: at the left your own
+connection, at the right the way Netwend connects. A line rises when answers
+take longer and turns yellow, then red. While WARP carries the whole computer,
+nothing goes directly, so the left one rests.
 
 ### The whole computer
 
@@ -335,7 +342,13 @@ aren't affected.
 folders and macOS's own included, and on Windows the programs in the Start menu
 by their shortcut names, along with apps that install themselves for you, such
 as Discord. Windows's own tools and apps from the Microsoft Store are left out.
-Connecting opens the chosen apps, and **Open apps** opens them again.
+
+When you have chosen one app, Netwend asks before the first connection whether
+to open it once connected, and remembers the answer; **Settings** changes it.
+With more, connecting opens none of them: The round button beside the two menus
+shows them, and you open the ones you want there. An app goes through Netwend
+only when Netwend opens it, not from the Dock or the Start menu. One that is
+already open some other way isn't opened twice: Netwend offers to restart it.
 
 ### Profiles in the config file
 

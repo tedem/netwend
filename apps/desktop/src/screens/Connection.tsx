@@ -1,6 +1,9 @@
-import { AppWindow, Cloud, Laptop, Split, Waypoints } from "lucide-react";
-import { useState } from "react";
+import { AppWindow, ArrowLeftRight, Cloud, Laptop, Lightbulb, Power, RotateCw, SlidersHorizontal, Split, Waypoints, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { AppIcon } from "../components/AppIcon";
 import { Notice } from "../components/Notice";
+import type { Place, Screen } from "../components/TopBar";
+import { Button, IconButton, Page, Tooltip } from "../components/ui";
 import {
   advise,
   appsProfile,
@@ -16,16 +19,24 @@ import {
   type Scope,
 } from "../connection";
 import { activeProfile, enabledApps, nameList, tunnelExit } from "../describe";
-import type { History } from "../hooks/useConnectionCheck";
+import { ms } from "../format";
+import type { Elsewhere } from "../hooks/useAppLauncher";
+import { HISTORY, type History } from "../hooks/useConnectionCheck";
 import { t } from "../i18n";
+import { usePulse } from "../pulse";
 import type { Status } from "../status";
 import type { Backend, ConnectionCheck, Snapshot } from "../types";
 import { AppsDialog } from "./connection/AppsDialog";
-import { Header } from "./connection/Header";
-import { Question, type Answer } from "./connection/Question";
-import { Reach } from "./connection/Reach";
+import { Launcher } from "./connection/Launcher";
+import { Reading } from "./connection/Line";
+import { Picker, type Answer } from "./connection/Picker";
+import { PowerButton } from "./connection/PowerButton";
+import { Details, Sites } from "./connection/Sites";
 
-/** The first screen: whether Netwend is on, what it connects, and how. */
+/** As many app icons as stand in one line of a menu. */
+const MOST_ICONS = 6;
+
+/** The first screen: one button that connects, what connects and how, and whether the user's sites answer. */
 export function Connection({
   snapshot,
   backend,
@@ -41,7 +52,10 @@ export function Connection({
   onCheck,
   onConnect,
   onStop,
-  onOpenApps,
+  elsewhere,
+  onOpenApp,
+  onLeave,
+  onGo,
 }: {
   snapshot: Snapshot;
   backend: Backend;
@@ -60,10 +74,21 @@ export function Connection({
   /** `from` is the snapshot to judge the choice by, when it has just changed. */
   onConnect(choice: Choice, from?: Snapshot): void;
   onStop(): void;
-  onOpenApps(): void;
+  /** A chosen app that is open, but not through Netwend. */
+  elsewhere: Elsewhere | null;
+  /** Opens the chosen app at `executable` through the route; with `restart`, one open some other way is quit first. */
+  onOpenApp(executable: string, restart?: boolean): Promise<unknown>;
+  /** Leaves the app `elsewhere` as it is. */
+  onLeave(): void;
+  /** Opens another screen, on a part of it or a host where one is given. */
+  onGo(screen: Screen, place?: Place): void;
 }) {
   const running = activeProfile(snapshot);
   const live = choiceOf(snapshot, running);
+  /** Whether the numbers behind the time are open. */
+  const [asking, setAsking] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const reading = useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = useState<{ connectAfter: boolean } | null>(null);
 
   // The answers follow what runs whenever that changes. With nothing on,
@@ -84,9 +109,18 @@ export function Connection({
   const apps = appsProfile(snapshot);
   const names = enabledApps(apps);
 
+  // Connecting opens a single chosen app. Of more, the user opens the ones they want.
+  const toOpen = running?.mode === "application" ? running.apps.filter((app) => app.enabled) : [];
+
   function connect() {
     if (choice.scope === "apps" && names.length === 0) setPicking({ connectAfter: true });
     else onConnect(choice);
+  }
+
+  async function restart(app: Elsewhere) {
+    setRestarting(true);
+    await onOpenApp(app.executable, true);
+    setRestarting(false);
   }
 
   async function saveApps(paths: string[]) {
@@ -97,9 +131,18 @@ export function Connection({
     if (connectAfter) onConnect(choice, next);
   }
 
+  const chosenApps = apps?.apps.filter((app) => app.enabled) ?? [];
+  const icons = chosenApps.length > 0 && (
+    <span aria-hidden className="mt-2 flex items-center gap-1.5">
+      {chosenApps.slice(0, MOST_ICONS).map((app) => (
+        <AppIcon key={app.executable} backend={backend} name={app.name} path={app.executable} className="size-6" />
+      ))}
+      {chosenApps.length > MOST_ICONS && <span className="text-[0.75rem] font-medium text-fg-2 tabular">+{chosenApps.length - MOST_ICONS}</span>}
+    </span>
+  );
   const scopes: Answer<Scope>[] = [
     { value: "all", label: t("Whole computer"), icon: Laptop, hint: t("Browsers and apps") },
-    { value: "apps", label: t("Chosen apps"), icon: AppWindow, hint: names.length ? nameList(names) : t("Only the ones you choose") },
+    { value: "apps", label: t("Chosen apps"), icon: AppWindow, hint: names.length ? nameList(names) : t("Only the ones you choose"), parts: icons },
   ];
   const words: Record<Method, Omit<Answer<Method>, "value" | "disabled">> = {
     "no-tunnel": {
@@ -120,45 +163,113 @@ export function Connection({
 
   const advice = pending ? null : advise(snapshot, check, running);
 
+  const chosen = sameChoice(live, choice);
+  const blocked = obstacle(snapshot, choice);
+  const on = running !== undefined;
+  const pulse = usePulse(backend, running ? `${running.name} ${running.route}` : null, pending);
+  const latest = on && !pending ? pulse.netwend.at(-1) : undefined;
+  const way = words[live?.method ?? "no-tunnel"];
+  const checks = { check, history, checking: checking || pending, onCheck, onTest: (host: string) => onGo("Tests", { tab: "site", host }) };
+  const switchable = !pending && on && (!chosen || status.retry);
+
   return (
-    <div className="flex min-h-full flex-col gap-5 px-6 pt-4 pb-6">
-      <Header
-        status={status}
-        checking={checking}
-        running={running !== undefined}
-        chosen={sameChoice(live, choice)}
-        blocked={obstacle(snapshot, choice) !== null}
-        pending={pending}
-        onConnect={connect}
-        onStop={onStop}
-        onOpenApps={running?.mode === "application" ? onOpenApps : undefined}
-        onCheck={onCheck}
-      />
-      <Notice messages={warnings} />
-      <Question
-        label={t("What to connect")}
-        answers={scopes}
-        value={choice.scope}
-        live={live?.scope}
-        onChange={(scope) => choose({ scope })}
-        aside={
-          choice.scope === "apps" && (
-            <button type="button" onClick={() => setPicking({ connectAfter: false })} className="rounded-sm text-[0.75rem] text-accent hover:underline">
-              {names.length ? t("Change apps") : t("Choose apps")}
-            </button>
-          )
-        }
-      />
-      <Question label={t("How to connect")} answers={methods} value={choice.method} live={live?.method} onChange={(method) => choose({ method })} />
-      <Reach
-        check={check}
-        history={history}
-        checking={checking}
-        sites={sites}
-        advice={advice}
-        onSites={onSites}
-        onTunnel={advice?.tunnel && choice.method !== "tunnel" ? () => choose({ method: "tunnel" }) : undefined}
-      />
+    <Page title={t("Connection")}>
+      <div className="flex flex-1 flex-col items-center text-center" style={{ paddingTop: "max(12px, calc(50vh - 270px))" }}>
+        <PowerButton
+          on={on && !pending}
+          works={status.phase === "connected"}
+          busy={pending}
+          pulse={pulse}
+          disabled={!on && blocked !== null}
+          label={on ? t("Disconnect") : t("Connect")}
+          onPress={on ? onStop : connect}
+          route={
+            latest && (
+              <Tooltip text={way.label}>
+                <button
+                  ref={reading}
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={asking}
+                  onClick={() => setAsking(!asking)}
+                  className="flex h-8 items-center rounded-full px-3 transition-colors hover:bg-fill"
+                >
+                  <Reading icon={way.icon} label={way.label} ms={latest.ms} />
+                </button>
+              </Tooltip>
+            )
+          }
+        />
+        <Details open={asking && latest !== undefined} anchor={reading} name="Internet" onClose={() => setAsking(false)} {...checks} history={{ Internet: pulse.netwend.slice(-HISTORY) }} />
+
+        <div className="mt-9 short:mt-6" role="status">
+          <h2 className="text-[2.5rem] leading-[1.1] font-semibold tracking-[-0.022em]">{status.title}</h2>
+          <p className="mx-auto mt-2 max-w-[56ch] text-[1.0625rem] leading-6 text-fg-3">
+            {status.phase === "idle" ? t("Press the button to connect") : status.phase === "connected" ? t("Press the button to disconnect") : status.detail}
+          </p>
+        </div>
+
+        <div className="mt-7 flex flex-wrap justify-center gap-2 short:mt-4">
+          <Picker label={t("How to connect")} answers={methods} value={choice.method} live={live?.method} reading={latest && latest.ms !== null ? ms(latest.ms) : undefined} disabled={pending} onChange={(method) => choose({ method })} />
+          <Picker
+            label={t("What to connect")}
+            answers={scopes}
+            value={choice.scope}
+            live={live?.scope}
+            disabled={pending}
+            onChange={(scope) => {
+              choose({ scope });
+              // Without an app there is nothing to connect yet: Ask which.
+              if (scope === "apps" && names.length === 0) setPicking({ connectAfter: false });
+            }}
+            extra={{ label: names.length ? t("Change apps") : t("Choose apps"), icon: SlidersHorizontal, run: () => setPicking({ connectAfter: false }) }}
+          />
+          {switchable && (
+            <Button size="lg" variant="primary" disabled={blocked !== null} onClick={connect}>
+              {chosen ? <Power className="size-4" aria-hidden /> : <ArrowLeftRight className="size-4" aria-hidden />}
+              {chosen ? t("Connect again") : t("Switch to this")}
+            </Button>
+          )}
+          {toOpen.length > 0 && <Launcher backend={backend} apps={toOpen} disabled={pending} onOpen={(executable) => void onOpenApp(executable)} onChange={() => setPicking({ connectAfter: false })} />}
+        </div>
+
+        {warnings.length > 0 && (
+          <div className="mt-5 w-full max-w-[560px] text-left">
+            <Notice messages={warnings} />
+          </div>
+        )}
+        {elsewhere && !pending && (
+          <div role="status" className="lifted mt-5 flex max-w-[560px] items-center gap-3 rounded-2xl py-2.5 pr-2.5 pl-3 text-left">
+            <AppIcon backend={backend} name={elsewhere.name} path={elsewhere.executable} className="size-9" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[0.8125rem] font-medium">{t("{name} is open without Netwend", { name: elsewhere.name })}</p>
+              <p className="mt-0.5 text-[0.75rem] text-fg-2">{t("Restart it so its connections go through Netwend.")}</p>
+            </div>
+            <Button size="sm" variant="primary" disabled={restarting} onClick={() => void restart(elsewhere)}>
+              <RotateCw className={restarting ? "size-3 animate-spin" : "size-3"} aria-hidden />
+              {t("Restart")}
+            </Button>
+            <IconButton label={t("Close")} disabled={restarting} onClick={onLeave}>
+              <X className="size-4" aria-hidden />
+            </IconButton>
+          </div>
+        )}
+        {advice && !elsewhere && (
+          <div role="status" className="mt-5 flex max-w-[600px] flex-wrap items-center justify-center gap-x-3 gap-y-2 text-left text-[0.8125rem] text-fg-2">
+            <Lightbulb className="size-4 shrink-0 text-fg-3" strokeWidth={1.75} aria-hidden />
+            <span className="min-w-40 flex-1">{advice.text}</span>
+            {advice.tunnel && choice.method !== "tunnel" && (
+              <Button size="sm" onClick={() => choose({ method: "tunnel" })}>
+                {t("Choose Netwend Tunnel")}
+              </Button>
+            )}
+          </div>
+        )}
+
+        <div className="mt-auto pt-6 short:pt-4">
+          <Sites sites={sites} onSites={onSites} {...checks} />
+        </div>
+      </div>
       <AppsDialog
         backend={backend}
         open={picking !== null}
@@ -167,6 +278,6 @@ export function Connection({
         onClose={() => setPicking(null)}
         onSave={saveApps}
       />
-    </div>
+    </Page>
   );
 }

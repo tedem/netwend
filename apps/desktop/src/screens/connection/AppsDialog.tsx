@@ -53,7 +53,7 @@ export function AppsDialog({
     <Dialog wide closeButton open={open} busy={saving} title={t("Chosen apps")} onClose={onClose}>
       <AppList backend={backend} chosen={apps} onChange={setApps} focusSearch />
       {error && (
-        <p role="alert" className="selectable px-5 pb-2 text-[0.78125rem] text-bad">
+        <p role="alert" className="selectable px-5 pb-2 text-[0.8125rem] text-bad">
           {fromBackend(error)}
         </p>
       )}

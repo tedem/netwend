@@ -68,6 +68,17 @@ pub enum OnClose {
     Quit,
 }
 
+/// Whether connecting a single chosen app opens it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenApp {
+    /// Ask before the next connection, and remember the answer.
+    #[default]
+    Ask,
+    Open,
+    Never,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -77,6 +88,7 @@ pub struct Settings {
     /// How strong the grain is: 10 to 100, in steps of ten.
     pub grain_strength: u8,
     pub on_close: OnClose,
+    pub open_app: OpenApp,
     /// Whether to ask GitHub now and then if a newer release is out.
     pub check_updates: bool,
     /// The sites the window checks beside the wider internet, by host name.
@@ -95,6 +107,7 @@ impl Default for Settings {
             grain: Grain::default(),
             grain_strength: GRAIN_STRENGTH,
             on_close: OnClose::default(),
+            open_app: OpenApp::default(),
             check_updates: true,
             sites: Vec::new(),
         }
@@ -196,6 +209,7 @@ mod tests {
                 grain: Grain::Window,
                 grain_strength: 20,
                 on_close: OnClose::Ask,
+                open_app: OpenApp::Ask,
                 check_updates: true,
                 sites: Vec::new(),
             }
@@ -211,6 +225,7 @@ mod tests {
             grain: Grain::Sidebar,
             grain_strength: 80,
             on_close: OnClose::Quit,
+            open_app: OpenApp::Never,
             check_updates: false,
             sites: vec!["example.com".into()],
         };
@@ -218,6 +233,7 @@ mod tests {
         assert_eq!(SettingsStore::open(dir.path()).get(), chosen);
         let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
         assert!(text.contains("\"onClose\": \"quit\""));
+        assert!(text.contains("\"openApp\": \"never\""));
     }
 
     #[test]

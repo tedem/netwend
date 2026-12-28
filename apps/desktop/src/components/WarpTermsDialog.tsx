@@ -44,7 +44,7 @@ export function WarpTermsDialog({
     >
       <DialogButtons
         aside={
-          <button type="button" onClick={onOpenTerms} className="inline-flex items-center gap-1.5 rounded-sm text-[0.78125rem] text-accent hover:underline">
+          <button type="button" onClick={onOpenTerms} className="inline-flex items-center gap-1.5 rounded-sm text-[0.8125rem] text-accent hover:underline">
             {t("Read Cloudflare's terms")}
             <ExternalLink className="size-3.5" aria-hidden />
           </button>

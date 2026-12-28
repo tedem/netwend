@@ -79,20 +79,20 @@ export function RemoveData({
       <SectionLabel>{t("Netwend's files")}</SectionLabel>
       <Rows>
         {listed ? (
-          <div className="p-3">
+          <div className="p-4">
             <p className="text-[0.8125rem]">{t("These folders and everything in them will be deleted:")}</p>
             <ul className="mt-2">
               {listed.map((folder) => (
                 <li key={folder.path} className="flex h-8 items-center justify-between gap-4">
                   <Mono className="truncate">{folder.path}</Mono>
-                  <span className="shrink-0 font-mono text-[0.75rem] text-fg-3 tabular">{bytes(folder.bytes)}</span>
+                  <span className="shrink-0 text-[0.75rem] text-fg-3 tabular">{bytes(folder.bytes)}</span>
                 </li>
               ))}
             </ul>
-            <p className="mt-2 max-w-[64ch] text-[0.78125rem] text-fg-3">{whatStays()}</p>
+            <p className="mt-2 max-w-[64ch] text-[0.8125rem] text-fg-3">{whatStays()}</p>
             {problem}
             <div className="mt-3 flex gap-2">
-              <Button variant="danger" className="bg-bad/10" busy={removal.step === "removing"} onClick={() => void remove(listed)}>
+              <Button variant="danger" busy={removal.step === "removing"} onClick={() => void remove(listed)}>
                 {removal.step === "removing" ? t("Deleting") : t("Delete files")}
               </Button>
               <Button
@@ -108,8 +108,8 @@ export function RemoveData({
             </div>
           </div>
         ) : (
-          <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 px-3 py-2">
-            <p className="max-w-[56ch] text-[0.78125rem] text-fg-2" role="status">
+          <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+            <p className="max-w-[56ch] text-[0.8125rem] text-fg-2" role="status">
               {removal.step === "removed"
                 ? t("Netwend's files are deleted. It's running with default settings.")
                 : removal.step === "empty"

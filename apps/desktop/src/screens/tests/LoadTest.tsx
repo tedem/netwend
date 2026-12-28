@@ -1,11 +1,9 @@
 import clsx from "clsx";
-import { Gauge } from "lucide-react";
 import { motion } from "motion/react";
-import { Button, CopyReport, SectionLabel } from "../../components/ui";
+import { Button, CopyReport, Lead } from "../../components/ui";
 import { dateTime, ms, num } from "../../format";
 import { palette } from "../../palette";
 import { fromBackend, msg, t } from "../../i18n";
-import { rich } from "../../rich";
 import { cancelRun, startLoad, useRuns, wasCanceled, type LoadRun } from "../../runs";
 import { routeLine, routeWord } from "../../trace";
 import type { Backend, LoadPhase, LoadReport, LoadSample } from "../../types";
@@ -68,34 +66,46 @@ export function LoadTest({ backend, route }: { backend: Backend; route: string }
 
   return (
     <section aria-labelledby="load-label">
-      <SectionLabel
-        aside={
-          <span className="flex items-center gap-1.5">
-            {running && (
-              <span className="text-[0.75rem] text-fg-3" role="status">
-                {t(measuringName[phase])}
-              </span>
-            )}
-            {finished && load && !running && <CopyReport text={() => loadText(load, report)} />}
-            {running ? (
-              <Button size="sm" busy={canceling} onClick={() => void cancelRun(backend)}>
-                {t("Cancel")}
-              </Button>
-            ) : (
-              <Button size="sm" variant={load ? "ghost" : "primary"} disabled={active !== null} onClick={() => void startLoad(backend, route)}>
-                <Gauge className="size-3" aria-hidden />
-                {load ? t("Measure again") : t("Measure")}
-              </Button>
-            )}
-          </span>
+      <Lead
+        over={<h2 id="load-label">{t("Latency under load")}</h2>}
+        title={
+          running ? (
+            t(measuringName[phase])
+          ) : finished && report.grade ? (
+            <span className={gradeTone[report.grade]}>{report.grade}</span>
+          ) : (
+            t("Not measured yet")
+          )
+        }
+        under={
+          finished && !running && (
+            <>
+              {report.addedMs !== null && t("+{added} when busy", { added: ms(report.addedMs) })}
+              {report.rpm !== null && `, ${t("{rpm} round trips a minute", { rpm: num(report.rpm) })}`}
+            </>
+          )
         }
       >
-        <span id="load-label">{t("Latency under load")}</span>
-      </SectionLabel>
+        <span className="flex items-center gap-1.5">
+          {finished && load && !running && <CopyReport text={() => loadText(load, report)} />}
+          {running ? (
+            <Button size="lg" busy={canceling} onClick={() => void cancelRun(backend)}>
+              {t("Cancel")}
+            </Button>
+          ) : (
+            <Button size="lg" variant={load ? "secondary" : "primary"} disabled={active !== null} onClick={() => void startLoad(backend, route)}>
+              {load ? t("Measure again") : t("Measure")}
+            </Button>
+          )}
+        </span>
+      </Lead>
+      <span className="sr-only" role="status">
+        {running && t(measuringName[phase])}
+      </span>
 
-      <div className="rounded-xl bg-bg-1 p-4 shadow-[inset_0_0_0_1px_var(--color-line)]">
+      <div className="mt-6">
         {!load ? (
-          <p className="max-w-[62ch] text-[0.78125rem] leading-relaxed text-fg-3">
+          <p className="max-w-[68ch] text-[0.875rem] leading-relaxed text-fg-3">
             {t(
               "Games and calls stutter when the line is busy and the router queues too much: That's bufferbloat. This test times connections while idle, then while downloading and uploading as fast as the line allows. It takes about 25 seconds and moves test data, a few hundred megabytes on a fast line.",
             )}
@@ -109,7 +119,7 @@ export function LoadTest({ backend, route }: { backend: Backend; route: string }
           </>
         )}
         {failure && (
-          <p role="alert" className="selectable mt-3 font-mono text-[0.75rem] text-bad">
+          <p role="alert" className="selectable mt-3 tabular text-[0.75rem] text-bad">
             {fromBackend(failure)}
           </p>
         )}
@@ -161,7 +171,7 @@ function Scatter({ samples }: { samples: LoadSample[] }) {
   const baseline = idle.length ? [...idle].sort((a, b) => a - b)[Math.floor(idle.length / 2)] : null;
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-[120px] w-full" preserveAspectRatio="none" role="img" aria-label={t("Latency samples over the test")}>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-[clamp(160px,30vh,320px)] w-full overflow-visible" preserveAspectRatio="none" role="img" aria-label={t("Latency samples over the test")}>
         {[0.25, 0.5, 0.75].map((line) => (
           <line key={line} x1={0} x2={WIDTH} y1={HEIGHT * line} y2={HEIGHT * line} style={{ stroke: "var(--color-line)" }} strokeWidth={1} vectorEffect="non-scaling-stroke" />
         ))}
@@ -182,11 +192,12 @@ function Scatter({ samples }: { samples: LoadSample[] }) {
               vectorEffect="non-scaling-stroke"
             />
           ) : (
-            <circle key={index} cx={x(sample.atMs)} cy={y(sample.ms)} r={2.4} style={{ fill: phaseColor[sample.phase] }} opacity={0.9} />
+            // A dot as a line with no length: It stays round while the chart stretches.
+            <path key={index} d={`M${x(sample.atMs)} ${y(sample.ms)}h0.01`} style={{ stroke: phaseColor[sample.phase] }} strokeWidth={7} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
           ),
         )}
       </svg>
-      <span className="pointer-events-none absolute top-0 left-0 font-mono text-[0.65625rem] text-fg-3 tabular">{ms(top)}</span>
+      <span className="pointer-events-none absolute top-0 left-0 text-[0.6875rem] text-fg-3 tabular">{ms(top)}</span>
     </div>
   );
 }
@@ -201,37 +212,30 @@ const gradeTone: Record<string, string> = {
 };
 
 function Result({ report, route }: { report: LoadReport; route: string }) {
-  if (wasCanceled(report)) return <p className="mt-3 text-[0.78125rem] text-fg-3">{t("Canceled before the test finished.")}</p>;
+  if (wasCanceled(report)) return <p className="mt-3 text-[0.8125rem] text-fg-3">{t("Canceled before the test finished.")}</p>;
   if (report.error) {
     return (
-      <p role="alert" className="selectable mt-3 text-[0.78125rem] text-warn">
+      <p role="alert" className="selectable mt-3 text-[0.8125rem] text-warn">
         {fromBackend(report.error)}
       </p>
     );
   }
   const grade = report.grade ?? "-";
   return (
-    <div className="mt-4 flex flex-wrap items-start gap-x-8 gap-y-4 border-t border-line pt-4">
-      <div className="flex items-baseline gap-3">
-        <span className={clsx("selectable text-[2.5rem] leading-none font-semibold tracking-[-0.03em]", gradeTone[grade] ?? "text-fg")}>{grade}</span>
-        <span className="selectable text-[0.78125rem] text-fg-2">
-          {report.addedMs !== null && rich("+{added} when busy", { added: <span className="font-mono text-fg tabular">{ms(report.addedMs)}</span> })}
-          {report.rpm !== null && <span className="block text-fg-3">{t("{rpm} round trips a minute", { rpm: num(report.rpm) })}</span>}
-        </span>
-      </div>
-      <dl className="selectable flex gap-6">
+    <div className="mt-6 flex flex-col gap-5">
+      <dl className="selectable flex gap-[34px]">
         {[report.idle, report.download, report.upload].map((phase) => (
           <div key={phase.phase}>
-            <dt className="flex items-center gap-1.5 text-[0.71875rem] text-fg-3">
-              <span className="size-1.5 rounded-full" style={{ background: phaseColor[phase.phase] }} aria-hidden />
+            <dt className="flex items-center gap-1.5 text-[0.8125rem] text-fg-3">
+              <span className="size-2 rounded-full" style={{ background: phaseColor[phase.phase] }} aria-hidden />
               {t(phaseName[phase.phase])}
             </dt>
-            <dd className="mt-0.5 font-mono text-[0.8125rem] text-fg tabular">{phase.medianMs !== null ? ms(phase.medianMs) : "—"}</dd>
-            {phase.mbps !== null && <dd className="font-mono text-[0.71875rem] text-fg-3 tabular">{t("{speed} Mbit/s", { speed: num(phase.mbps) })}</dd>}
+            <dd className="mt-0.5 text-[1.0625rem] leading-6 font-semibold tabular">{phase.medianMs !== null ? ms(phase.medianMs) : "—"}</dd>
+            {phase.mbps !== null && <dd className="text-[0.75rem] text-fg-3 tabular">{t("{speed} Mbit/s", { speed: num(phase.mbps) })}</dd>}
           </div>
         ))}
       </dl>
-      <p className="basis-full text-[0.78125rem] leading-relaxed text-fg-2">
+      <p className="max-w-[72ch] text-[0.8125rem] leading-relaxed text-fg-2">
         {advice(grade)}
         {route !== "Direct" &&
           " " + t("Measured through {route}, which adds its own tunnel; turn it off to see your line itself.", { route: routeWord(route) })}

@@ -39,6 +39,9 @@ pub enum Outcome {
     Opened,
     /// Was open and has been started again through the route.
     Restarted,
+    /// Was open through a route that has gone, and has been started again
+    /// with none.
+    RestartedDirectly,
     /// Already open through the route: nothing to do.
     AlreadyRouted,
     /// Open without the route; starting it again would put it on the route.
@@ -581,29 +584,28 @@ fn direct(app: &Path) -> Launch {
     }
 }
 
-/// Quits each app that still runs pointed at its `url`, a proxy that has
-/// gone, and opens it again with no proxy, so it connects again. An app that
-/// no longer runs that way is left out.
-pub fn restart_direct(apps: &[(String, PathBuf, String)]) -> Vec<Launched> {
-    apps.iter()
-        .filter_map(|(name, path, url)| {
-            let start = copy_to_start(path);
-            if !routed(&start, url) {
-                return None;
-            }
-            let restarted = quit(&start).and_then(|()| spawn(&direct(&start)));
-            Some(Launched {
-                name: name.clone(),
-                ok: restarted.is_ok(),
-                outcome: if restarted.is_ok() {
-                    Outcome::Restarted
-                } else {
-                    Outcome::Failed
-                },
-                message: restarted.err().unwrap_or_default(),
-            })
-        })
-        .collect()
+/// Quits the app at `path` if it still runs pointed at `url`, a proxy that
+/// has gone, and opens it again: through the proxy at `now`, or with none.
+/// An app that no longer runs that way is left alone.
+pub fn restart(name: &str, path: &Path, url: &str, now: Option<&str>) -> Option<Launched> {
+    let start = copy_to_start(path);
+    if !routed(&start, url) {
+        return None;
+    }
+    if let Some(now) = now {
+        return Some(launch(name, path, now, true));
+    }
+    let restarted = quit(&start).and_then(|()| spawn(&direct(&start)));
+    Some(Launched {
+        name: name.to_owned(),
+        ok: restarted.is_ok(),
+        outcome: if restarted.is_ok() {
+            Outcome::RestartedDirectly
+        } else {
+            Outcome::Failed
+        },
+        message: restarted.err().unwrap_or_default(),
+    })
 }
 
 /// How long an app gets to quit before it is reported as still open.
@@ -762,45 +764,41 @@ fn installed_version(app: &Path) -> Option<Vec<u64>> {
         .collect()
 }
 
-/// Starts each app through `url`. One already open through `url` is left as
-/// it is; one open some other way is started again when `restart` is set,
-/// else reported.
-pub fn launch_all(apps: &[(String, PathBuf)], url: &str, restart: bool) -> Vec<Launched> {
-    apps.iter()
-        .map(|(name, path)| {
-            // The copy that runs: an updated one may sit elsewhere.
-            let start = copy_to_start(path);
-            let (outcome, message) = if !start.exists() {
-                (Outcome::Missing, String::new())
-            } else if routed(&start, url) {
-                (Outcome::AlreadyRouted, String::new())
-            } else if running(&start) && !restart {
-                (Outcome::OpenElsewhere, String::new())
-            } else {
-                let again = running(&start);
-                let opened = quit_if(again, &start).and_then(|()| spawn(&command(&start, url)));
-                // Started from where it is installed, for want of a known
-                // copy: It may yet hand over to one.
-                if opened.is_ok() && start == *path && updates_itself(path) {
-                    follow_handover(path.clone(), url.to_owned());
-                }
-                match opened {
-                    Ok(()) if again => (Outcome::Restarted, String::new()),
-                    Ok(()) => (Outcome::Opened, String::new()),
-                    Err(error) => (Outcome::Failed, error),
-                }
-            };
-            Launched {
-                name: name.clone(),
-                ok: matches!(
-                    outcome,
-                    Outcome::Opened | Outcome::Restarted | Outcome::AlreadyRouted
-                ),
-                outcome,
-                message,
-            }
-        })
-        .collect()
+/// Starts the app at `path` through `url`. One already open through `url` is
+/// left as it is; one open some other way is started again when `restart` is
+/// set, else reported.
+pub fn launch(name: &str, path: &Path, url: &str, restart: bool) -> Launched {
+    // The copy that runs: an updated one may sit elsewhere.
+    let start = copy_to_start(path);
+    let (outcome, message) = if !start.exists() {
+        (Outcome::Missing, String::new())
+    } else if routed(&start, url) {
+        (Outcome::AlreadyRouted, String::new())
+    } else if running(&start) && !restart {
+        (Outcome::OpenElsewhere, String::new())
+    } else {
+        let again = running(&start);
+        let opened = quit_if(again, &start).and_then(|()| spawn(&command(&start, url)));
+        // Started from where it is installed, for want of a known copy: It
+        // may yet hand over to one.
+        if opened.is_ok() && start == path && updates_itself(path) {
+            follow_handover(path.to_owned(), url.to_owned());
+        }
+        match opened {
+            Ok(()) if again => (Outcome::Restarted, String::new()),
+            Ok(()) => (Outcome::Opened, String::new()),
+            Err(error) => (Outcome::Failed, error),
+        }
+    };
+    Launched {
+        name: name.to_owned(),
+        ok: matches!(
+            outcome,
+            Outcome::Opened | Outcome::Restarted | Outcome::AlreadyRouted
+        ),
+        outcome,
+        message,
+    }
 }
 
 fn quit_if(open: bool, app: &Path) -> Result<(), String> {
@@ -865,12 +863,8 @@ mod tests {
             assert_eq!(launch.args, ["-a", "/Applications/Discord.app"]);
         }
         // An app that doesn't run through the proxy isn't touched.
-        let gone = (
-            "Nowhere".to_owned(),
-            PathBuf::from("/nonexistent/Nowhere.app"),
-            "http://127.0.0.1:9".to_owned(),
-        );
-        assert!(restart_direct(&[gone]).is_empty());
+        let gone = Path::new("/nonexistent/Nowhere.app");
+        assert!(restart("Nowhere", gone, "http://127.0.0.1:9", None).is_none());
     }
 
     #[cfg(target_os = "macos")]
@@ -1186,12 +1180,10 @@ mod tests {
 
     #[test]
     fn a_missing_app_is_reported_not_started() {
-        let launched = launch_all(
-            &[("Gone".into(), PathBuf::from("/nonexistent/Gone.app"))],
-            "http://127.0.0.1:1",
-            true,
-        );
-        assert!(!launched[0].ok);
-        assert_eq!(launched[0].outcome, Outcome::Missing);
+        let gone = Path::new("/nonexistent/Gone.app");
+        let url = "http://127.0.0.1:1";
+        let launched = launch("Gone", gone, url, true);
+        assert!(!launched.ok);
+        assert_eq!(launched.outcome, Outcome::Missing);
     }
 }

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { CircleCheck, CircleDashed, Laptop, Route as RouteIcon } from "lucide-react";
+import { CircleCheck, CircleDashed, Laptop } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button, CopyButton, CopyReport, Mono } from "../../components/ui";
 import { ms, num } from "../../format";
@@ -25,7 +25,6 @@ export function RouteTest({ backend, host, route }: { backend: Backend; host: st
 
   return (
     <TestRow
-      icon={RouteIcon}
       title={t("Route")}
       hint={
         active === "load"
@@ -46,7 +45,7 @@ export function RouteTest({ backend, host, route }: { backend: Backend; host: st
       }
     >
       {failure && (
-        <p role="alert" className="selectable mt-4 font-mono text-[0.75rem] text-bad">
+        <p role="alert" className="selectable mt-4 tabular text-[0.75rem] text-bad">
           {fromBackend(failure)}
         </p>
       )}
@@ -62,9 +61,9 @@ export function RouteTest({ backend, host, route }: { backend: Backend; host: st
             </AnimatePresence>
             {tracing && (
               <li className="relative flex h-9 items-center gap-3 pl-1">
-                <span className="w-6 text-right font-mono text-[0.6875rem] text-fg-3 tabular">{hops.length + 1}</span>
+                <span className="w-6 text-right text-[0.6875rem] text-fg-3 tabular">{hops.length + 1}</span>
                 <Rail />
-                <span className="h-2 w-28 animate-pulse rounded bg-bg-3" />
+                <span className="h-2 w-28 rounded bg-bg-3" />
                 <span className="sr-only" role="status">
                   {t("Tracing")}
                 </span>
@@ -140,7 +139,7 @@ function HopRow({ hop, slowest, delayStarts, target }: { hop: Hop; slowest: numb
       transition={{ duration: 0.2, ease: EASE }}
       className="group relative flex h-9 items-center gap-3 rounded-md pl-1 hover:bg-bg-2"
     >
-      <span className="w-6 text-right font-mono text-[0.6875rem] text-fg-3 tabular">{hop.ttl}</span>
+      <span className="w-6 text-right text-[0.6875rem] text-fg-3 tabular">{hop.ttl}</span>
       <span className="relative flex w-3 shrink-0 justify-center self-stretch" aria-hidden>
         <span className="absolute inset-y-0 w-px bg-line-2" />
         <span
@@ -152,7 +151,7 @@ function HopRow({ hop, slowest, delayStarts, target }: { hop: Hop; slowest: numb
       </span>
       <span className="flex w-44 shrink-0 items-center gap-1">
         {silent ? (
-          <span className="text-[0.78125rem] text-fg-3">{t("No answer")}</span>
+          <span className="text-[0.8125rem] text-fg-3">{t("No answer")}</span>
         ) : (
           <>
             <Mono className="truncate text-fg">{hop.address}</Mono>
@@ -170,14 +169,14 @@ function HopRow({ hop, slowest, delayStarts, target }: { hop: Hop; slowest: numb
           />
         )}
       </span>
-      <span className="selectable flex w-40 shrink-0 justify-end gap-2 font-mono text-[0.71875rem] text-fg-3 tabular">
+      <span className="selectable flex w-40 shrink-0 justify-end gap-2 text-[0.75rem] text-fg-3 tabular">
         {hop.samplesMs.map((sample, index) => (
           <span key={index} className={clsx("w-11 text-right", sample === null && "opacity-60")}>
             {sample === null ? "*" : num(sample, 1)}
           </span>
         ))}
       </span>
-      <span className={clsx("selectable w-16 shrink-0 pr-2 text-right font-mono text-[0.75rem] tabular", delayStarts ? "text-warn" : "text-fg")}>
+      <span className={clsx("selectable w-16 shrink-0 pr-2 text-right  text-[0.75rem] tabular", delayStarts ? "text-warn" : "text-fg")}>
         {avg === null ? "—" : ms(avg)}
       </span>
       {delayStarts && <span className="sr-only">{t("Delay starts here")}</span>}
@@ -191,7 +190,7 @@ function Verdict({ report, route, delayFound }: { report: TraceReport; route: st
     <p
       role="status"
       className={clsx(
-        "selectable mt-4 rounded-lg px-3 py-2.5 text-[0.78125rem]",
+        "selectable mt-4 rounded-lg px-3 py-2.5 text-[0.8125rem]",
         tone === "ok" ? "bg-ok/8 text-ok" : tone === "warn" ? "bg-warn/8 text-warn" : "bg-bg-2 text-fg-2",
       )}
     >

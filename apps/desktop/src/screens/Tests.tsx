@@ -1,5 +1,5 @@
 import { Segmented } from "../components/controls";
-import { PageHeader } from "../components/ui";
+import { Page } from "../components/ui";
 import { t } from "../i18n";
 import { useKept } from "../kept";
 import type { Backend } from "../types";
@@ -13,9 +13,8 @@ type Tab = "connection" | "site" | "load";
 export function Tests({ backend, route, sites }: { backend: Backend; route: string; sites: string[] }) {
   const [tab, setTab] = useKept<Tab>("tests.tab", "connection");
   return (
-    <div className="px-6 pt-5 pb-8">
-      <PageHeader title={t("Tests")} description={t("Look at your connection, a site, or the line itself up close. Nothing here changes a setting.")} />
-      <div className="mb-6 flex">
+    <Page title={t("Tests")}>
+      <div className="mb-8 flex justify-center">
         <Segmented<Tab>
           label={t("What to test")}
           value={tab}
@@ -34,6 +33,6 @@ export function Tests({ backend, route, sites }: { backend: Backend; route: stri
       ) : (
         <LoadTest backend={backend} route={route} />
       )}
-    </div>
+    </Page>
   );
 }

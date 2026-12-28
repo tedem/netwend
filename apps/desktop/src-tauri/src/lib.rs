@@ -2,7 +2,9 @@ mod apps;
 mod backend;
 mod cancel;
 mod check;
+mod icons;
 mod login_item;
+mod pulse;
 mod release;
 mod settings;
 mod tray;
@@ -14,6 +16,7 @@ use netwend_core::encrypted_dns::{self, EncryptedDnsState};
 use netwend_core::loaded;
 use netwend_core::netinfo;
 use settings::{OnClose, Settings, SettingsStore};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
@@ -76,6 +79,15 @@ fn installed_apps(backend: State<'_, Backend>) -> Vec<apps::InstalledApp> {
     backend.installed_apps()
 }
 
+/// The app's own icon as its maker saved it, a PNG or an ICO; empty when it
+/// has none. Raw bytes, which reach the window without a detour through JSON.
+#[tauri::command(async)]
+fn app_icon(path: PathBuf) -> tauri::ipc::Response {
+    // An updated app may live beside the copy that was chosen.
+    let icon = icons::of(&path).or_else(|| icons::of(&apps::copy_to_start(&path)));
+    tauri::ipc::Response::new(icon.unwrap_or_default())
+}
+
 #[tauri::command(async)]
 fn set_apps(backend: State<'_, Backend>, apps: Vec<String>) -> CommandResult {
     backend.set_apps(&apps)
@@ -88,13 +100,14 @@ fn start_apps(backend: State<'_, Backend>, route: netwend_core::Route) -> Comman
     Ok(snapshot)
 }
 
-// Checks each app's process first.
+// Checks the app's process first.
 #[tauri::command(async)]
-fn launch_apps(
+fn launch_app(
     backend: State<'_, Backend>,
-    restart: Option<bool>,
-) -> Result<Vec<apps::Launched>, CommandError> {
-    backend.launch_apps(restart.unwrap_or(false))
+    executable: PathBuf,
+    restart: bool,
+) -> Result<apps::Launched, CommandError> {
+    backend.launch_app(&executable, restart)
 }
 
 // Reads the running processes.
@@ -105,14 +118,21 @@ fn apps_left_behind(backend: State<'_, Backend>) -> Vec<String> {
 
 // Waits for each app to quit.
 #[tauri::command(async)]
-fn restart_apps_directly(backend: State<'_, Backend>) -> Vec<apps::Launched> {
-    backend.restart_apps_directly()
+fn restart_apps_left_behind(backend: State<'_, Backend>) -> Vec<apps::Launched> {
+    backend.restart_apps_left_behind()
 }
 
 // Real requests can take seconds each. `sites` are the ones the user added.
 #[tauri::command(async)]
 fn check_connection(backend: State<'_, Backend>, sites: Vec<String>) -> check::ConnectionCheck {
     backend.check_connection(&sites)
+}
+
+/// How long the wider internet takes to answer right now, directly and
+/// through Netwend.
+#[tauri::command(async)]
+fn pulse(backend: State<'_, Backend>, pulse: State<'_, pulse::Pulse>) -> pulse::Beats {
+    backend.pulse(&pulse)
 }
 
 // Network tests block while they wait, so they run off the main thread.
@@ -374,7 +394,7 @@ fn quit(app: tauri::AppHandle, backend: State<'_, Backend>, restart: bool) {
     if restart {
         // Stopping first notes which apps the route leaves behind.
         let _ = backend.stop();
-        backend.restart_apps_directly();
+        backend.restart_apps_left_behind();
     }
     QUIT_ANSWERED.store(true, Ordering::SeqCst);
     app.exit(0);
@@ -568,6 +588,7 @@ pub fn run() {
         }))
         .manage(backend)
         .manage(cancel::Runs::default())
+        .manage(pulse::Pulse::default())
         .manage(preferences)
         .invoke_handler(tauri::generate_handler![
             snapshot,
@@ -576,12 +597,14 @@ pub fn run() {
             stored_data,
             remove_data,
             check_connection,
+            pulse,
             installed_apps,
+            app_icon,
             set_apps,
             start_apps,
-            launch_apps,
+            launch_app,
             apps_left_behind,
-            restart_apps_directly,
+            restart_apps_left_behind,
             test_latency,
             lookup_dns,
             probe,

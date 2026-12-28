@@ -36,6 +36,9 @@ export function useKept<T>(key: string, initial: T): [T, (next: T | ((previous: 
   return [value, set];
 }
 
+/** Keeps `value` under `key` from outside the screen that uses it, as when another screen opens it on something. */
+export const keep: (key: string, value: unknown) => void = write;
+
 /** Forgets everything kept, as after Netwend's files were removed. */
 export function forgetKept() {
   const keys = [...values.keys()];

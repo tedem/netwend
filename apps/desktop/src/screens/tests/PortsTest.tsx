@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { DoorOpen, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api";
 import { ms } from "../../format";
@@ -75,7 +75,6 @@ export function PortsTest({ backend, host }: { backend: Backend; host: string })
 
   return (
     <TestRow
-      icon={DoorOpen}
       title={t("Open ports")}
       hint={t(
         "Opens a TCP connection to each port and closes it at once. \"No answer\" usually means a firewall drops the attempt; UDP ports, which voice and many games use, can't be checked this way.",
@@ -93,13 +92,13 @@ export function PortsTest({ backend, host }: { backend: Backend; host: string })
               aria-pressed={on}
               onClick={() => toggle(port)}
               className={clsx(
-                "flex h-6 items-center gap-1.5 rounded-md px-2 text-[0.71875rem] transition-colors",
+                "flex h-6 items-center gap-1.5 rounded-md px-2 text-[0.75rem] transition-colors",
                 on
                   ? "bg-accent/14 text-fg shadow-[inset_0_0_0_1px_var(--color-focus)]"
-                  : "bg-bg-0 text-fg-2 shadow-[inset_0_0_0_1px_var(--color-line)] hover:text-fg",
+                  : "bg-fill text-fg-2 hover:text-fg",
               )}
             >
-              <span className="font-mono tabular">{port}</span>
+              <span className="tabular">{port}</span>
               {portName(port) && <span className={on ? "text-fg-2" : "text-fg-3"}>{portName(port)}</span>}
               {on && !portName(port) && <X className="size-3" aria-label={t("Remove")} />}
             </button>
@@ -112,7 +111,7 @@ export function PortsTest({ backend, host }: { backend: Backend; host: string })
             placeholder={t("Port")}
             aria-label={t("Another port")}
             inputMode="numeric"
-            className="h-6 w-32 rounded-l-md bg-bg-0 px-2 font-mono text-[0.71875rem] text-fg shadow-[inset_0_0_0_1px_var(--color-line)] outline-none placeholder:text-fg-3 focus:shadow-[inset_0_0_0_1px_var(--color-focus)]"
+            className="h-6 w-32 rounded-l-md bg-fill px-2 tabular text-[0.75rem] text-fg outline-none placeholder:text-fg-3 focus:shadow-[0_0_0_3px_var(--color-focus)]"
           />
           <button
             type="submit"
@@ -132,19 +131,19 @@ export function PortsTest({ backend, host }: { backend: Backend; host: string })
       )}
 
       {results && (
-        <ul aria-label={t("Ports on {host}", { host: checkedHost })} className="mt-3 ml-7 overflow-hidden rounded-lg bg-bg-0 shadow-[inset_0_0_0_1px_var(--color-line)]">
+        <ul aria-label={t("Ports on {host}", { host: checkedHost })} className="mt-3 ml-7 overflow-hidden rounded-lg bg-bg-2">
           {results.map((result) => (
             <li key={result.port} className="flex h-9 items-center gap-3 border-b border-line px-4 last:border-b-0">
               <span
                 className={clsx("size-1.5 rounded-full", result.open ? "bg-ok shadow-[0_0_8px_var(--color-ok)]" : "bg-fg-3/50")}
                 aria-hidden
               />
-              <span className="selectable w-14 font-mono text-[0.78125rem] text-fg tabular">{result.port}</span>
-              <span className="flex-1 text-[0.78125rem] text-fg-3">{portName(result.port) ?? ""}</span>
-              <span className={clsx("text-[0.78125rem]", result.open ? "text-ok" : "text-fg-3")}>
+              <span className="selectable w-14 text-[0.8125rem] text-fg tabular">{result.port}</span>
+              <span className="flex-1 text-[0.8125rem] text-fg-3">{portName(result.port) ?? ""}</span>
+              <span className={clsx("text-[0.8125rem]", result.open ? "text-ok" : "text-fg-3")}>
                 {result.open ? t("Open") : result.error === "No answer in time" ? t("No answer") : t("Closed")}
               </span>
-              <span className="selectable w-16 text-right font-mono text-[0.75rem] text-fg-2 tabular">
+              <span className="selectable w-16 text-right text-[0.75rem] text-fg-2 tabular">
                 {result.ms !== null ? ms(result.ms) : "—"}
               </span>
             </li>

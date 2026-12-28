@@ -8,11 +8,17 @@ import type { Backend, ConnectionCheck } from "../types";
 const CHECK_MS = 30_000;
 // Coming back to the window checks again, unless the last check is this fresh.
 const FRESH_MS = 10_000;
-// How many checks the sparklines remember, this session only.
-const HISTORY = 24;
+// How many checks the charts remember, this session only.
+export const HISTORY = 24;
 
-/** Latency per checked service, oldest first; `null` is a failed check. */
-export type History = Record<string, (number | null)[]>;
+/** One check of a service: when, and how long the answer took; `null` is a failed one. */
+export interface Checked {
+  at: number;
+  ms: number | null;
+}
+
+/** The last checks of each service, oldest first. */
+export type History = Record<string, Checked[]>;
 
 /**
  * Checks the connection now and then, and on demand. Only the newest check
@@ -43,7 +49,7 @@ export function useConnectionCheck(backend: Backend | null, sites: string[], wat
       setHistory((previous) => {
         const next: History = { ...previous };
         for (const target of result.targets) {
-          next[target.name] = [...(previous[target.name] ?? []), target.ok ? target.ms : null].slice(-HISTORY);
+          next[target.name] = [...(previous[target.name] ?? []), { at: result.checkedAt, ms: target.ok ? target.ms : null }].slice(-HISTORY);
         }
         return next;
       });

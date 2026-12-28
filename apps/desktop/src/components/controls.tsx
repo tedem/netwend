@@ -6,20 +6,24 @@ import { percent } from "../format";
 import { t } from "../i18n";
 import { radioKeys } from "./ui";
 
+/** The raised piece under the chosen segment. */
+const RAISED = "absolute inset-0 rounded-full bg-raised shadow-[0_1px_3px_rgb(0_0_0/0.18)]";
+
 /** A group of settings on one surface, with a line between them. */
 export function Panel({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-xl bg-bg-1 px-4 shadow-[inset_0_0_0_1px_var(--color-line)] [&>*+*]:border-t [&>*+*]:border-line">
+    <div className="card px-5 [&>*+*]:border-t [&>*+*]:border-line">
       {children}
     </div>
   );
 }
 
+/** A setting: what it is, and its control. */
 export function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-14 items-center gap-6 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="text-[0.8125rem] text-fg">{label}</p>
+    <div className="flex min-h-14 items-center gap-3.5 py-3">
+      <div className="min-w-0 flex-1 pr-3">
+        <p className="text-[0.875rem] text-fg">{label}</p>
         {hint && <p className="mt-0.5 text-[0.75rem] text-fg-3">{hint}</p>}
       </div>
       {children}
@@ -27,6 +31,7 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
   );
 }
 
+/** A few choices side by side. */
 export function Segmented<T extends string>({
   label,
   value,
@@ -40,7 +45,7 @@ export function Segmented<T extends string>({
 }) {
   const id = useId();
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="flex shrink-0 rounded-lg bg-bg-2 p-0.5 shadow-[inset_0_0_0_1px_var(--color-line)]">
+    <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="flex shrink-0 rounded-full bg-fill p-[3px]">
       {options.map(({ value: option, label: text, icon: Icon }) => {
         const on = option === value;
         return (
@@ -52,14 +57,14 @@ export function Segmented<T extends string>({
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(option)}
             className={clsx(
-              "relative flex h-7 items-center gap-1.5 rounded-md px-3 text-[0.78125rem] transition-colors",
-              on ? "text-fg" : "text-fg-2 hover:text-fg",
+              "relative flex h-7 items-center gap-1.5 rounded-full px-3.5 text-[0.8125rem] transition-colors",
+              on ? "font-medium text-fg" : "text-fg-2 hover:text-fg",
             )}
           >
             {on && (
               <motion.span
                 layoutId={`segment-${id}`}
-                className="absolute inset-0 rounded-md bg-bg-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]"
+                className={RAISED}
                 transition={{ type: "spring", stiffness: 520, damping: 42 }}
               />
             )}
@@ -107,7 +112,7 @@ export function Choices<T extends string>({
               {on && <span className="size-1.5 rounded-full bg-on-accent" />}
             </span>
             <span>
-              <span className={clsx("block text-[0.8125rem]", on ? "text-fg" : "text-fg-2")}>{option.label}</span>
+              <span className={clsx("block text-[0.875rem]", on ? "text-fg" : "text-fg-2")}>{option.label}</span>
               <span className="block text-[0.75rem] text-fg-3">{option.hint}</span>
             </span>
           </button>
@@ -139,17 +144,17 @@ export function Strength({ value, onChange }: { value: number; onChange(value: n
           style={{ "--fill": `${at(current)}%` } as CSSProperties}
         />
         {/* Notches sit under the track, inset by half the thumb so they line up with its stops. */}
-        <div className="pointer-events-none absolute inset-x-2 top-1/2 h-0" aria-hidden>
+        <div className="pointer-events-none absolute inset-x-3 top-1/2 h-0" aria-hidden>
           {STEPS.map((step) => (
             <span
               key={step}
-              className={clsx("absolute top-[5px] h-1.5 w-px -translate-x-1/2", step <= current ? "bg-accent" : "bg-fg-3/50")}
+              className={clsx("absolute top-[6px] h-1.5 w-px -translate-x-1/2", step <= current ? "bg-accent" : "bg-fg-3/50")}
               style={{ left: `${at(step)}%` }}
             />
           ))}
         </div>
       </div>
-      <div className="relative mx-2 mt-1.5 h-3.5" aria-hidden>
+      <div className="relative mx-3 mt-1.5 h-3.5" aria-hidden>
         {STEPS.map((step) => (
           <button
             key={step}
@@ -157,7 +162,7 @@ export function Strength({ value, onChange }: { value: number; onChange(value: n
             tabIndex={-1}
             onClick={() => onChange(step)}
             className={clsx(
-              "absolute -translate-x-1/2 font-mono text-[0.65625rem] leading-none tabular transition-colors",
+              "absolute -translate-x-1/2  text-[0.6875rem] leading-none tabular transition-colors",
               step === current ? "text-fg" : "text-fg-3 hover:text-fg-2",
             )}
             style={{ left: `${at(step)}%` }}
@@ -180,13 +185,14 @@ export function Switch({ checked, disabled, onChange, label }: { checked: boolea
       disabled={disabled}
       onClick={onChange}
       className={clsx(
-        "relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors disabled:opacity-50",
-        checked ? "bg-accent" : "bg-bg-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]",
+        "relative h-[22px] w-[42px] shrink-0 rounded-full transition-colors disabled:opacity-50",
+        checked ? "bg-on" : "bg-fill-hi",
       )}
     >
       <motion.span
-        className="absolute top-[3px] left-[3px] size-4 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.3)]"
-        animate={{ x: checked ? 16 : 0 }}
+        className="absolute top-[2px] left-[2px] h-[18px] w-6 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.28)]"
+        animate={{ x: checked ? 14 : 0 }}
+        whileTap={{ scale: 1.12 }}
         transition={{ type: "spring", stiffness: 600, damping: 36 }}
       />
     </button>

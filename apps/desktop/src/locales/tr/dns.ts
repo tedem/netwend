@@ -11,8 +11,6 @@ export const dns: Record<string, string> = {
     "{resolver} ({address}): medyan {median}, {asked} sorgudan {answered} tanesi yanıtlandı",
 
   // screens/Dns.tsx
-  "Choose the DNS servers this computer uses, and compare how resolvers answer.":
-    "Bu bilgisayarın kullandığı DNS sunucularını seçin ve çözümleyicilerin nasıl yanıt verdiğini karşılaştırın.",
   "Comparison": "Karşılaştırma",
   "Comparing": "Karşılaştırılıyor",
   "Compare again": "Yeniden karşılaştır",

@@ -71,7 +71,7 @@ pub async fn install(app: AppHandle) -> Result<(), String> {
 fn leave_route(app: &AppHandle) {
     let backend = app.state::<Backend>();
     let _ = backend.stop();
-    backend.restart_apps_directly();
+    backend.restart_apps_left_behind();
 }
 
 fn percent(received: u64, total: Option<u64>) -> Option<u8> {

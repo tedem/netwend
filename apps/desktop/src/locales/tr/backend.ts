@@ -22,6 +22,7 @@ export const backend: Record<string, string> = {
   "Blocks ads and trackers for every app.": "Tüm uygulamalar için reklamları ve izleyicileri engeller.",
   "Canceled": "İptal edildi",
   "Choose at least one app": "En az bir uygulama seçin",
+  "This app isn't one of the chosen apps": "Bu uygulama seçili uygulamalardan biri değil",
   "Not installed": "Kurulu değil",
   "This build of Netwend has no Netwend Tunnel": "Netwend'in bu sürümünde Netwend Tüneli yok",
   "Start a profile first": "Önce bir profil başlatın",

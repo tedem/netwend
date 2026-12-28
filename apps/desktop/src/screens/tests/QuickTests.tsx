@@ -1,5 +1,4 @@
 import clsx from "clsx";
-import { Gauge, Search, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { errorMessage } from "../../api";
@@ -15,7 +14,6 @@ export function LatencyTest({ backend, host }: { backend: Backend; host: string 
   return (
     <QuickTest
       id="latency"
-      icon={Gauge}
       title={t("Connection time")}
       hint={t("Opens a TCP connection to port 443 five times and times each. This is setup time, not ping.")}
       action={t("Test")}
@@ -30,7 +28,6 @@ export function LookupTest({ backend, host }: { backend: Backend; host: string }
   return (
     <QuickTest
       id="lookup"
-      icon={Search}
       title={t("DNS lookup")}
       hint={t("Asks this computer's resolver. A cached answer comes back fast; it shows that the name resolves.")}
       action={t("Look up")}
@@ -44,7 +41,6 @@ export function LookupTest({ backend, host }: { backend: Backend; host: string }
 /** A test that answers in one go. What it found stays while the app is open, under `id`. */
 function QuickTest<Report extends { host: string }>({
   id,
-  icon,
   title,
   hint,
   action,
@@ -53,7 +49,6 @@ function QuickTest<Report extends { host: string }>({
   render,
 }: {
   id: string;
-  icon: LucideIcon;
   title: string;
   hint: string;
   action: string;
@@ -80,13 +75,12 @@ function QuickTest<Report extends { host: string }>({
 
   return (
     <TestRow
-      icon={icon}
       title={title}
       hint={hint}
       ran={report?.host}
       action={<RunButton busy={busy} disabled={!host} label={action} onClick={() => void start()} />}
     >
-      <div aria-live="polite" className="pl-7 empty:hidden">
+      <div aria-live="polite" className="pl-11 empty:hidden">
         {failure && <p className="selectable mt-3 text-[0.75rem] text-bad">{fromBackend(failure)}</p>}
         {report && <div className="mt-3">{render(report)}</div>}
       </div>
@@ -118,12 +112,12 @@ function LatencyResult({ report }: { report: LatencyReport }) {
   return (
     <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
       <div>
-        <p className="selectable font-mono text-[1.375rem] leading-none tracking-[-0.02em] tabular">{ms(stats.avgMs, 1)}</p>
-        <p className="mt-1.5 text-[0.71875rem] text-fg-3">
+        <p className="selectable text-[1.375rem] leading-none tabular">{ms(stats.avgMs, 1)}</p>
+        <p className="mt-1.5 text-[0.75rem] text-fg-3">
           {rich("average, {connected} of {sent} opened to {address}", {
             connected: report.connected,
             sent: report.sent,
-            address: <Mono className="text-[0.71875rem]">{report.address}</Mono>,
+            address: <Mono className="text-[0.75rem]">{report.address}</Mono>,
           })}
         </p>
       </div>
@@ -145,7 +139,7 @@ function LatencyResult({ report }: { report: LatencyReport }) {
           );
         })}
       </ol>
-      <dl className="selectable grid grid-cols-3 gap-x-4 text-[0.71875rem] whitespace-nowrap">
+      <dl className="selectable grid grid-cols-3 gap-x-4 text-[0.75rem] whitespace-nowrap">
         {(
           [
             [t("Fastest"), stats.minMs],
@@ -155,7 +149,7 @@ function LatencyResult({ report }: { report: LatencyReport }) {
         ).map(([term, value]) => (
           <div key={term}>
             <dt className="text-fg-3">{term}</dt>
-            <dd className="font-mono text-fg-2 tabular">{ms(value, 1)}</dd>
+            <dd className="text-fg-2 tabular">{ms(value, 1)}</dd>
           </div>
         ))}
       </dl>
@@ -173,10 +167,10 @@ function DnsResult({ report }: { report: DnsReport }) {
   }
   return (
     <div>
-      <p className="text-[0.71875rem] text-fg-3">
+      <p className="text-[0.75rem] text-fg-3">
         {rich(report.addresses.length === 1 ? "{count} address in {time}" : "{count} addresses in {time}", {
           count: report.addresses.length,
-          time: <span className="font-mono tabular">{ms(report.elapsedMs, 1)}</span>,
+          time: <span className="tabular">{ms(report.elapsedMs, 1)}</span>,
         })}
       </p>
       <ul className="mt-1.5 flex flex-col">

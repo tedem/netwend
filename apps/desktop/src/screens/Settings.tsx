@@ -1,13 +1,15 @@
-import { ExternalLink, Monitor as SystemIcon, Moon, Sun } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
+import { reduceTransparency, transparencyReduced } from "../appearance";
+import { OPEN_COMMANDS } from "../components/Commands";
 import { Choices, Panel, Row, Segmented, Strength, Switch } from "../components/controls";
-import { Button, PageHeader, SectionLabel } from "../components/ui";
+import { Button, Page, SectionLabel } from "../components/ui";
 import { fromBackend, t } from "../i18n";
 import { EASE } from "../motion";
-import { platform } from "../platform";
-import type { AppSettings, Backend, Grain, OnClose, ReleaseInfo, Snapshot, Theme, WarpStatus } from "../types";
+import { platform, shortcut } from "../platform";
+import type { AppSettings, Backend, Grain, OnClose, OpenApp, ReleaseInfo, Snapshot, Theme, WarpStatus } from "../types";
 import { Installation } from "./settings/Installation";
 import { RemoveData } from "./settings/RemoveData";
 import { TunnelSection } from "./settings/TunnelSection";
@@ -65,6 +67,7 @@ export function Settings({
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [solid, setSolid] = useState(transparencyReduced);
   // Netwend Tunnel through the system's proxy settings is on macOS only.
   const withTunnel = platform() === "macos";
   const words = trayWords();
@@ -94,16 +97,8 @@ export function Settings({
   }
 
   return (
-    <div className="flex flex-col gap-7 px-6 pt-5 pb-8">
-      <PageHeader
-        title={t("Settings")}
-        description={
-          withTunnel
-            ? t("How Netwend looks, where Netwend Tunnel goes out, and how it starts and closes.")
-            : t("How Netwend looks, and how it starts and closes.")
-        }
-      />
-
+    <Page title={t("Settings")}>
+      <div className="flex flex-col gap-8">
       <section>
         <SectionLabel>{t("Appearance")}</SectionLabel>
         <Panel>
@@ -113,7 +108,7 @@ export function Settings({
               value={settings.language}
               onChange={(language) => update({ language })}
               options={[
-                { value: "system", label: t("System"), icon: SystemIcon },
+                { value: "system", label: t("System") },
                 { value: "en", label: "English" },
                 { value: "tr", label: "Türkçe" },
               ]}
@@ -125,10 +120,20 @@ export function Settings({
               value={settings.theme}
               onChange={(theme) => update({ theme })}
               options={[
-                { value: "system", label: t("System"), icon: SystemIcon },
-                { value: "light", label: t("Light"), icon: Sun },
-                { value: "dark", label: t("Dark"), icon: Moon },
+                { value: "system", label: t("System") },
+                { value: "light", label: t("Light") },
+                { value: "dark", label: t("Dark") },
               ]}
+            />
+          </Row>
+          <Row label={t("Reduce transparency")} hint={t("Makes menus, notifications, and dialogs solid.")}>
+            <Switch
+              checked={solid}
+              label={t("Reduce transparency")}
+              onChange={() => {
+                reduceTransparency(!solid);
+                setSolid(!solid);
+              }}
             />
           </Row>
           <Row label={t("Texture")} hint={t("A fine grain, like a matte surface.")}>
@@ -138,7 +143,7 @@ export function Settings({
               onChange={(grain) => update({ grain })}
               options={[
                 { value: "window", label: t("Whole window") },
-                { value: "sidebar", label: t("Sidebar only") },
+                { value: "sidebar", label: t("Top bar only") },
                 { value: "off", label: t("Off") },
               ]}
             />
@@ -162,6 +167,22 @@ export function Settings({
       </section>
 
       {withTunnel && <TunnelSection backend={backend} />}
+
+      <section>
+        <SectionLabel>{t("Connecting a single app")}</SectionLabel>
+        <Panel>
+          <Choices<OpenApp>
+            label={t("When you connect with one chosen app")}
+            value={settings.openApp}
+            onChange={(openApp) => update({ openApp })}
+            options={[
+              { value: "ask", label: t("Ask the next time"), hint: t("Netwend asks before it connects, and remembers your answer.") },
+              { value: "open", label: t("Open it"), hint: t("One that is already open without Netwend is offered a restart.") },
+              { value: "never", label: t("Don't open it"), hint: t("You open it from the Connection screen.") },
+            ]}
+          />
+        </Panel>
+      </section>
 
       <section>
         <SectionLabel>{t("Closing the window")}</SectionLabel>
@@ -197,7 +218,7 @@ export function Settings({
         <SectionLabel>{t("About")}</SectionLabel>
         <Panel>
           <Row label={t("Version")} hint={releaseHint(release, checking)}>
-            <span className="selectable shrink-0 font-mono text-[0.78125rem] text-fg-2">v{release?.current ?? "..."}</span>
+            <span className="selectable shrink-0 tabular text-[0.8125rem] text-fg-2">v{release?.current ?? "..."}</span>
             {release?.newer ? (
               <Button variant="primary" onClick={onUpdate}>
                 {t("Update to v{version}", { version: release.latest ?? "" })}
@@ -211,6 +232,12 @@ export function Settings({
           <Row label={t("Look for new versions")} hint={t("Asks GitHub when Netwend opens and every six hours. Nothing about you or this computer is sent.")}>
             <Switch checked={settings.checkUpdates} onChange={() => update({ checkUpdates: !settings.checkUpdates })} label={t("Look for new versions")} />
           </Row>
+          <Row label={t("Commands")} hint={t("Everything Netwend can do, in one list to search.")}>
+            <Button onClick={() => window.dispatchEvent(new Event(OPEN_COMMANDS))}>
+              {t("Search commands")}
+              <kbd className="font-sans text-fg-3">{shortcut("K")}</kbd>
+            </Button>
+          </Row>
           <Row label={t("Made by")} hint="tedem - Medet Erdal">
             <Button onClick={() => void backend.openWebsite().catch(() => undefined)}>
               tedem.dev
@@ -223,7 +250,8 @@ export function Settings({
       <Installation snapshot={snapshot} warp={warp} />
 
       <RemoveData backend={backend} onSnapshot={onSnapshot} onRemoved={onDataRemoved} />
-    </div>
+      </div>
+    </Page>
   );
 }
 

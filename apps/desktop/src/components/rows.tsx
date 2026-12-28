@@ -7,7 +7,7 @@ import { EASE } from "../motion";
 /** A list of rows on one surface, with a line between them. */
 export function Rows({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-lg bg-bg-1 shadow-[inset_0_0_0_1px_var(--color-line)] [&>*+*]:border-t [&>*+*]:border-line">
+    <div className="card overflow-hidden [&>*+*]:border-t [&>*+*]:border-line">
       {children}
     </div>
   );
@@ -25,7 +25,7 @@ export function Disclosure({ summary, className, children }: { summary: ReactNod
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={clsx("h-10 w-full items-center gap-3 px-3 text-left transition-colors hover:bg-bg-2", className)}
+        className={clsx("min-h-12 w-full py-1.5 items-center gap-3 px-5 text-left -outline-offset-3 transition-colors hover:bg-bg-2", className)}
       >
         <ChevronRight className={clsx("size-3.5 shrink-0 text-fg-3 transition-transform duration-200", open && "rotate-90")} aria-hidden />
         {summary}
@@ -37,7 +37,7 @@ export function Disclosure({ summary, className, children }: { summary: ReactNod
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2, ease: EASE }}
-            className="overflow-hidden bg-bg-0/60"
+            className="overflow-hidden bg-bg-2"
           >
             {children}
           </motion.div>

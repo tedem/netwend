@@ -51,7 +51,7 @@ export const shell: Record<string, string> = {
   "Quit without restarting": "Yeniden başlatmadan çık",
   "Restart and quit": "Yeniden başlat ve çık",
 
-  // components/Sidebar.tsx
+  // components/TopBar.tsx
   "Connection": "Bağlantı",
   "Monitor": "İzleme",
   "Tests": "Testler",
@@ -134,7 +134,7 @@ export const shell: Record<string, string> = {
   "Restart": "Yeniden başlat",
   "{name} is no longer where it was": "{name} artık eski yerinde değil",
   "{name} didn't open": "{name} açılmadı",
-  "The apps didn't open": "Uygulamalar açılamadı",
+  "The app didn't open": "Uygulama açılamadı",
   "{name} restarted without Netwend": "{name}, Netwend olmadan yeniden başlatıldı",
   "{name} didn't restart": "{name} yeniden başlatılamadı",
   "{apps} can't connect until restarted": "{apps} yeniden başlatılana kadar bağlanamaz",
@@ -149,7 +149,16 @@ export const shell: Record<string, string> = {
   "It can be installed from here, without downloading Netwend again.": "Netwend'i yeniden indirmeden buradan kurabilirsiniz.",
   "Update": "Güncelle",
 
+  // components/OpenAppDialog.tsx
+  "Open {name} when connected?": "Bağlanınca {name} açılsın mı?",
+  "Netwend can open it for you each time you connect. It remembers your answer, and you can change it in Settings.":
+    "Netwend her bağlandığınızda uygulamayı sizin için açabilir. Yanıtınızı hatırlar, Ayarlar'dan değiştirebilirsiniz.",
+
   // screens/Connection.tsx
+  "Not connected": "Bağlı değil",
+  "Press the button to connect": "Bağlanmak için düğmeye basın",
+  "Press the button to disconnect": "Bağlantıyı kesmek için düğmeye basın",
+  "Your own connection": "Kendi bağlantınız",
   "Browsers and apps": "Tarayıcılar ve uygulamalar",
   "Only the ones you choose": "Yalnızca seçtikleriniz",
   "No tunnel": "Tünelsiz",
@@ -164,8 +173,15 @@ export const shell: Record<string, string> = {
   "Change apps": "Uygulamaları değiştir",
   "Choose apps": "Uygulama seç",
   "How to connect": "Nasıl bağlansın?",
+  "Connect": "Bağlan",
+  "Connect again": "Yeniden bağlan",
+  "Switch to this": "Buna geç",
+  "Disconnect": "Bağlantıyı kes",
 
   // screens/Settings.tsx
+  "Makes menus, notifications, and dialogs solid.": "Menüleri, bildirimleri ve iletişim kutularını opak yapar.",
+  "Top bar only": "Yalnızca üst çubuk",
+  "Everything Netwend can do, in one list to search.": "Netwend'in yapabildiği her şey, arayabileceğiniz tek bir listede.",
   "Keep running in the menu bar": "Menü çubuğunda çalışmaya devam et",
   "Starts in the menu bar, without the window.": "Pencere açılmadan menü çubuğunda başlar.",
   "Open when you log in": "Oturum açtığınızda başlat",
@@ -174,9 +190,6 @@ export const shell: Record<string, string> = {
   "Open when you sign in": "Oturum açtığınızda başlat",
   "Keep running in the system tray": "Sistem tepsisinde çalışmaya devam et",
   "Starts in the system tray, without the window.": "Pencere açılmadan sistem tepsisinde başlar.",
-  "How Netwend looks, where Netwend Tunnel goes out, and how it starts and closes.":
-    "Netwend'in görünümü, Netwend Tüneli'nin nereden çıktığı, açılışı ve kapanışı.",
-  "How Netwend looks, and how it starts and closes.": "Netwend'in görünümü, açılışı ve kapanışı.",
   "Appearance": "Görünüm",
   "Language": "Dil",
   "System uses Turkish when your computer is in Turkish, and English otherwise.":
@@ -186,12 +199,20 @@ export const shell: Record<string, string> = {
   "System follows your computer's light or dark setting as it changes.": "Sistem seçeneği, bilgisayarınızın açık veya koyu ayarını değiştikçe izler.",
   "Light": "Açık",
   "Dark": "Koyu",
+  "Reduce transparency": "Saydamlığı azalt",
   "Texture": "Doku",
   "A fine grain, like a matte surface.": "Mat bir yüzeydeki gibi ince bir pürüz.",
   "Whole window": "Tüm pencere",
-  "Sidebar only": "Yalnızca kenar çubuğu",
   "Off": "Kapalı",
   "From barely there to clearly grainy.": "Belli belirsizden belirgine.",
+  "Connecting a single app": "Tek uygulamayla bağlanma",
+  "When you connect with one chosen app": "Tek seçili uygulamayla bağlandığınızda",
+  "Ask the next time": "Bir sonraki seferde sor",
+  "Netwend asks before it connects, and remembers your answer.": "Netwend bağlanmadan önce sorar ve yanıtınızı hatırlar.",
+  "Open it": "Uygulama açılsın",
+  "One that is already open without Netwend is offered a restart.": "Netwend olmadan zaten açıksa yeniden başlatma seçeneği çıkar.",
+  "Don't open it": "Uygulama açılmasın",
+  "You open it from the Connection screen.": "Uygulamayı Bağlantı ekranından siz açarsınız.",
   "Closing the window": "Pencereyi kapatma",
   "When you close the window": "Pencereyi kapattığınızda",
   "Ask each time": "Her seferinde sor",
@@ -219,18 +240,20 @@ export const shell: Record<string, string> = {
   "Choose one or more, such as Google Chrome.": "Google Chrome gibi bir ya da daha fazla uygulama seçin.",
   "Save": "Kaydet",
 
-  // screens/connection/Header.tsx
-  "Connect": "Bağlan",
-  "Connect again": "Yeniden bağlan",
-  "Switch to this": "Buna geç",
-  "Disconnect": "Bağlantıyı kes",
-  "Open apps": "Uygulamaları aç",
+  // screens/connection/Launcher.tsx
+  "Open an app": "Uygulama aç",
+  "Open {name}": "{name} uygulamasını aç",
+  "An app goes through Netwend when you open it here.": "Uygulama, buradan açtığınızda Netwend'den geçer.",
 
-  // screens/connection/Question.tsx
-  "(on now)": "(şu an açık)",
+  // screens/connection/Picker.tsx
+  "On now": "Şu an açık",
 
-  // screens/connection/Reach.tsx
-  "Status": "Durum",
+  // screens/connection/Sites.tsx
+  "Answers": "Yanıt veriyor",
+  "Such as example.com": "Örneğin example.com",
+  "Examples": "Örnekler",
+  "Add {host}": "{host} ekle",
+  "Netwend checks whether it answers, and how fast.": "Netwend yanıt verip vermediğine ve ne kadar hızlı yanıt verdiğine bakar.",
   "Choose Netwend Tunnel": "Netwend Tüneli'ni seç",
   "Internet": "İnternet",
   "No answer": "Yanıt yok",
@@ -240,14 +263,10 @@ export const shell: Record<string, string> = {
   "Directly": "Doğrudan",
   "Result": "Sonuç",
   "HTTPS answered": "HTTPS yanıt verdi",
-  "Checked": "Kontrol zamanı",
+  "Typical": "Olağan",
   "Checking": "Kontrol ediliyor",
-  "Add a site to check, such as example.com": "Kontrol edilecek site ekleyin, örneğin example.com",
   "Add a site": "Site ekle",
   "That isn't a site's address. Write it as in example.com.": "Bu bir site adresi değil. Şöyle yazın: example.com.",
-  "just now": "az önce",
-  "{count}s ago": "{count} sn önce",
-  "{count}m ago": "{count} dk önce",
 
   // screens/settings/Installation.tsx
   "This installation": "Bu kurulum",
@@ -331,4 +350,16 @@ export const shell: Record<string, string> = {
   "Connected": "Bağlı",
   "Every app connects directly.": "Tüm uygulamalar doğrudan bağlanıyor.",
   "Netwend is off": "Netwend kapalı",
+
+  // components/Commands.tsx and the commands in App.tsx
+  "Trace a route": "Rotayı izle",
+  "Search commands": "Komut ara",
+  "Commands": "Komutlar",
+  "What do you want to do?": "Ne yapmak istiyorsunuz?",
+  "Nothing matches.": "Eşleşen komut yok.",
+  "Pause measuring": "Ölçümü duraklat",
+  "Start measuring": "Ölçümü başlat",
+  "Screen": "Ekran",
+  "Use the light theme": "Açık temaya geç",
+  "Use the dark theme": "Koyu temaya geç",
 };

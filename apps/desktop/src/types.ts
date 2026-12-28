@@ -132,6 +132,14 @@ export interface ConnectionCheck {
   checkedAt: number;
 }
 
+/** What was measured at one moment. A way that isn't there is null, and a time without an answer too. */
+export interface Beats {
+  /** Directly from this computer; null while WARP carries everything. */
+  own: { ms: number | null } | null;
+  /** The way Netwend connects; null while it doesn't. */
+  netwend: { ms: number | null } | null;
+}
+
 /** An app on this computer the user can add to a profile. */
 export interface InstalledApp {
   name: string;
@@ -144,7 +152,7 @@ export interface InstalledApp {
 export interface Launched {
   name: string;
   ok: boolean;
-  outcome: "opened" | "restarted" | "already-routed" | "open-elsewhere" | "missing" | "failed";
+  outcome: "opened" | "restarted" | "restarted-directly" | "already-routed" | "open-elsewhere" | "missing" | "failed";
   /** The error, for `failed`. */
   message: string;
 }
@@ -236,17 +244,21 @@ export interface Backend {
   removeData(): Promise<Snapshot>;
   /** Asks the wider internet, and `sites` by host name. */
   checkConnection(sites: string[]): Promise<ConnectionCheck>;
+  /** How long one small request takes there and back right now. */
+  pulse(): Promise<Beats>;
   installedApps(): Promise<InstalledApp[]>;
+  /** The icon of the app at `path`, for an image's `src`; null when it has none. */
+  appIcon(path: string): Promise<string | null>;
   /** Saves which apps are the chosen ones. */
   setApps(apps: string[]): Promise<Snapshot>;
   /** Connects the chosen apps on `route`. */
   startApps(route: Route): Promise<Snapshot>;
-  /** Opens the running profile's apps through its route; with `restart`, one open some other way is quit and opened again. */
-  launchApps(restart?: boolean): Promise<Launched[]>;
+  /** Opens one of the running profile's apps through its route; with `restart`, one open some other way is quit and opened again. */
+  launchApp(executable: string, restart: boolean): Promise<Launched>;
   /** The names of the apps still open through a route that has stopped; they can't connect until restarted. */
   appsLeftBehind(): Promise<string[]>;
-  /** Quits those apps and opens them again with no proxy. */
-  restartAppsDirectly(): Promise<Launched[]>;
+  /** Quits those apps and opens them again: through the route that runs now if it is for them, else with no proxy. */
+  restartAppsLeftBehind(): Promise<Launched[]>;
   testLatency(host: string): Promise<LatencyReport>;
   lookupDns(host: string): Promise<DnsReport>;
   /** Times one TCP connection to port 443 of `host`. */
@@ -407,6 +419,7 @@ export type LoadReport = {
 export type Theme = "system" | "light" | "dark";
 export type Grain = "window" | "sidebar" | "off";
 export type OnClose = "ask" | "tray" | "quit";
+export type OpenApp = "ask" | "open" | "never";
 /** What is known about Netwend's releases on GitHub. */
 export type ReleaseInfo = {
   current: string;
@@ -424,6 +437,8 @@ export type AppSettings = {
   /** How strong the grain is, 0 to 100. */
   grainStrength: number;
   onClose: OnClose;
+  /** Whether connecting a single chosen app opens it. */
+  openApp: OpenApp;
   /** Whether to ask GitHub now and then if a newer release is out. */
   checkUpdates: boolean;
   /** The sites checked beside the wider internet, by host name. */

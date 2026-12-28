@@ -88,8 +88,8 @@ export function UpdateDialog({
       }
     >
       {busy && (
-        <div className="mt-4 px-5">
-          <p className="text-[0.78125rem] text-fg-2 tabular-nums" role="status">
+        <div className="mt-4 px-6">
+          <p className="text-[0.8125rem] text-fg-2 tabular-nums" role="status">
             {progress}
           </p>
           <div
@@ -98,22 +98,22 @@ export function UpdateDialog({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent ?? undefined}
-            className="mt-2 h-1 overflow-hidden rounded-full bg-bg-4"
+            className="mt-2 h-1 overflow-hidden rounded-full bg-fill-hi"
           >
             <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${percent ?? 0}%` }} />
           </div>
         </div>
       )}
       {failure && (
-        <div className="mt-4 px-5 text-[0.78125rem] leading-relaxed" role="alert">
+        <div className="mt-4 px-6 text-[0.8125rem] leading-relaxed" role="alert">
           <p className="text-bad">{t("The update didn't install")}</p>
-          <p className="selectable mt-1 font-mono text-[0.75rem] break-words text-fg-2">{fromBackend(failure)}</p>
+          <p className="selectable mt-1 tabular text-[0.75rem] break-words text-fg-2">{fromBackend(failure)}</p>
           <p className="mt-1 text-fg-2">{t("You can still download it from its page on GitHub.")}</p>
         </div>
       )}
       <DialogButtons
         aside={
-          <button type="button" onClick={openPage} className="inline-flex items-center gap-1.5 rounded-sm text-[0.78125rem] text-fg-2 transition-colors hover:text-fg">
+          <button type="button" onClick={openPage} className="inline-flex items-center gap-1.5 rounded-sm text-[0.8125rem] text-fg-2 transition-colors hover:text-fg">
             {failure ? t("Open its page") : t("What's new")}
             <ExternalLink className="size-3.5 text-fg-3" aria-hidden />
           </button>

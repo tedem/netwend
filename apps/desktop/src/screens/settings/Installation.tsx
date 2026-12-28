@@ -50,11 +50,11 @@ export function Installation({ snapshot, warp }: { snapshot: Snapshot; warp: War
 
 function Fact({ term, value, mono, copy, note }: { term: string; value: string; mono?: boolean; copy?: boolean; note?: string }) {
   return (
-    <div className="flex min-h-10 items-center gap-4 px-3 py-1.5">
-      <span className="w-28 shrink-0 text-[0.78125rem] text-fg-3">{term}</span>
+    <div className="flex min-h-11 items-center gap-4 px-4 py-1.5">
+      <span className="w-28 shrink-0 text-[0.8125rem] text-fg-3">{term}</span>
       <span className="min-w-0 flex-1">
         {mono ? <Mono className="block truncate">{value}</Mono> : <span className="selectable text-[0.8125rem]">{value}</span>}
-        {note && <span className="block text-[0.71875rem] text-fg-3">{note}</span>}
+        {note && <span className="block text-[0.75rem] text-fg-3">{note}</span>}
       </span>
       {copy && <CopyButton value={value} label={t("Copy: {term}", { term })} />}
     </div>

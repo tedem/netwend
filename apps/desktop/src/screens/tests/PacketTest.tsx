@@ -1,4 +1,3 @@
-import { PackageOpen } from "lucide-react";
 import { motion } from "motion/react";
 import { errorMessage } from "../../api";
 import { num } from "../../format";
@@ -48,7 +47,6 @@ export function PacketTest({ backend, host }: { backend: Backend; host: string }
 
   return (
     <TestRow
-      icon={PackageOpen}
       title={t("Largest packet")}
       hint={t(
         "Pings with \"don't fragment\" set, halving the gap between sizes that pass and sizes that don't. It takes about ten pings and needs a host that answers ping.",
@@ -64,14 +62,14 @@ export function PacketTest({ backend, host }: { backend: Backend; host: string }
         className="mt-3 pl-7"
       >
         {mtu === null ? (
-          <p role="alert" className="selectable text-[0.78125rem] text-warn">
+          <p role="alert" className="selectable text-[0.8125rem] text-warn">
             {report.error ? fromBackend(report.error) : t("No answer")}
           </p>
         ) : (
           <>
-            <p className="selectable text-[0.78125rem] text-fg-3" role="status">
+            <p className="selectable text-[0.8125rem] text-fg-3" role="status">
               {rich("{size} bytes reach {host} in one piece", {
-                size: <span className="mr-1 font-mono text-[1.375rem] leading-7 text-fg tabular">{mtu}</span>,
+                size: <span className="mr-1 text-[1.375rem] leading-7 text-fg tabular">{mtu}</span>,
                 host: report.host,
               })}
             </p>
@@ -83,11 +81,11 @@ export function PacketTest({ backend, host }: { backend: Backend; host: string }
                 transition={{ type: "spring", stiffness: 180, damping: 28 }}
               />
             </div>
-            <div className="mt-1 flex justify-between font-mono text-[0.65625rem] text-fg-3 tabular" aria-hidden>
+            <div className="mt-1 flex justify-between text-[0.6875rem] text-fg-3 tabular" aria-hidden>
               <span>{num(MTU_FLOOR)}</span>
               <span>{num(MTU_CEILING)}</span>
             </div>
-            <p className="mt-2 text-[0.78125rem] leading-relaxed text-fg-2">{verdict}</p>
+            <p className="mt-2 text-[0.8125rem] leading-relaxed text-fg-2">{verdict}</p>
           </>
         )}
       </motion.div>

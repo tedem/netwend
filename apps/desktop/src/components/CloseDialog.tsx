@@ -41,7 +41,7 @@ export function CloseDialog({
 
   return (
     <Dialog alert open={open} busy={busy} onClose={onCancel} title={t("Keep Netwend running?")} description={<p>{whereItStays()}</p>}>
-      <label className="mt-4 flex items-center gap-2 px-5 text-[0.78125rem] text-fg-2">
+      <label className="mt-4 flex items-center gap-2 px-6 text-[0.8125rem] text-fg-2">
         <button
           type="button"
           role="checkbox"

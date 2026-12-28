@@ -12,7 +12,7 @@ const TIMEOUT: Duration = Duration::from_secs(8);
 
 /// The wider internet, always checked, under the name the window knows.
 const INTERNET: &str = "Internet";
-const INTERNET_URL: &str = "https://www.cloudflare.com/cdn-cgi/trace";
+pub const INTERNET_URL: &str = "https://www.cloudflare.com/cdn-cgi/trace";
 
 /// The most sites that are checked beside it.
 const MOST_SITES: usize = 8;
@@ -113,7 +113,7 @@ fn fetch(name: String, url: String, proxy: Option<&str>) -> TargetCheck {
         .unwrap_or(&url)
         .to_owned();
     let started = Instant::now();
-    let result = agent(proxy).and_then(|agent| agent.get(&url).call());
+    let result = agent(proxy, TIMEOUT).and_then(|agent| agent.get(&url).call());
     let elapsed = started.elapsed().as_secs_f64() * 1000.0;
     match result {
         Ok(_) => TargetCheck {
@@ -133,10 +133,10 @@ fn fetch(name: String, url: String, proxy: Option<&str>) -> TargetCheck {
     }
 }
 
-fn agent(proxy: Option<&str>) -> Result<ureq::Agent, ureq::Error> {
+pub fn agent(proxy: Option<&str>, timeout: Duration) -> Result<ureq::Agent, ureq::Error> {
     let proxy = proxy.map(ureq::Proxy::new).transpose()?;
     Ok(ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
+        .timeout_global(Some(timeout))
         .http_status_as_error(false)
         // A redirect is an answer too, and leads to hosts nobody named.
         .max_redirects(0)

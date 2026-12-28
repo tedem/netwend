@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  Beats,
   Backend,
   ConnectionCheck,
   DnsReport,
@@ -37,12 +38,21 @@ const tauriBackend: Backend = {
   storedData: () => invoke<StoredFolder[]>("stored_data"),
   removeData: () => invoke<Snapshot>("remove_data"),
   checkConnection: (sites) => invoke<ConnectionCheck>("check_connection", { sites }),
+  pulse: () => invoke<Beats>("pulse"),
   installedApps: () => invoke<InstalledApp[]>("installed_apps"),
+  appIcon: async (path) => {
+    const bytes = new Uint8Array(await invoke<ArrayBuffer>("app_icon", { path }));
+    if (bytes.length === 0) return null;
+    // A data address, as the content security policy allows no others.
+    let text = "";
+    for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+    return `data:image/${bytes[0] === 0x89 ? "png" : "x-icon"};base64,${btoa(text)}`;
+  },
   setApps: (apps) => invoke<Snapshot>("set_apps", { apps }),
   startApps: (route) => invoke<Snapshot>("start_apps", { route }),
-  launchApps: (restart = false) => invoke<Launched[]>("launch_apps", { restart }),
+  launchApp: (executable, restart) => invoke<Launched>("launch_app", { executable, restart }),
   appsLeftBehind: () => invoke<string[]>("apps_left_behind"),
-  restartAppsDirectly: () => invoke<Launched[]>("restart_apps_directly"),
+  restartAppsLeftBehind: () => invoke<Launched[]>("restart_apps_left_behind"),
   testLatency: (host) => invoke<LatencyReport>("test_latency", { host }),
   lookupDns: (host) => invoke<DnsReport>("lookup_dns", { host }),
   probe: (host) => invoke<Probe>("probe", { host }),

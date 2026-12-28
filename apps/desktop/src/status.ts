@@ -9,7 +9,7 @@ export type Phase = "connected" | "connecting" | "idle" | "error" | "checking";
 
 export interface Status {
   phase: Phase;
-  /** One or two words: "Connected", "Off". */
+  /** One or two words: "Connected", "Not connected". */
   title: string;
   /** What connects and how, such as "No tunnel, whole computer"; null while nothing does. */
   route: string | null;
@@ -87,7 +87,7 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
   }
   return profile
     ? { route, phase: "connected", title: t("Connected"), detail: meaning(profile) }
-    : { route, phase: "idle", title: t("Off"), detail: t("Every app connects directly.") };
+    : { route, phase: "idle", title: t("Not connected"), detail: t("Every app connects directly.") };
 }
 
 /** The status as the menu bar icon says it, after "Netwend: ". */

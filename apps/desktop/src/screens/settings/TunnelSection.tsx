@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../api";
 import { Choices, Panel, Segmented } from "../../components/controls";
-import { Button, monoInputClass, SectionLabel } from "../../components/ui";
+import { Button, inputClass, SectionLabel } from "../../components/ui";
 import { fromBackend, t } from "../../i18n";
 import type { Backend, OwnProxy, TunnelProvider, TunnelSettings } from "../../types";
 
@@ -11,7 +11,7 @@ type FilledProxy = Required<OwnProxy>;
 
 const NO_PROXY: FilledProxy = { scheme: "socks5", server: "", username: "", password: "" };
 
-const field = clsx(monoInputClass, "w-full bg-bg-2 px-2.5");
+const field = clsx(inputClass, "w-full px-3");
 
 /**
  * Where Netwend Tunnel goes out: Cloudflare's WARP network, or the user's

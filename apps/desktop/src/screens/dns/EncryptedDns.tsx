@@ -72,7 +72,7 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
     .sort((a, b) => a.ms! - b.ms!)[0]?.id;
 
   return (
-    <section aria-labelledby="encrypted-label" className="mt-7">
+    <section aria-labelledby="encrypted-label" className="mt-9">
       <SectionLabel
         aside={
           <Button size="sm" variant="ghost" onClick={() => void test()} busy={testing}>
@@ -86,11 +86,11 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
 
       <div
         className={clsx(
-          "mb-2 flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-[0.78125rem]",
-          installed ? "bg-tide/8 text-tide" : "bg-bg-1 text-fg-2 shadow-[inset_0_0_0_1px_var(--color-line)]",
+          "mb-3 flex items-center gap-3 rounded-[18px] px-5 py-3.5 text-[0.8125rem]",
+          installed ? "bg-accent/10 text-fg" : "bg-fill text-fg-2",
         )}
       >
-        {installed ? <Lock className="size-4 shrink-0" aria-hidden /> : <LockOpen className="size-4 shrink-0 text-fg-3" aria-hidden />}
+        {installed ? <Lock className="size-4 shrink-0 text-accent" aria-hidden /> : <LockOpen className="size-4 shrink-0 text-fg-3" aria-hidden />}
         <span className="flex-1">
           {installed
             ? t("On. This computer's lookups go to {provider} over HTTPS, where the network can't read or change them.", {
@@ -110,7 +110,7 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
       </div>
 
       {state?.downloaded && !installed && (
-        <div className="mb-2 rounded-lg bg-accent/10 px-3 py-2.5 text-[0.78125rem] text-fg-2 shadow-[inset_0_0_0_1px_var(--color-line-2)]" role="status">
+        <div className="mb-2 rounded-lg bg-accent/10 px-3 py-2.5 text-[0.8125rem] text-fg-2" role="status">
           <p className="text-fg">{t("One step left in System Settings.")}</p>
           <p className="mt-0.5">
             {t(
@@ -120,30 +120,26 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
         </div>
       )}
 
-      <ul className="overflow-hidden rounded-lg bg-bg-1 shadow-[inset_0_0_0_1px_var(--color-line)] [&>li+li]:border-t [&>li+li]:border-line">
+      <ul className="card overflow-hidden [&>li+li]:border-t [&>li+li]:border-line">
         {providers.map((provider) => {
           const result = results?.[provider.id];
           const current = installed === provider.id;
           return (
-            <li key={provider.id} className="flex min-h-12 items-center gap-3 px-3 py-2">
-              <span
-                className={clsx("size-1.5 shrink-0 rounded-full", current ? "bg-tide shadow-[0_0_8px_var(--color-tide)]" : "bg-fg-3/40")}
-                aria-hidden
-              />
+            <li key={provider.id} className="flex min-h-13 items-center gap-3 px-5 py-2">
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className="text-[0.8125rem] text-fg">{provider.name}</span>
-                  {fastest === provider.id && <span className="text-[0.6875rem] text-ok">{t("Fastest here")}</span>}
+                  <span className="text-[0.875rem] text-fg">{provider.name}</span>
+                  {fastest === provider.id && <span className="text-[0.75rem] text-ok">{t("Fastest here")}</span>}
                 </span>
-                <span className="block truncate text-[0.75rem] text-fg-3">{fromBackend(provider.note)}</span>
+                <span className="block text-[0.75rem] text-fg-3">{fromBackend(provider.note)}</span>
               </span>
               <span className="w-36 shrink-0 text-right text-[0.75rem]">
                 {!result ? (
                   testing ? (
-                    <span className="inline-block h-2 w-16 animate-pulse rounded bg-bg-3" />
+                    <span className="inline-block h-2 w-16 rounded bg-bg-3" />
                   ) : null
                 ) : result.ms !== null ? (
-                  <span className="selectable font-mono text-fg-2 tabular">{ms(result.ms)}</span>
+                  <span className="selectable text-[0.875rem] text-fg-2 tabular">{ms(result.ms)}</span>
                 ) : (
                   <span className="text-warn">{result.error ? fromBackend(result.error) : t("Unreachable")}</span>
                 )}
@@ -171,7 +167,7 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
         </p>
       )}
 
-      <p className="mt-2 text-[0.71875rem] leading-relaxed text-fg-3">
+      <p className="mt-2 text-[0.75rem] leading-relaxed text-fg-3">
         {t(
           "Each provider is asked for {name} over HTTPS; the time includes setting up the secure connection, which happens once and is then reused. A provider marked unreachable is likely blocked on this network.",
           { name: TEST_NAME },

@@ -1,21 +1,19 @@
 import clsx from "clsx";
 import { Pause, Play, Plus, RotateCcw, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useMemo, useState, type FormEvent } from "react";
-import { AnimatedMs, Button, CopyReport, IconButton, PageHeader, Sparkline, StatusDot, Tooltip } from "../components/ui";
-import { dateTime, ms, num } from "../format";
+import { useId, useMemo, useState, type FormEvent, type PointerEvent } from "react";
+import { Disclosure } from "../components/rows";
+import { Button, CopyReport, IconButton, Page, Tooltip } from "../components/ui";
+import { clock, dateTime, ms, num } from "../format";
 import { useKept } from "../kept";
-import { cleanHost, monitor, quality, summarize, useMonitor, WINDOW, type Quality, type Sample, type SeriesStats, type Target } from "../monitor";
+import { cleanHost, monitor, quality, summarize, useMonitor, WINDOW, type Sample, type SeriesStats, type Target } from "../monitor";
 import { rich } from "../rich";
 import { routeLine, routeWord } from "../trace";
 import { palette } from "../palette";
-import { msg, t } from "../i18n";
+import { t } from "../i18n";
 
-/** Samples on the chart: the last two minutes. */
-const SHOWN = 120;
-
-const qualityColor: Record<Quality, string> = { good: palette.ok, fair: palette.warn, poor: palette.bad, none: palette.fg3 };
-const qualityWord: Record<Quality, string> = { good: msg("Steady"), fair: msg("Uneven"), poor: msg("Poor"), none: msg("No data") };
+/** Samples on the chart: half a minute at first, then one minute and two as they come in. */
+const SPANS = [30, 60, 120];
 
 const fmt = (value: number | null, digits = 0) => (value === null ? null : num(value, digits));
 /** One decimal for a small loss, so a single lost sample still shows. */
@@ -52,133 +50,103 @@ export function Monitor({ route }: { route: string }) {
   const hasData = targets.some((target) => target.samples.length > 0);
 
   return (
-    <div className="flex min-h-full flex-col px-6 pt-5 pb-5">
-      <PageHeader
-        title={t("Monitor")}
-        description={t("Connection time, jitter, and loss to each host, measured once a second.")}
-        actions={
-          <div className="flex items-center gap-1.5">
-            <CopyReport text={() => monitorText(targets, route)} disabled={!hasData} />
-            <IconButton label={t("Clear measurements")} onClick={monitor.clear} disabled={!hasData}>
-              <RotateCcw className="size-3.5" aria-hidden />
-            </IconButton>
-            {running ? (
-              <Button onClick={monitor.pause}>
-                <Pause className="size-3.5" aria-hidden />
-                {t("Pause")}
-              </Button>
-            ) : (
-              <Button variant="primary" onClick={monitor.start} disabled={targets.length === 0}>
-                <Play className="size-3.5" aria-hidden />
-                {hasData ? t("Resume") : t("Start")}
-              </Button>
-            )}
-          </div>
-        }
-      />
-
+    <Page title={t("Monitor")}>
       {selected && <Focus host={selected.host} samples={selected.samples} running={running} route={route} />}
-
       <Hosts targets={targets} selected={selected?.host} onSelect={setChosen} />
-
-      <p className="mt-auto pt-4 text-[0.71875rem] leading-relaxed text-fg-3">
-        {t(
-          "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over two seconds. Samples take this computer's own route: through WARP while the WARP app connects the whole computer, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.",
-        )}
-      </p>
-    </div>
+      {selected && <More samples={selected.samples} report={() => monitorText(targets, route)} hasData={hasData} />}
+    </Page>
   );
 }
 
 function Focus({ host, samples, running, route }: { host: string; samples: Sample[]; running: boolean; route: string }) {
   const stats = useMemo(() => summarize(samples.slice(-WINDOW)), [samples]);
-  const grade = quality(stats);
-  const color = qualityColor[grade];
   const last = samples[samples.length - 1];
-
   return (
-    <section
-      aria-label={t("{host} over time", { host })}
-      className="shrink-0 overflow-hidden rounded-xl bg-bg-1 shadow-[inset_0_0_0_1px_var(--color-line)]"
-    >
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-4 pt-3.5">
-        <div className="min-w-44 flex-1">
-          <div className="flex items-center gap-2">
-            <StatusDot color={color} size={6} pulse={running && grade !== "none"} />
-            <span className="truncate font-mono text-[0.75rem] text-fg-2">{host}</span>
-            <span className="text-[0.71875rem]" style={{ color }}>
-              {t(qualityWord[grade])}
-            </span>
+    <section aria-label={t("{host} over time", { host })} className="shrink-0">
+      <div className="flex items-end justify-between gap-6">
+        <div className="min-w-0">
+          <div className="flex h-7 items-center gap-1.5">
+            <h2 className="truncate text-[0.9375rem] text-fg-3">{host}</h2>
+            {(running || samples.length > 0) && (
+              <IconButton label={running ? t("Pause") : t("Resume")} onClick={running ? monitor.pause : monitor.start} className="!size-7">
+                {running ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
+              </IconButton>
+            )}
           </div>
-          <p className="mt-1 font-mono text-[1.75rem] leading-8 tracking-[-0.03em] tabular" aria-live="off">
-            {last ? (
-              last.ms !== null ? (
-                <AnimatedMs value={last.ms} />
-              ) : (
-                <span className="text-bad">{t("lost")}</span>
-              )
+          <p className="text-[3.5rem] leading-[1.1] font-semibold tracking-[-0.022em] whitespace-nowrap tabular" aria-live="off">
+            {!last ? (
+              <span className="text-[2.75rem]">{t("Not measured yet")}</span>
+            ) : last.ms === null ? (
+              <span className="text-bad">{t("lost")}</span>
             ) : (
-              <span className="text-fg-3">—</span>
+              <span className="text-[1.5rem] font-medium tracking-normal text-fg-3">
+                {rich("{value} ms", { value: <span className="text-[3.5rem] font-semibold tracking-[-0.022em] text-fg">{num(last.ms)}</span> })}
+              </span>
             )}
           </p>
         </div>
-        <dl className="grid shrink-0 grid-cols-6 gap-x-5 pb-1">
-          <Stat term={t("Average")} value={fmt(stats.avg)} unit="ms" />
+        <dl className={clsx("flex shrink-0 gap-[34px] pb-[7px]", !last && "hidden")}>
           <Stat term={t("Min")} value={fmt(stats.min)} unit="ms" />
           <Stat term={t("Max")} value={fmt(stats.max)} unit="ms" />
-          <Stat term={t("95th")} value={fmt(stats.p95)} unit="ms" hint={t("95 of 100 samples were this fast or faster")} />
-          <Stat
-            term={t("Jitter")}
-            value={fmt(stats.jitter, 1)}
-            unit="ms"
-            hint={t("Average change between one sample and the next. Voice and games feel it before they feel latency.")}
-            tone={stats.jitter !== null && stats.jitter > 30 ? "bad" : stats.jitter !== null && stats.jitter > 10 ? "warn" : undefined}
-          />
           <Stat
             term={t("Loss")}
             value={stats.sent ? fmt(stats.lossPercent, lossDigits(stats.lossPercent)) : null}
             unit="%"
             hint={t("{lost} of {sent} samples in the last minute were lost", { lost: stats.lost, sent: stats.sent })}
-            tone={stats.lossPercent >= 5 ? "bad" : stats.lossPercent > 0 ? "warn" : undefined}
+            tone={lossTone(stats.lossPercent)}
           />
         </dl>
       </div>
-      <Chart samples={samples} color={color} running={running} route={route} />
+      <Chart samples={samples} running={running} route={route} />
     </section>
   );
 }
 
-/** A number with its unit in smaller, dimmer type, wherever the language puts the unit. */
-function Measure({ value, unit, small = false }: { value: string | null; unit: "ms" | "%"; small?: boolean }) {
-  if (value === null) return <>—</>;
+/** The numbers fewer people need, and what all of them mean; closed until it is asked for. */
+function More({ samples, report, hasData }: { samples: Sample[]; report(): string; hasData: boolean }) {
+  const stats = useMemo(() => summarize(samples.slice(-WINDOW)), [samples]);
   return (
-    <span className={clsx("text-fg-3", small ? "text-[0.65625rem]" : "text-[0.6875rem]")}>
-      {rich(unit === "ms" ? "{value} ms" : "{value}%", {
-        value: <span className={small ? "text-[0.75rem]" : "text-[0.8125rem]"} data-value>{value}</span>,
-      })}
-    </span>
+    <section className="card mt-4 shrink-0 overflow-hidden">
+      <Disclosure className="flex" summary={<span className="text-[0.875rem]">{t("Details")}</span>}>
+        <div className="px-5 py-4">
+          <dl className="flex flex-wrap gap-x-[34px] gap-y-3">
+            <Stat term={t("Average")} value={fmt(stats.avg)} unit="ms" />
+            <Stat term={t("95th")} value={fmt(stats.p95)} unit="ms" hint={t("95 of 100 samples were this fast or faster")} />
+            <Stat
+              term={t("Jitter")}
+              value={fmt(stats.jitter, 1)}
+              unit="ms"
+              hint={t("Average change between one sample and the next. Voice and games feel it before they feel latency.")}
+              tone={stats.jitter !== null && stats.jitter > 30 ? "bad" : stats.jitter !== null && stats.jitter > 10 ? "warn" : undefined}
+            />
+          </dl>
+          <p className="mt-4 text-[0.75rem] leading-relaxed text-fg-3">
+            {t(
+              "Each sample opens a TCP connection to port 443: setup time, not ICMP ping. A lost sample is an attempt that failed or took over two seconds. Samples take this computer's own route: through WARP while the WARP app connects the whole computer, directly otherwise. Summary numbers cover the last minute; nothing is stored after you quit.",
+            )}
+          </p>
+          <div className="mt-3 -ml-3 flex gap-1">
+            <CopyReport text={report} disabled={!hasData} />
+            <Button size="sm" variant="ghost" onClick={monitor.clear} disabled={!hasData}>
+              <RotateCcw className="size-3.5" aria-hidden />
+              {t("Clear measurements")}
+            </Button>
+          </div>
+        </div>
+      </Disclosure>
+    </section>
   );
 }
 
-function Stat({
-  term,
-  value,
-  unit,
-  hint,
-  tone,
-}: {
-  term: string;
-  value: string | null;
-  unit: "ms" | "%";
-  hint?: string;
-  tone?: "warn" | "bad";
-}) {
+const lossTone = (percent: number) => (percent >= 5 ? "bad" : percent > 0 ? "warn" : undefined);
+
+function Stat({ term, value, unit, hint, tone }: { term: string; value: string | null; unit: "ms" | "%"; hint?: string; tone?: "warn" | "bad" }) {
   return (
-    <div className="text-right">
-      <dt className="text-[0.6875rem] text-fg-3">
+    <div>
+      <dt className="text-[0.8125rem] text-fg-3">
         {hint ? (
           <Tooltip text={hint}>
-            <button type="button" className="cursor-help rounded-sm underline decoration-fg-3/40 decoration-dotted underline-offset-2">
+            <button type="button" className="cursor-help rounded-sm">
               {term}
             </button>
           </Tooltip>
@@ -186,8 +154,8 @@ function Stat({
           term
         )}
       </dt>
-      <dd className={clsx("selectable font-mono tabular [&_[data-value]]:text-fg", tone === "bad" ? "[&_[data-value]]:text-bad" : tone === "warn" && "[&_[data-value]]:text-warn")}>
-        <Measure value={value} unit={unit} />
+      <dd className={clsx("selectable mt-0.5 text-[1.0625rem] leading-6 font-semibold tabular", tone === "bad" ? "text-bad" : tone === "warn" && "text-warn")}>
+        {value === null ? "—" : unit === "ms" ? t("{value} ms", { value }) : t("{value}%", { value })}
       </dd>
     </div>
   );
@@ -202,12 +170,27 @@ function axisTop(samples: Sample[]): number {
   return steps.find((step) => step >= high) ?? 2000;
 }
 
-function Chart({ samples, color, running, route }: { samples: Sample[]; color: string; running: boolean; route: string }) {
-  const shown = samples.slice(-SHOWN);
+/** A smooth line through the points that never goes past one. */
+function curve(points: [number, number][]): string {
+  return points
+    .map(([px, py], index) => {
+      if (index === 0) return `M${px.toFixed(2)} ${py.toFixed(2)}`;
+      const [bx, by] = points[index - 1];
+      const middle = ((bx + px) / 2).toFixed(2);
+      return `C${middle} ${by.toFixed(2)} ${middle} ${py.toFixed(2)} ${px.toFixed(2)} ${py.toFixed(2)}`;
+    })
+    .join(" ");
+}
+
+/** The last samples as a line. The pointer reads out the sample nearest to it. */
+function Chart({ samples, running, route }: { samples: Sample[]; running: boolean; route: string }) {
+  const [pointed, setPointed] = useState<number | null>(null);
+  const color = palette.accent;
+  const span = SPANS.find((size) => samples.length <= size) ?? SPANS[SPANS.length - 1];
+  const shown = samples.slice(-span);
   const top = axisTop(shown);
-  const height = 132;
-  const offset = SHOWN - shown.length;
-  const x = (index: number) => ((offset + index) / (SHOWN - 1)) * 100;
+  const offset = span - shown.length;
+  const x = (index: number) => ((offset + index) / (span - 1)) * 100;
   const y = (ms: number) => Math.max(2, 100 - (ms / top) * 100);
 
   const line: string[] = [];
@@ -215,11 +198,9 @@ function Chart({ samples, color, running, route }: { samples: Sample[]; color: s
   let run: [number, number][] = [];
   const flush = () => {
     if (run.length) {
-      line.push(run.map(([px, py], index) => `${index ? "L" : "M"}${px.toFixed(2)} ${py.toFixed(2)}`).join(" "));
+      line.push(curve(run));
       area.push(
-        `M${run[0][0].toFixed(2)} 100 ` +
-          run.map(([px, py]) => `L${px.toFixed(2)} ${py.toFixed(2)}`).join(" ") +
-          ` L${run[run.length - 1][0].toFixed(2)} 100 Z`,
+        `${curve(run)} L${run[run.length - 1][0].toFixed(2)} 100 L${run[0][0].toFixed(2)} 100 Z`,
       );
     }
     run = [];
@@ -234,46 +215,29 @@ function Chart({ samples, color, running, route }: { samples: Sample[]; color: s
     .map((sample, index) => ({ index, sample }))
     .filter(({ sample, index }) => index > 0 && sample.route !== shown[index - 1].route);
   const lost = shown.map((sample, index) => ({ index, sample })).filter(({ sample }) => sample.ms === null);
+  // By time, so that the reading stays on its sample while the line moves on.
+  const at = pointed === null ? -1 : shown.findIndex((sample) => sample.at === pointed);
+  const end = shown[shown.length - 1];
+  const read = at < 0 ? undefined : shown[at];
+  const point = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const index = Math.round(((event.clientX - box.left) / box.width) * (span - 1)) - offset;
+    setPointed(shown.length ? shown[Math.min(shown.length - 1, Math.max(0, index))].at : null);
+  };
   const gradientId = `fill-${useId().replace(/:/g, "")}`;
 
   return (
-    <div className="relative mt-3" style={{ height }}>
-      {/* Grid and axis labels, in HTML so the text stays crisp. */}
-      {[0.5, 1].map((share) => (
-        <div
-          key={share}
-          className="absolute inset-x-0 border-t border-dashed border-line"
-          style={{ top: `${(1 - share) * 100}%` }}
-        >
-          <span className="absolute -top-2 right-2 bg-bg-1 px-1 font-mono text-[0.625rem] text-fg-3 tabular">
-            {ms(Math.round(top * share))}
-          </span>
-        </div>
-      ))}
+    <div className="mt-[22px]">
+    <div className="relative h-[clamp(140px,25vh,300px)]" onPointerMove={point} onPointerLeave={() => setPointed(null)}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden>
         <defs>
           <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" style={{ stopColor: color }} stopOpacity="0.22" />
+            <stop offset="0" style={{ stopColor: color }} stopOpacity="0.14" />
             <stop offset="1" style={{ stopColor: color }} stopOpacity="0" />
           </linearGradient>
         </defs>
         {area.map((d, index) => (
           <path key={`a${index}`} d={d} fill={`url(#${gradientId})`} />
-        ))}
-        {/* The trace is drawn like light in a fiber: a soft glow under a bright core. */}
-        {line.map((d, index) => (
-          <path
-            key={`g${index}`}
-            d={d}
-            fill="none"
-            style={{ stroke: color }}
-            strokeOpacity={0.22}
-            strokeWidth={5}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-            className="transition-[stroke] duration-500"
-          />
         ))}
         {line.map((d, index) => (
           <path
@@ -281,8 +245,9 @@ function Chart({ samples, color, running, route }: { samples: Sample[]; color: s
             d={d}
             fill="none"
             style={{ stroke: color }}
-            strokeWidth={1.5}
+            strokeWidth={2.5}
             strokeLinejoin="round"
+            strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
             className="transition-[stroke] duration-500"
           />
@@ -309,7 +274,7 @@ function Chart({ samples, color, running, route }: { samples: Sample[]; color: s
         <span
           key={`t${index}`}
           className={clsx(
-            "absolute top-5 rounded bg-bg-3 px-1.5 py-0.5 text-[0.65625rem] whitespace-nowrap text-fg-2",
+            "absolute top-5 rounded bg-bg-3 px-1.5 py-0.5 text-[0.6875rem] whitespace-nowrap text-fg-2",
             x(index) > 80 ? "-translate-x-[calc(100%+4px)]" : x(index) < 20 ? "translate-x-1" : "-translate-x-1/2",
           )}
           style={{ left: `${x(index)}%` }}
@@ -317,24 +282,47 @@ function Chart({ samples, color, running, route }: { samples: Sample[]; color: s
           {routeWord(sample.route)}
         </span>
       ))}
-      <span className="absolute bottom-1.5 left-2 font-mono text-[0.625rem] text-fg-3">{t("-2 min")}</span>
-      <span className="absolute right-2 bottom-1.5 font-mono text-[0.625rem] text-fg-3">{t("now")}</span>
+      {read && (
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-fg-3" style={{ left: `${x(at)}%` }}>
+          {read.ms !== null && (
+            <span className="absolute -left-[4.5px] size-[10px] -translate-y-1/2 rounded-full border-2 border-bg-0" style={{ top: `${y(read.ms)}%`, background: color }} />
+          )}
+          <span className={clsx("glass absolute top-1 rounded-lg px-2.5 py-1.5 whitespace-nowrap", x(at) > 70 ? "right-2" : "left-2")}>
+            <span className="block text-[0.8125rem] font-semibold tabular">{read.ms === null ? <span className="text-bad">{t("lost")}</span> : ms(read.ms, 1)}</span>
+            <span className="block text-[0.6875rem] text-fg-2 tabular">{clock(read.at)}</span>
+          </span>
+        </div>
+      )}
+      {!read && end && end.ms !== null && (
+        <span aria-hidden className="absolute -mr-[7px] size-[14px] -translate-y-1/2 rounded-full border-2 border-bg-0 right-0" style={{ top: `${y(end.ms)}%`, background: color }} />
+      )}
       <AnimatePresence>
         {shown.length === 0 && (
-          <motion.p
+          <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 grid place-items-center text-[0.78125rem] text-fg-3"
+            className="absolute inset-0 grid place-items-center text-[0.8125rem] text-fg-3"
           >
-            {running
-              ? t("Waiting for the first answer")
-              : route === "Direct"
-                ? t("Start to measure through your direct connection.")
-                : t("Start to measure through {route}.", { route: routeWord(route) })}
-          </motion.p>
+            {running ? (
+              t("Waiting for the first answer")
+            ) : (
+              <span className="flex flex-col items-center gap-3">
+                <Button size="lg" variant="primary" onClick={monitor.start}>
+                  <Play className="size-4" aria-hidden />
+                  {t("Start")}
+                </Button>
+                {route === "Direct" ? t("Start to measure through your direct connection.") : t("Start to measure through {route}.", { route: routeWord(route) })}
+              </span>
+            )}
+          </motion.div>
         )}
       </AnimatePresence>
+    </div>
+    <div aria-hidden className={clsx("mt-2 flex justify-between text-[0.75rem] text-fg-3", shown.length === 0 && "invisible")}>
+      <span>{span === 30 ? t("30 seconds ago") : span === 60 ? t("1 minute ago") : t("2 minutes ago")}</span>
+      <span>{t("Now")}</span>
+    </div>
     </div>
   );
 }
@@ -361,16 +349,8 @@ function Hosts({ targets, selected, onSelect }: { targets: Target[]; selected?: 
   };
 
   return (
-    <section aria-label={t("Hosts")} className="mt-4">
-      <div className="grid h-6 grid-cols-[minmax(0,1fr)_64px_64px_56px_48px_28px] items-center gap-3 px-3 text-[0.6875rem] text-fg-3">
-        <span>{t("Host")}</span>
-        <span />
-        <span className="text-right">{t("Average")}</span>
-        <span className="text-right">{t("Jitter")}</span>
-        <span className="text-right">{t("Loss")}</span>
-        <span />
-      </div>
-      <ul className="overflow-hidden rounded-lg bg-bg-1 shadow-[inset_0_0_0_1px_var(--color-line)] [&>li+li]:border-t [&>li+li]:border-line">
+    <section aria-label={t("Hosts")} className="mt-[22px] shrink-0">
+      <ul className="card overflow-hidden px-5 [&>li+li]:border-t [&>li+li]:border-line">
         {targets.map((target) => (
           <HostRow
             key={target.host}
@@ -383,8 +363,8 @@ function Hosts({ targets, selected, onSelect }: { targets: Target[]; selected?: 
           />
         ))}
         <li>
-          <form onSubmit={add} className="flex h-9 items-center gap-2 px-3">
-            <Plus className="size-3.5 shrink-0 text-fg-3" aria-hidden />
+          <form onSubmit={add} className="flex h-12 items-center gap-2.5">
+            <Plus className="size-4 shrink-0 text-fg-3" aria-hidden />
             <input
               value={adding}
               onChange={(event) => {
@@ -396,7 +376,7 @@ function Hosts({ targets, selected, onSelect }: { targets: Target[]; selected?: 
               aria-invalid={problem !== null}
               spellCheck={false}
               autoCapitalize="off"
-              className="h-7 min-w-0 flex-1 bg-transparent font-mono text-[0.75rem] text-fg outline-none placeholder:font-sans placeholder:text-fg-3"
+              className="h-7 min-w-0 flex-1 bg-transparent text-[0.875rem] text-fg outline-none placeholder:text-fg-3"
             />
             {adding.trim() && (
               <Button size="sm" variant="ghost" type="submit">
@@ -415,64 +395,32 @@ function Hosts({ targets, selected, onSelect }: { targets: Target[]; selected?: 
   );
 }
 
-function HostRow({
-  host,
-  samples,
-  stats,
-  here,
-  onSelect,
-  onRemove,
-}: {
-  host: string;
-  samples: Sample[];
-  stats: SeriesStats;
-  here: boolean;
-  onSelect(): void;
-  onRemove?: () => void;
-}) {
+function HostRow({ host, samples, stats, here, onSelect, onRemove }: { host: string; samples: Sample[]; stats: SeriesStats; here: boolean; onSelect(): void; onRemove?: () => void }) {
+  const last = samples[samples.length - 1];
   const grade = quality(stats);
   return (
-    <li
-      className={clsx(
-        "group relative grid h-9 grid-cols-[minmax(0,1fr)_64px_64px_56px_48px_28px] items-center gap-3 px-3 transition-colors",
-        here ? "bg-bg-2" : "hover:bg-bg-2/60",
-      )}
-    >
-      {here && <span className="absolute inset-y-1.5 left-0 w-[2px] rounded-r bg-accent" aria-hidden />}
-      <button type="button" onClick={onSelect} aria-current={here ? "true" : undefined} className="flex min-w-0 items-center gap-2.5 text-left after:absolute after:inset-0">
-        <StatusDot color={qualityColor[grade]} size={6} />
-        <span className="truncate font-mono text-[0.78125rem]">{host}</span>
+    <li className="group relative flex h-12 items-center gap-3">
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-current={here ? "true" : undefined}
+        className={clsx("min-w-0 flex-1 truncate text-left text-[0.875rem] after:absolute after:inset-0", here ? "font-semibold" : "hover:text-accent")}
+      >
+        {host}
       </button>
-      <span className="pointer-events-none">
-        <Sparkline values={samples.slice(-WINDOW).map((sample) => sample.ms)} color={qualityColor[grade]} width={64} />
-      </span>
-      <Num value={fmt(stats.avg)} unit="ms" />
-      <Num value={fmt(stats.jitter, 1)} unit="ms" tone={stats.jitter !== null && stats.jitter > 30 ? "bad" : stats.jitter !== null && stats.jitter > 10 ? "warn" : undefined} />
-      <Num
-        value={stats.sent ? fmt(stats.lossPercent) : null}
-        unit="%"
-        tone={stats.lossPercent >= 5 ? "bad" : stats.lossPercent > 0 ? "warn" : undefined}
-      />
-      <span className="relative z-10">
-        {onRemove && (
-          <IconButton label={t("Remove {host}", { host })} onClick={onRemove} className="size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
+      {onRemove && (
+        <span className="relative z-10">
+          <IconButton label={t("Remove {host}", { host })} onClick={onRemove} className="!size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
             <X className="size-3.5" aria-hidden />
           </IconButton>
-        )}
+        </span>
+      )}
+      {(grade === "fair" || grade === "poor") && (
+        <span className={clsx("text-[0.75rem]", grade === "poor" ? "text-bad" : "text-warn")}>{grade === "poor" ? t("Poor") : t("Uneven")}</span>
+      )}
+      <span className={clsx("selectable min-w-16 text-right text-[0.875rem] tabular", here ? "font-semibold" : "text-fg-3", last?.ms === null && "!text-bad")}>
+        {!last ? "—" : last.ms === null ? t("lost") : ms(last.ms)}
       </span>
     </li>
-  );
-}
-
-function Num({ value, unit, tone }: { value: string | null; unit: "ms" | "%"; tone?: "warn" | "bad" }) {
-  return (
-    <span
-      className={clsx(
-        "text-right font-mono tabular",
-        tone === "bad" ? "[&_[data-value]]:text-bad" : tone === "warn" ? "[&_[data-value]]:text-warn" : "[&_[data-value]]:text-fg-2",
-      )}
-    >
-      <Measure value={value} unit={unit} small />
-    </span>
   );
 }

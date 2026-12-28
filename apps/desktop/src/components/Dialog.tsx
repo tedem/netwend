@@ -123,14 +123,16 @@ function Shell({
   }, [before]);
 
   return (
-    <motion.div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-6 backdrop-blur-[2px]"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
-      onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}
-    >
+    <div className="fixed inset-0 z-50 grid place-items-center p-6" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+      {/* Beside the panel, not around it: The panel has to see the window behind both. */}
+      <motion.div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-black/35"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18 }}
+      />
       <motion.div
         ref={panel}
         tabIndex={-1}
@@ -138,49 +140,50 @@ function Shell({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={description ? `${id}-text` : undefined}
-        className={clsx(
-          // Parts that can't shrink any further scroll together, so nothing is drawn over the buttons in a small window.
-          "thin-scroll flex max-h-[86vh] w-full flex-col overflow-x-hidden rounded-xl bg-bg-2 outline-none",
-          "shadow-[0_0_0_1px_var(--color-line-2),0_24px_64px_-16px_rgb(0_0_0/0.6)]",
-          wide ? "max-w-[460px]" : "max-w-[400px]",
-        )}
-        initial={{ opacity: 0, y: 8, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 4, scale: 0.98 }}
-        transition={{ duration: 0.18, ease: EASE }}
+        className={clsx("glass flex max-h-[86vh] w-full flex-col rounded-3xl outline-none", wide ? "max-w-[460px]" : "max-w-[400px]")}
+        initial={{ opacity: 0, scale: 0.92 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.96 }}
+        transition={{ duration: 0.24, ease: EASE }}
       >
-        <div className="flex items-start justify-between gap-3 px-5 pt-4">
-          <h2 id={`${id}-title`} className="text-[0.9375rem] font-medium tracking-[-0.01em]">
-            {title}
-          </h2>
-          {closeButton && (
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={busy}
-              aria-label={t("Close")}
-              className="-mt-0.5 -mr-1.5 grid size-7 shrink-0 place-items-center rounded-md text-fg-3 transition-colors hover:bg-bg-3 hover:text-fg disabled:opacity-45"
-            >
-              <X className="size-4" aria-hidden />
-            </button>
-          )}
-        </div>
-        {description && (
-          <div id={`${id}-text`} className="mt-1.5 flex flex-col gap-2 px-5 text-[0.78125rem] leading-relaxed text-fg-2">
-            {description}
+        {/* Parts that can't shrink any further scroll together, so nothing is drawn over the buttons in a small window. */}
+        <div className="thin-scroll flex min-h-0 flex-col overflow-x-hidden rounded-[inherit]">
+          <div className="flex items-start justify-between gap-3 px-6 pt-5">
+            <h2 id={`${id}-title`} className="text-[0.9375rem] leading-5 font-semibold">
+              {title}
+            </h2>
+            {closeButton && (
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={busy}
+                aria-label={t("Close")}
+                className="-mt-1 -mr-2 grid size-7 shrink-0 place-items-center rounded-full bg-fill text-fg-2 transition-colors hover:bg-fill-hi hover:text-fg disabled:opacity-45"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            )}
           </div>
-        )}
-        {children}
+          {description && (
+            <div id={`${id}-text`} className="mt-2 flex flex-col gap-2 px-6 text-[0.8125rem] leading-relaxed text-fg-2">
+              {description}
+            </div>
+          )}
+          {children}
+        </div>
       </motion.div>
-    </motion.div>
+    </div>
   );
 }
+
+/** Buttons in a dialog are capsules, in line with its round corners. */
+const CAPSULES = "[&>button]:h-9 [&>button]:min-w-24 [&>button]:rounded-full [&>button]:px-4";
 
 /** The answers to a question, at the dialog's lower right; `aside` sits at the left. */
 export function DialogButtons({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="mt-5 flex flex-wrap items-center justify-end gap-2 px-5 pb-5">
-      {aside && <span className="mr-auto inline-flex min-w-0 items-center">{aside}</span>}
+    <div className={clsx("mt-6 flex flex-wrap items-center justify-end gap-2 px-5 pb-5", CAPSULES)}>
+      {aside && <span className="mr-auto inline-flex min-w-0 items-center pl-1">{aside}</span>}
       {children}
     </div>
   );
@@ -189,8 +192,8 @@ export function DialogButtons({ children, aside }: { children: ReactNode; aside?
 /** Footer row under a list, with a note at the left. */
 export function DialogActions({ children, note }: { children: ReactNode; note?: ReactNode }) {
   return (
-    <div className="sticky bottom-0 flex shrink-0 items-center gap-2 border-t border-line bg-bg-2 px-5 py-3">
-      <span className="min-w-0 flex-1 text-[0.75rem] text-fg-3">{note}</span>
+    <div className={clsx("flex shrink-0 items-center gap-2 border-t border-line px-5 py-4", CAPSULES)}>
+      <span className="min-w-0 flex-1 pl-1 text-[0.75rem] text-fg-3">{note}</span>
       {children}
     </div>
   );

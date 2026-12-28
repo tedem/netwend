@@ -4,16 +4,18 @@ export const measure: Record<string, string> = {
   "{value} ms": "{value} ms",
 
   // screens/Monitor.tsx
-  "Steady": "Kararlı",
+  "Details": "Ayrıntılar",
+  "30 seconds ago": "30 saniye önce",
+  "1 minute ago": "1 dakika önce",
+  "2 minutes ago": "2 dakika önce",
+  "Now": "Şimdi",
   "Uneven": "Dalgalı",
   "Poor": "Zayıf",
-  "No data": "Veri yok",
   "The last minute, one sample a second.": "Son bir dakika, saniyede bir örnek.",
   "{host}: no answer in {sent} samples": "{host}: {sent} örnekte yanıt yok",
   "{host}: average {avg}, min {min}, max {max}, 95th {p95}, jitter {jitter}, loss {loss} ({lost} of {sent})":
     "{host}: ortalama {avg}, en az {min}, en çok {max}, 95. yüzdelik {p95}, jitter {jitter}, kayıp {loss} ({sent} örnekten {lost})",
   "{value}%": "%{value}",
-  "Connection time, jitter, and loss to each host, measured once a second.": "Her sunucuya bağlantı süresi, jitter ve kayıp; saniyede bir ölçülür.",
   "Clear measurements": "Ölçümleri temizle",
   "Pause": "Duraklat",
   "Resume": "Devam et",
@@ -32,8 +34,7 @@ export const measure: Record<string, string> = {
     "Bir örnekle sonraki arasındaki ortalama değişim. Sesli görüşmeler ve oyunlar bunu gecikmeden önce hisseder.",
   "Loss": "Kayıp",
   "{lost} of {sent} samples in the last minute were lost": "Son bir dakikadaki {sent} örnekten {lost} tanesi kayboldu",
-  "-2 min": "-2 dk",
-  "now": "şimdi",
+  "Tunnel": "Tünel",
   "Waiting for the first answer": "İlk yanıt bekleniyor",
   "Start to measure through your direct connection.": "Doğrudan bağlantınız üzerinden ölçmek için başlatın.",
   "Start to measure through {route}.": "{route} üzerinden ölçmek için başlatın.",
@@ -47,14 +48,13 @@ export const measure: Record<string, string> = {
   "Remove {host}": "{host} sunucusunu kaldır",
 
   // screens/Tests.tsx
-  "Look at your connection, a site, or the line itself up close. Nothing here changes a setting.":
-    "Bağlantınıza, bir siteye ya da hattın kendisine yakından bakın. Buradaki hiçbir şey bir ayarı değiştirmez.",
   "What to test": "Ne test edilsin?",
   "This connection": "Bu bağlantı",
   "A site": "Bir site",
   "Under load": "Yük altında",
 
   // screens/tests/LoadTest.tsx
+  "Not measured yet": "Henüz ölçülmedi",
   "Idle": "Boşta",
   "Upload": "Yükleme",
   "Measuring idle": "Boşta ölçülüyor",
@@ -68,7 +68,7 @@ export const measure: Record<string, string> = {
     "Hat meşgulken gecikme neredeyse hiç değişmiyor: Yönlendirici kuyruğunu iyi yönetiyor.",
   "Latency under load": "Yük altında gecikme",
   "Grade: {grade}": "Not: {grade}",
-  "+{added} when busy": "meşgulken +{added}",
+  "+{added} when busy": "Meşgulken +{added}",
   "{rpm} round trips a minute": "dakikada {rpm} gidiş-dönüş",
   "{phase}: {latency}": "{phase}: {latency}",
   "{phase}: {latency}, {speed} Mbit/s": "{phase}: {latency}, {speed} Mbit/sn",

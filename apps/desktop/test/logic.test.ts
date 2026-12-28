@@ -19,6 +19,7 @@ import { bytes, list, ms, num, percent } from "../src/format";
 import { fromBackend, plural, setLanguage, t } from "../src/i18n";
 import { cleanHost, defaultHosts, hostProblem, quality, summarize, type Sample } from "../src/monitor";
 import { ariaShortcut, setPlatform, shortcut } from "../src/platform";
+import { add, judge, swing, typical } from "../src/pulse";
 import { siteName } from "../src/sites";
 import { status, trayText } from "../src/status";
 import { delayStarts, verdict } from "../src/trace";
@@ -95,7 +96,7 @@ describe("status", () => {
 
   it("is off with nothing running and the internet answering", () => {
     const off = status(snapshot(), check(true), null);
-    expect(off).toMatchObject({ phase: "idle", title: "Off", route: null });
+    expect(off).toMatchObject({ phase: "idle", title: "Not connected", route: null });
     expect(trayText(off)).toBe("Netwend is off");
   });
 
@@ -394,5 +395,37 @@ describe("dns", () => {
     expect(sameServers(["1.1.1.1"], ["1.1.1.1"])).toBe(true);
     expect(sameServers(["1.1.1.1"], ["1.0.0.1"])).toBe(false);
     expect(sameServers(["1.1.1.1"], [])).toBe(false);
+  });
+});
+
+describe("the connection's pulse", () => {
+  const beats = [20, 22, null, 21, 90].map((ms, index) => ({ at: index, ms }));
+
+  it("takes the middle of the answers as the usual time", () => {
+    expect(typical(beats)).toBe(22);
+    expect(typical([{ at: 0, ms: null }])).toBeNull();
+  });
+
+  it("starts over after a pause", () => {
+    expect(add([{ at: 0, ms: 20 }], { at: 1000, ms: 21 })).toHaveLength(2);
+    expect(add([{ at: 0, ms: 20 }], { at: 60_000, ms: 21 })).toEqual([{ at: 60_000, ms: 21 }]);
+  });
+
+  it("judges a time by how much it rose, and by itself once it is long", () => {
+    expect(judge(24, 21)).toBe("good");
+    expect(judge(60, 21)).toBe("slow");
+    expect(judge(95, 90)).toBe("good");
+    expect(judge(170, 165)).toBe("slow");
+    expect(judge(320, 310)).toBe("bad");
+    expect(judge(130, 21)).toBe("bad");
+    expect(judge(null, 21)).toBe("bad");
+  });
+
+  it("rises with longer times, falls with shorter ones, and stays in reach", () => {
+    expect(swing(21, 21)).toBe(0);
+    expect(swing(40, 21)).toBeGreaterThan(swing(25, 21));
+    expect(swing(12, 21)).toBeLessThan(0);
+    expect(swing(5000, 21)).toBeLessThanOrEqual(1);
+    expect(swing(null, 21)).toBe(1);
   });
 });

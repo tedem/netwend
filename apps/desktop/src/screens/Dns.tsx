@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { Notice } from "../components/Notice";
 import { Disclosure } from "../components/rows";
-import { Button, CopyButton, CopyReport, Mono, monoInputClass, PageHeader, radioKeys, Tooltip } from "../components/ui";
+import { Button, CopyButton, CopyReport, Mono, inputClass, Lead, Page, radioKeys, SectionLabel, Tooltip } from "../components/ui";
 import { answerText, divergent, dnsText, publicMedian, resolverKey, resolverLabel, sameServers, serversOf, type ServerChoice } from "../dns";
 import { clock, ms } from "../format";
 import { fromBackend, t } from "../i18n";
@@ -51,25 +51,25 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
   const odd = reports ? divergent(reports) : null;
 
   return (
-    <div className="flex min-h-full flex-col px-6 pt-5 pb-6">
-      <PageHeader
-        title="DNS"
-        description={t("Choose the DNS servers this computer uses, and compare how resolvers answer.")}
-      />
-
+    <Page title="DNS">
       <Servers backend={backend} warpOn={warpOn} reports={reports} onChanged={() => void compare()} />
 
       <EncryptedDns backend={backend} warpOn={warpOn} />
 
-      <div className="mt-7 mb-2 flex h-6 items-center justify-between">
-        <h2 className="text-[0.75rem] font-medium text-fg-3">{t("Comparison")}</h2>
-        <span className="flex items-center gap-1.5">
-          {sorted && checkedAt && <CopyReport text={() => dnsText(sorted, checkedAt)} />}
-          <Button size="sm" variant="ghost" onClick={() => void compare()} busy={running}>
-            {!running && <RotateCw className="size-3" aria-hidden />}
-            {running ? t("Comparing") : t("Compare again")}
-          </Button>
-        </span>
+      <div className="mt-9">
+        <SectionLabel
+          aside={
+            <span className="flex items-center gap-1.5">
+              {sorted && checkedAt && <CopyReport text={() => dnsText(sorted, checkedAt)} />}
+              <Button size="sm" variant="ghost" onClick={() => void compare()} busy={running}>
+                {!running && <RotateCw className="size-3" aria-hidden />}
+                {running ? t("Comparing") : t("Compare again")}
+              </Button>
+            </span>
+          }
+        >
+          {t("Comparison")}
+        </SectionLabel>
       </div>
 
       {failure && (
@@ -79,7 +79,7 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
       )}
 
       {odd && (
-        <p role="status" className="selectable mb-4 flex gap-2.5 rounded-lg bg-warn/8 px-3 py-2.5 text-[0.78125rem] text-warn">
+        <p role="status" className="selectable mb-4 flex gap-2.5 rounded-lg bg-warn/8 px-3 py-2.5 text-[0.8125rem] text-warn">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
             {t(
@@ -90,7 +90,7 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
         </p>
       )}
 
-      <div className="grid h-6 grid-cols-[16px_minmax(0,1.2fr)_112px_minmax(0,1fr)_64px_48px] items-center gap-3 px-3 text-[0.6875rem] text-fg-3">
+      <div className="grid h-7 grid-cols-[16px_minmax(0,1.2fr)_112px_minmax(0,1fr)_64px_56px] items-center gap-3 px-5 text-[0.75rem] text-fg-3">
         <span />
         <span>{t("Resolver")}</span>
         <span>{t("Address")}</span>
@@ -98,7 +98,7 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
         <span className="text-right">{t("Median")}</span>
         <span className="text-right">{t("Answered")}</span>
       </div>
-      <ul className="overflow-hidden rounded-lg bg-bg-1 shadow-[inset_0_0_0_1px_var(--color-line)] [&>li+li]:border-t [&>li+li]:border-line">
+      <ul className="card overflow-hidden [&>li+li]:border-t [&>li+li]:border-line">
         {sorted
           ? sorted.map((report) => (
               <Row
@@ -112,28 +112,28 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
           : failure
             ? null
             : [0, 1, 2, 3, 4].map((row) => (
-                <li key={row} className="flex h-10 items-center gap-3 px-3">
-                  <span className="h-2 w-28 animate-pulse rounded bg-bg-3" />
-                  <span className="ml-auto h-2 w-40 animate-pulse rounded bg-bg-3" />
+                <li key={row} className="flex h-11 items-center gap-3 px-4">
+                  <span className="h-2 w-28 rounded bg-bg-3" />
+                  <span className="ml-auto h-2 w-40 rounded bg-bg-3" />
                 </li>
               ))}
       </ul>
       {checkedAt && (
-        <p className="mt-2 text-right font-mono text-[0.6875rem] text-fg-3">
+        <p className="mt-2 text-right tabular text-[0.6875rem] text-fg-3">
           {clock(checkedAt)}
         </p>
       )}
 
-      <div className="mt-7">
+      <div className="mt-9">
         <ClearCaches backend={backend} />
       </div>
 
-      <p className="mt-auto pt-6 text-[0.71875rem] leading-relaxed text-fg-3">
+      <p className="mt-auto pt-6 text-[0.75rem] leading-relaxed text-fg-3">
         {t(
           "Each resolver is asked directly, over plain DNS on UDP port 53, for the same five names; the expandable rows show each one. Popular names usually come from the resolver's cache, which is what browsing sees too. A local resolver such as WARP's answers from this computer, so it's always fastest. A different DNS server gets around filtering that works through DNS only; blocks that inspect traffic itself aren't affected by it.",
         )}
       </p>
-    </div>
+    </Page>
   );
 }
 
@@ -142,42 +142,42 @@ function Row({ report, slowest, fastest, odd }: { report: ResolverReport; slowes
   return (
     <li>
       <Disclosure
-        className="grid grid-cols-[16px_minmax(0,1.2fr)_112px_minmax(0,1fr)_64px_48px]"
+        className="grid grid-cols-[16px_minmax(0,1.2fr)_112px_minmax(0,1fr)_64px_56px]"
         summary={
           <>
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[0.8125rem]">{resolverLabel(report)}</span>
-              {fastest && <span className="shrink-0 rounded bg-accent/10 px-1.5 py-px text-[0.65625rem] text-accent">{t("Fastest public")}</span>}
-              {report.system && <span className="shrink-0 rounded bg-bg-3 px-1.5 py-px text-[0.65625rem] text-fg-2">{t("In use")}</span>}
+            <span className="min-w-0 leading-snug">
+              <span className="block text-[0.875rem] font-medium">{resolverLabel(report)}</span>
+              {fastest && <span className="block text-[0.75rem] text-accent">{t("Fastest public")}</span>}
+              {report.system && <span className="block text-[0.75rem] text-fg-2">{t("In use")}</span>}
             </span>
             <Mono className="truncate text-fg-3">{report.address}</Mono>
-            <span className="relative h-1.5 overflow-hidden rounded-full bg-bg-2">
+            <span className="relative h-1.5 overflow-hidden rounded-full bg-bg-3">
               {report.medianMs !== null && (
                 <motion.span
-                  className={clsx("absolute inset-y-0 left-0 rounded-full", fastest ? "bg-accent/80" : odd ? "bg-warn/80" : "bg-fg-3/60")}
+                  className={clsx("absolute inset-y-0 left-0 rounded-full", fastest ? "bg-accent" : odd ? "bg-warn" : "bg-fg-3/70")}
                   initial={{ width: 0 }}
                   animate={{ width: `${Math.max(2, (report.medianMs / slowest) * 100)}%` }}
                   transition={{ type: "spring", stiffness: 220, damping: 30 }}
                 />
               )}
             </span>
-            <span className={clsx("text-right font-mono text-[0.75rem] tabular", report.medianMs === null ? "text-bad" : "text-fg")}>
+            <span className={clsx("text-right  text-[0.75rem] tabular", report.medianMs === null ? "text-bad" : "text-fg")}>
               {report.medianMs === null ? t("none") : ms(report.medianMs, 1)}
             </span>
-            <span className={clsx("text-right font-mono text-[0.75rem] tabular", missing ? "text-warn" : "text-fg-2")}>
+            <span className={clsx("text-right  text-[0.75rem] tabular", missing ? "text-warn" : "text-fg-2")}>
               {report.answered}/{report.answers.length}
             </span>
           </>
         }
       >
-        <ul className="py-1.5 pr-3 pl-[40px]">
+        <ul className="py-2 pr-4 pl-11">
           {report.answers.map((answer) => (
             <li key={answer.name} className="flex h-7 items-center gap-4">
               <Mono className="w-40 shrink-0 truncate text-fg-2">{answer.name}</Mono>
-              <span className={clsx("selectable w-16 shrink-0 text-right font-mono text-[0.71875rem] tabular", answer.ms === null ? "text-bad" : "text-fg-2")}>
+              <span className={clsx("selectable w-16 shrink-0 text-right  text-[0.75rem] tabular", answer.ms === null ? "text-bad" : "text-fg-2")}>
                 {answer.ms === null ? "—" : ms(answer.ms, 1)}
               </span>
-              <span className="selectable min-w-0 flex-1 truncate font-mono text-[0.71875rem] text-fg-3">{answerText(answer)}</span>
+              <span className="selectable min-w-0 flex-1 truncate tabular text-[0.75rem] text-fg-3">{answerText(answer)}</span>
               {answer.addresses.length > 0 && <CopyButton value={answer.addresses.join("\n")} label={t("Copy addresses")} />}
             </li>
           ))}
@@ -243,7 +243,7 @@ function Servers({
 
   if (state && !state.supported) {
     return (
-      <p className="rounded-lg bg-bg-1 px-3 py-2.5 text-[0.78125rem] text-fg-3">
+      <p className="rounded-lg bg-bg-1 px-3 py-2.5 text-[0.8125rem] text-fg-3">
         {t("Changing DNS servers is only supported on macOS so far. The comparison below works everywhere.")}
       </p>
     );
@@ -281,13 +281,12 @@ function Servers({
     }
   }
 
-  const tiles: { id: string; title: string; detail: string; address?: boolean; hint?: string; measured?: number | null; choice: Choice }[] = [
+  const tiles: { id: string; title: string; detail: string; hint?: string; measured?: number | null; choice: Choice }[] = [
     { id: "automatic", title: t("Automatic"), detail: t("Network's own"), choice: { kind: "automatic" } },
     ...presets.map((preset) => ({
       id: preset.id,
       title: preset.name,
       detail: preset.servers[0],
-      address: true,
       hint: `${fromBackend(preset.note)} (${preset.servers.join(", ")})`,
       measured: publicMedian(reports, preset.servers[0]),
       choice: { kind: "preset", preset } as Choice,
@@ -302,19 +301,15 @@ function Servers({
 
   return (
     <section aria-labelledby="servers-label">
-      <div className="mb-2 flex h-6 items-center justify-between gap-3">
-        <h2 id="servers-label" className="text-[0.75rem] font-medium text-fg-3">
-          {state?.service ? t("DNS servers for {service}", { service: state.service }) : t("DNS servers")}
-        </h2>
-        <span className="truncate text-[0.75rem] text-fg-3">
-          {rich("In use: {servers}", { servers: <span className="selectable font-mono text-fg-2">{state ? describeServers(current) : "..."}</span> })}
-        </span>
-      </div>
+      <Lead
+        over={<h2 id="servers-label">{state?.service ? t("DNS servers for {service}", { service: state.service }) : t("DNS servers")}</h2>}
+        title={tiles.find((tile) => tile.id === key(currentChoice))?.title ?? "..."}
+        under={rich("In use: {servers}", { servers: <span className="selectable tabular">{state ? describeServers(current) : "..."}</span> })}
+      />
 
-      <div role="radiogroup" aria-labelledby="servers-label" onKeyDown={radioKeys} className="grid grid-cols-3 gap-1.5 lg:grid-cols-6">
+      <div role="radiogroup" aria-labelledby="servers-label" onKeyDown={radioKeys} className="card mt-6 overflow-hidden [&>*+*]:border-t [&>*+*]:border-line">
         {tiles.map((tile, index) => {
           const on = key(shown) === tile.id;
-          const inUse = key(currentChoice) === tile.id;
           const button = (
             <button
               type="button"
@@ -323,27 +318,16 @@ function Servers({
               tabIndex={on || (shown === null && index === 0) ? 0 : -1}
               disabled={!state || busy !== null}
               onClick={() => setChoice(tile.choice)}
-              className={clsx(
-                "relative flex w-full min-w-0 flex-col items-start rounded-lg px-3 py-2.5 text-left transition-[background-color,box-shadow] duration-150 disabled:opacity-60",
-                on
-                  ? "bg-bg-3 shadow-[inset_0_0_0_1px_var(--color-focus)]"
-                  : "bg-bg-1 shadow-[inset_0_0_0_1px_var(--color-line)] hover:bg-bg-2",
-              )}
+              className="flex h-12 w-full min-w-0 items-center gap-3 px-5 text-left text-[0.875rem] -outline-offset-3 transition-colors hover:bg-bg-2 disabled:opacity-60"
             >
-              <span className="flex w-full items-center justify-between gap-1">
-                <span className="truncate text-[0.8125rem]">{tile.title}</span>
-                {inUse && <Check className="size-3.5 shrink-0 text-ok" aria-label={t("In use")} />}
-              </span>
-              <span className={clsx("mt-0.5 w-full truncate text-[0.6875rem] text-fg-3", tile.address ? "font-mono" : "font-sans")}>
-                {tile.detail}
-              </span>
-              <span className="mt-1.5 h-4 font-mono text-[0.6875rem] text-fg-2 tabular">
-                {tile.measured != null ? ms(tile.measured) : ""}
-              </span>
+              <Check className={clsx("size-4 shrink-0 text-accent", !on && "invisible")} strokeWidth={2.5} aria-hidden />
+              <span className={clsx("truncate", on && "font-semibold")}>{tile.title}</span>
+              <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-fg-3 tabular">{tile.detail}</span>
+              {tile.measured != null && <span className="shrink-0 text-fg-3 tabular">{ms(tile.measured)}</span>}
             </button>
           );
           return tile.hint ? (
-            <Tooltip key={tile.id} text={tile.hint} className="flex min-w-0">
+            <Tooltip key={tile.id} text={tile.hint} className="!flex min-w-0">
               {button}
             </Tooltip>
           ) : (
@@ -363,7 +347,7 @@ function Servers({
           aria-invalid={shown.text.trim() !== "" && wanted === null}
           spellCheck={false}
           autoCapitalize="off"
-          className={clsx(monoInputClass, "mt-2 w-full bg-bg-1 px-2.5")}
+          className={clsx(inputClass, "mt-3 !h-10 w-full px-4")}
         />
       )}
 
@@ -385,41 +369,40 @@ function Servers({
         </p>
       )}
 
-      <div className="mt-3 flex min-h-8 items-center gap-2">
-        <Button
-          variant="primary"
-          disabled={!changed || busy !== null}
-          busy={busy === "apply"}
-          onClick={() => void act("apply")}
-        >
-          {wanted && wanted.length === 0 ? t("Use automatic") : t("Use these servers")}
-        </Button>
+      <div className="mt-4 flex min-h-8 items-center gap-2 empty:hidden">
+        {choice && (
+          <Button variant="primary" disabled={!changed || busy !== null} busy={busy === "apply"} onClick={() => void act("apply")}>
+            {wanted && wanted.length === 0 ? t("Use automatic") : t("Use these servers")}
+          </Button>
+        )}
         {choice && (
           <Button variant="ghost" onClick={() => setChoice(null)} disabled={busy !== null}>
             {t("Cancel")}
           </Button>
         )}
-        <span className="min-w-0 flex-1 text-[0.75rem] text-fg-3">
-          {changed ? (
-            t("The system may ask for your password.")
-          ) : flushed === "done" ? (
-            <span className="text-ok" role="status">{t("DNS cache cleared")}</span>
-          ) : flushed ? (
-            <>
-              {t("Names this computer already looked up stay cached.")}{" "}
-              <button
-                type="button"
-                className="rounded-sm text-fg-2 underline decoration-line-2 underline-offset-2 hover:text-fg disabled:opacity-60"
-                disabled={flushed === "busy"}
-                onClick={() => void flushDns()}
-              >
-                {flushed === "busy" ? t("Clearing...") : t("Clear the DNS cache")}
-              </button>
-            </>
-          ) : (
-            ""
-          )}
-        </span>
+        {(changed || flushed) && (
+          <span className="min-w-0 flex-1 text-[0.75rem] text-fg-3">
+            {changed ? (
+              t("The system may ask for your password.")
+            ) : flushed === "done" ? (
+              <span className="text-ok" role="status">{t("DNS cache cleared")}</span>
+            ) : flushed ? (
+              <>
+                {t("Names this computer already looked up stay cached.")}{" "}
+                <button
+                  type="button"
+                  className="rounded-sm text-fg-2 underline decoration-fg-3 underline-offset-2 hover:text-fg disabled:opacity-60"
+                  disabled={flushed === "busy"}
+                  onClick={() => void flushDns()}
+                >
+                  {flushed === "busy" ? t("Clearing...") : t("Clear the DNS cache")}
+                </button>
+              </>
+            ) : (
+              ""
+            )}
+          </span>
+        )}
         {state?.saved && (
           <Button onClick={() => void act("restore")} busy={busy === "restore"} disabled={busy !== null}>
             {busy !== "restore" && <RotateCcw className="size-3.5" aria-hidden />}
@@ -433,7 +416,7 @@ function Servers({
         </div>
       )}
       {state?.saved && (
-        <p className="mt-2 text-[0.71875rem] text-fg-3">
+        <p className="mt-2 text-[0.75rem] text-fg-3">
           {t(
             "Netwend changed the DNS servers of {service}. Restore puts back what was there before, even after a restart.",
             { service: state.saved.service },

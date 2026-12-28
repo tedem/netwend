@@ -337,22 +337,11 @@ impl Backend {
             let _ = item.install();
         }
         // Apps of the profile that ran before keep the proxy they were
-        // given. Where that is gone they are left behind, except those the
-        // new profile opens itself.
+        // given. Where that is gone they are left behind.
         let now = self.running_proxy().ok().flatten();
-        let reopened: Vec<PathBuf> = match &state {
-            EngineState::Running { profile, .. } => config
-                .profile(profile)
-                .map(|profile| {
-                    let enabled = profile.apps.iter().filter(|app| app.enabled);
-                    enabled.map(|app| app.executable.clone()).collect()
-                })
-                .unwrap_or_default(),
-            EngineState::Stopped => Vec::new(),
-        };
         *lock(&self.left_behind) = before
             .into_iter()
-            .filter(|(_, path, url)| Some(url) != now.as_ref() && !reopened.contains(path))
+            .filter(|(_, _, url)| Some(url) != now.as_ref())
             .collect();
         Ok(self.view(&config, state))
     }
@@ -431,10 +420,21 @@ impl Backend {
         left.iter().map(|(name, _, _)| name.clone()).collect()
     }
 
-    /// Quits the apps left behind and opens them again with no proxy.
-    pub fn restart_apps_directly(&self) -> Vec<Launched> {
-        let apps = std::mem::take(&mut *lock(&self.left_behind));
-        crate::apps::restart_direct(&apps)
+    /// Quits the apps left behind and opens them again: those the running
+    /// profile is for through its proxy, the others with none.
+    pub fn restart_apps_left_behind(&self) -> Vec<Launched> {
+        let left = std::mem::take(&mut *lock(&self.left_behind));
+        let chosen: Vec<PathBuf> = self
+            .running_apps()
+            .map(|apps| apps.into_iter().map(|app| app.executable).collect())
+            .unwrap_or_default();
+        let now = self.running_proxy().ok().flatten();
+        left.iter()
+            .filter_map(|(name, path, url)| {
+                let now = now.as_deref().filter(|_| chosen.contains(path));
+                crate::apps::restart(name, path, url, now)
+            })
+            .collect()
     }
 
     /// Called when the app quits: The proxy goes away with the process, so
@@ -532,6 +532,18 @@ impl Backend {
         crate::check::run(proxy.as_deref(), &self.warp(), sites)
     }
 
+    /// One beat of the connection's pulse: directly, and the way the running
+    /// profile carries traffic.
+    pub fn pulse(&self, pulse: &crate::pulse::Pulse) -> crate::pulse::Beats {
+        use crate::pulse::Way;
+        let way = match self.running_proxy() {
+            Ok(Some(proxy)) => Way::Proxy(proxy),
+            _ if matches!(live_state(&self.paths.state), EngineState::Running { .. }) => Way::Whole,
+            _ => Way::Off,
+        };
+        pulse.beats(way, crate::check::INTERNET_URL)
+    }
+
     /// The URL apps of the running profile should use: Netwend's proxy, or
     /// WARP's (the app's or the built-in one's) while it runs for chosen apps. `None` when nothing listens.
     fn running_proxy(&self) -> Result<Option<String>, CommandError> {
@@ -610,30 +622,37 @@ impl Backend {
         })
     }
 
-    /// Opens the running profile's apps through its route. With `restart`,
-    /// an app already open some other way is quit and opened again.
-    pub fn launch_apps(&self, restart: bool) -> Result<Vec<Launched>, CommandError> {
+    /// The apps of the running profile that are turned on.
+    fn running_apps(&self) -> Result<Vec<AppRule>, CommandError> {
         let EngineState::Running { profile, .. } = live_state(&self.paths.state) else {
             return Err(CommandError::new(3, "Start a profile first"));
         };
         let config = Config::load_or_default(&self.paths.config)?;
-        let apps: Vec<(String, PathBuf)> = config
-            .profile(&profile)?
-            .apps
+        let apps = &config.profile(&profile)?.apps;
+        Ok(apps.iter().filter(|app| app.enabled).cloned().collect())
+    }
+
+    /// Opens one of the running profile's apps, the one at `executable`,
+    /// through its route. With `restart`, an app already open some other way
+    /// is quit and opened again.
+    pub fn launch_app(&self, executable: &Path, restart: bool) -> Result<Launched, CommandError> {
+        let apps = self.running_apps()?;
+        let app = apps
             .iter()
-            .filter(|app| app.enabled)
-            .map(|app| (app.name.clone(), app.executable.clone()))
-            .collect();
-        if apps.is_empty() {
-            return Ok(Vec::new());
-        }
+            .find(|app| app.executable == executable)
+            .ok_or_else(|| CommandError::new(3, "This app isn't one of the chosen apps"))?;
         let url = self.running_proxy()?.ok_or_else(|| {
             CommandError::new(
                 6,
                 "The profile is running, but nothing listens for its apps",
             )
         })?;
-        Ok(crate::apps::launch_all(&apps, &url, restart))
+        Ok(crate::apps::launch(
+            &app.name,
+            &app.executable,
+            &url,
+            restart,
+        ))
     }
 
     /// Registers Netwend's built-in WARP client, accepting Cloudflare's
@@ -1279,9 +1298,13 @@ executable = "/nonexistent/Discord.app"
         let backend = backend(dir.path());
         backend.start(Some("chat")).unwrap();
         // The app isn't installed in the test, so it is reported, not started.
-        let launched = backend.launch_apps(false).unwrap();
-        assert_eq!(launched.len(), 1);
-        assert_eq!(launched[0].name, "Discord");
+        let config = Config::load_or_default(&backend.paths.config).unwrap();
+        let discord = config.profile("chat").unwrap().apps[0].executable.clone();
+        let launched = backend.launch_app(&discord, false).unwrap();
+        assert_eq!(launched.name, "Discord");
+        // Only an app of the profile is opened.
+        let other = backend.launch_app(Path::new("/nonexistent/Other.app"), false);
+        assert_eq!(other.unwrap_err().code, 3);
         assert_eq!(
             backend
                 .running_proxy()
@@ -1311,7 +1334,7 @@ executable = "/nonexistent/Discord.app"
         backend.start(Some("chat")).unwrap();
         backend.stop().unwrap();
         assert!(backend.apps_left_behind().is_empty());
-        assert!(backend.restart_apps_directly().is_empty());
+        assert!(backend.restart_apps_left_behind().is_empty());
     }
 
     #[test]
