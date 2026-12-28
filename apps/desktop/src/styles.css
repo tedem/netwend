@@ -360,20 +360,16 @@
 
 /* Grain: the texture of a matte, slightly frosted surface. Two noise tiles,
    drawn once: soft light speckle that shows even on the darkest surfaces,
-   and fine dark speckle blended as an overlay. It covers the whole window,
-   only the bar at the top, or nothing, as the settings say. */
+   and fine dark speckle blended as an overlay. It is light, so it is felt
+   more than seen. */
 :root {
-  /* Strength, 0 to 1; the settings set it. */
-  --grain: 0.5;
   --grain-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.6 -0.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --grain-ink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.05 0 0 0 0 0.07 0 0 0 0 0.14 0 0 0 1.6 -0.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --grain-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='turbulence' baseFrequency='1' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-:root[data-grain="window"] body::before,
-:root[data-grain="window"] body::after,
-:root[data-grain="sidebar"] .grain-host::before,
-:root[data-grain="sidebar"] .grain-host::after {
+body::before,
+body::after {
   content: "";
   position: fixed;
   inset: 0;
@@ -382,72 +378,27 @@
   z-index: 5;
 }
 
-:root[data-grain="sidebar"] .grain-host::before,
-:root[data-grain="sidebar"] .grain-host::after {
-  position: absolute;
-  z-index: 0;
-}
-
-:root[data-grain="window"] body::before,
-:root[data-grain="sidebar"] .grain-host::before {
-  opacity: calc(0.1 * var(--grain));
+body::before {
+  opacity: 0.02;
   background-image: var(--grain-light);
 }
 
 /* On light surfaces the light speckle and the overlay barely show, so the
    light theme draws the same frosted noise in ink instead. */
-:root[data-theme="light"] body::before,
-:root[data-theme="light"] .grain-host::before {
-  opacity: calc(0.14 * var(--grain));
+:root[data-theme="light"] body::before {
+  opacity: 0.028;
   background-image: var(--grain-ink);
   mix-blend-mode: multiply;
 }
 
-:root[data-grain="window"] body::after,
-:root[data-grain="sidebar"] .grain-host::after {
+body::after {
   mix-blend-mode: overlay;
   background-image: var(--grain-dark);
-  opacity: calc(0.9 * var(--grain));
+  opacity: 0.18;
 }
 
-:root[data-theme="light"][data-grain] body::after,
-:root[data-theme="light"][data-grain] .grain-host::after {
-  opacity: calc(0.6 * var(--grain));
-}
-
-/* The texture strength slider: a thin track filled up to the thumb. */
-input[type="range"].strength {
-  appearance: none;
-  background: transparent;
-}
-
-input[type="range"].strength::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 999px;
-  background: linear-gradient(to right, var(--color-accent) var(--fill), var(--color-fill) var(--fill));
-}
-
-input[type="range"].strength::-webkit-slider-thumb {
-  appearance: none;
-  width: 24px;
-  height: 16px;
-  margin-top: -5px;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.1);
-  transition: transform 140ms;
-}
-
-input[type="range"].strength:active::-webkit-slider-thumb {
-  transform: scale(1.15);
-}
-
-input[type="range"].strength:focus-visible {
-  outline: none;
-}
-
-input[type="range"].strength:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px var(--color-focus);
+:root[data-theme="light"] body::after {
+  opacity: 0.12;
 }
 
 /* Notifications float too. The text keeps its width and the

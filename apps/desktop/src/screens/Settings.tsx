@@ -1,15 +1,13 @@
 import { ExternalLink } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { reduceTransparency, transparencyReduced } from "../appearance";
 import { OPEN_COMMANDS } from "../components/Commands";
-import { Choices, Panel, Row, Segmented, Strength, Switch } from "../components/controls";
+import { Choices, Panel, Row, Segmented, Switch } from "../components/controls";
 import { Button, Page, SectionLabel } from "../components/ui";
 import { fromBackend, t } from "../i18n";
-import { EASE } from "../motion";
 import { platform, shortcut } from "../platform";
-import type { AppSettings, Backend, Grain, OnClose, OpenApp, ReleaseInfo, Snapshot, Theme, WarpStatus } from "../types";
+import type { AppSettings, Backend, OnClose, OpenApp, ReleaseInfo, Snapshot, Theme, WarpStatus } from "../types";
 import { Installation } from "./settings/Installation";
 import { RemoveData } from "./settings/RemoveData";
 import { TunnelSection } from "./settings/TunnelSection";
@@ -136,33 +134,6 @@ export function Settings({
               }}
             />
           </Row>
-          <Row label={t("Texture")} hint={t("A fine grain, like a matte surface.")}>
-            <Segmented<Grain>
-              label={t("Texture")}
-              value={settings.grain}
-              onChange={(grain) => update({ grain })}
-              options={[
-                { value: "window", label: t("Whole window") },
-                { value: "sidebar", label: t("Top bar only") },
-                { value: "off", label: t("Off") },
-              ]}
-            />
-          </Row>
-          <AnimatePresence initial={false}>
-            {settings.grain !== "off" && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.2, ease: EASE }}
-                className="overflow-hidden"
-              >
-                <Row label={t("Texture strength")} hint={t("From barely there to clearly grainy.")}>
-                  <Strength value={settings.grainStrength} onChange={(grainStrength) => update({ grainStrength })} />
-                </Row>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </Panel>
       </section>
 

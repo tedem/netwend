@@ -132,7 +132,7 @@ const MOCK_DOH: DohProvider[] = [
 ];
 let mockEncrypted: EncryptedDnsState = { supported: true, installed: null, downloaded: null };
 
-const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", grain: "window", grainStrength: 20, onClose: "ask", openApp: "ask", checkUpdates: true, sites: [] };
+const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", onClose: "ask", openApp: "ask", checkUpdates: true, sites: [] };
 
 let updateProgress: ((percent: number | null) => void) | null = null;
 

@@ -1,9 +1,7 @@
 import clsx from "clsx";
 import { motion } from "motion/react";
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { percent } from "../format";
-import { t } from "../i18n";
 import { radioKeys } from "./ui";
 
 /** The raised piece under the chosen segment. */
@@ -118,59 +116,6 @@ export function Choices<T extends string>({
           </button>
         );
       })}
-    </div>
-  );
-}
-
-const STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-
-/** Texture strength in steps of ten, with a notch and number at each. */
-export function Strength({ value, onChange }: { value: number; onChange(value: number): void }) {
-  const current = Math.min(100, Math.max(10, Math.round(value / 10) * 10));
-  const at = (step: number) => ((step - 10) / 90) * 100;
-  return (
-    <div className="w-[312px] shrink-0 px-1.5">
-      <div className="relative">
-        <input
-          type="range"
-          min={10}
-          max={100}
-          step={10}
-          value={current}
-          aria-label={t("Texture strength")}
-          aria-valuetext={percent(current)}
-          onChange={(event) => onChange(Number(event.target.value))}
-          className="strength relative z-[1] h-5 w-full"
-          style={{ "--fill": `${at(current)}%` } as CSSProperties}
-        />
-        {/* Notches sit under the track, inset by half the thumb so they line up with its stops. */}
-        <div className="pointer-events-none absolute inset-x-3 top-1/2 h-0" aria-hidden>
-          {STEPS.map((step) => (
-            <span
-              key={step}
-              className={clsx("absolute top-[6px] h-1.5 w-px -translate-x-1/2", step <= current ? "bg-accent" : "bg-fg-3/50")}
-              style={{ left: `${at(step)}%` }}
-            />
-          ))}
-        </div>
-      </div>
-      <div className="relative mx-3 mt-1.5 h-3.5" aria-hidden>
-        {STEPS.map((step) => (
-          <button
-            key={step}
-            type="button"
-            tabIndex={-1}
-            onClick={() => onChange(step)}
-            className={clsx(
-              "absolute -translate-x-1/2  text-[0.6875rem] leading-none tabular transition-colors",
-              step === current ? "text-fg" : "text-fg-3 hover:text-fg-2",
-            )}
-            style={{ left: `${at(step)}%` }}
-          >
-            {step}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

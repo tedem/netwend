@@ -90,7 +90,6 @@ export function TopBar({
   };
   return (
     <header data-tauri-drag-region className="absolute inset-x-0 top-0 z-20 grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4">
-      <span aria-hidden className="grain-host pointer-events-none absolute inset-0 overflow-hidden" />
       <nav aria-label={t("Sections")} className="col-start-2">
         <ul className={group}>
           {screens.map((item) => {

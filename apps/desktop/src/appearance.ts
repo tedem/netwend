@@ -73,8 +73,6 @@ export function useAppearance(settings: AppSettings | null, language: string): "
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = resolved;
-    root.dataset.grain = settings?.grain ?? "window";
-    root.style.setProperty("--grain", String((settings?.grainStrength ?? 20) / 100));
     if (settings) rememberAppearance(resolved, language);
   }, [resolved, settings, language]);
 

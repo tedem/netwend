@@ -46,16 +46,6 @@ pub fn from_locale(locale: Option<&str>) -> Language {
     }
 }
 
-/// Where the grain texture shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Grain {
-    #[default]
-    Window,
-    Sidebar,
-    Off,
-}
-
 /// What the window's close button does.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,9 +74,6 @@ pub enum OpenApp {
 pub struct Settings {
     pub language: Language,
     pub theme: Theme,
-    pub grain: Grain,
-    /// How strong the grain is: 10 to 100, in steps of ten.
-    pub grain_strength: u8,
     pub on_close: OnClose,
     pub open_app: OpenApp,
     /// Whether to ask GitHub now and then if a newer release is out.
@@ -95,17 +82,11 @@ pub struct Settings {
     pub sites: Vec<String>,
 }
 
-/// The grain's strength when nothing else is chosen: light, so it is felt
-/// more than seen.
-pub const GRAIN_STRENGTH: u8 = 20;
-
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             language: Language::default(),
             theme: Theme::default(),
-            grain: Grain::default(),
-            grain_strength: GRAIN_STRENGTH,
             on_close: OnClose::default(),
             open_app: OpenApp::default(),
             check_updates: true,
@@ -169,8 +150,6 @@ impl SettingsStore {
 
     /// Saves `settings`; they take effect even if writing the file fails.
     pub fn set(&self, mut settings: Settings) -> Result<Settings, String> {
-        // Steps of ten from 10 to 100, as the slider offers them.
-        settings.grain_strength = settings.grain_strength.clamp(10, 100).div_ceil(10) * 10;
         settings.sites = crate::check::sites(&settings.sites);
         self.save(|stored| stored.settings = settings.clone())?;
         Ok(settings)
@@ -206,8 +185,6 @@ mod tests {
             Settings {
                 language: Language::System,
                 theme: Theme::System,
-                grain: Grain::Window,
-                grain_strength: 20,
                 on_close: OnClose::Ask,
                 open_app: OpenApp::Ask,
                 check_updates: true,
@@ -222,8 +199,6 @@ mod tests {
         let chosen = Settings {
             language: Language::Tr,
             theme: Theme::Light,
-            grain: Grain::Sidebar,
-            grain_strength: 80,
             on_close: OnClose::Quit,
             open_app: OpenApp::Never,
             check_updates: false,
@@ -247,7 +222,6 @@ mod tests {
             (partial.theme, partial.on_close),
             (Theme::Dark, OnClose::Ask)
         );
-        assert_eq!(partial.grain_strength, GRAIN_STRENGTH);
         assert!(partial.check_updates);
     }
 
@@ -282,15 +256,15 @@ mod tests {
     }
 
     #[test]
-    fn strength_stays_within_a_hundred() {
+    fn a_file_with_settings_that_are_gone_keeps_the_rest() {
         let dir = tempfile::tempdir().unwrap();
-        let store = SettingsStore::open(dir.path());
-        let saved = store
-            .set(Settings {
-                grain_strength: 250,
-                ..Settings::default()
-            })
-            .unwrap();
-        assert_eq!(saved.grain_strength, 100);
+        // Netwend 0.6.0 and earlier had a choice of texture.
+        let text = r#"{"theme":"dark","grain":"off","grainStrength":80,"onClose":"quit"}"#;
+        std::fs::write(dir.path().join("settings.json"), text).unwrap();
+        let settings = SettingsStore::open(dir.path()).get();
+        assert_eq!(
+            (settings.theme, settings.on_close),
+            (Theme::Dark, OnClose::Quit)
+        );
     }
 }

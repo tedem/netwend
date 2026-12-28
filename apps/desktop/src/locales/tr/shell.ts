@@ -94,9 +94,6 @@ export const shell: Record<string, string> = {
   "Registering...": "Kaydolunuyor...",
   "Agree and register": "Kabul et ve kaydol",
 
-  // components/controls.tsx
-  "Texture strength": "Doku yoğunluğu",
-
   // components/ui.tsx
   "Copied": "Kopyalandı",
   "Copy": "Kopyala",
@@ -185,7 +182,6 @@ export const shell: Record<string, string> = {
 
   // screens/Settings.tsx
   "Makes menus, notifications, and dialogs solid.": "Menüleri, bildirimleri ve iletişim kutularını opak yapar.",
-  "Top bar only": "Yalnızca üst çubuk",
   "Everything Netwend can do, in one list to search.": "Netwend'in yapabildiği her şey, arayabileceğiniz tek bir listede.",
   "Keep running in the menu bar": "Menü çubuğunda çalışmaya devam et",
   "Starts in the menu bar, without the window.": "Pencere açılmadan menü çubuğunda başlar.",
@@ -205,11 +201,6 @@ export const shell: Record<string, string> = {
   "Light": "Açık",
   "Dark": "Koyu",
   "Reduce transparency": "Saydamlığı azalt",
-  "Texture": "Doku",
-  "A fine grain, like a matte surface.": "Mat bir yüzeydeki gibi ince bir pürüz.",
-  "Whole window": "Tüm pencere",
-  "Off": "Kapalı",
-  "From barely there to clearly grainy.": "Belli belirsizden belirgine.",
   "Connecting a single app": "Tek uygulamayla bağlanma",
   "When you connect with one chosen app": "Tek seçili uygulamayla bağlandığınızda",
   "Ask the next time": "Bir sonraki seferde sor",

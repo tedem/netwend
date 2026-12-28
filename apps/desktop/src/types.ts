@@ -433,7 +433,6 @@ export type LoadReport = {
 };
 
 export type Theme = "system" | "light" | "dark";
-export type Grain = "window" | "sidebar" | "off";
 export type OnClose = "ask" | "tray" | "quit";
 export type OpenApp = "ask" | "open" | "never";
 /** What is known about Netwend's releases on GitHub. */
@@ -449,9 +448,6 @@ export type AppSettings = {
   /** "system" picks Turkish on a Turkish system and English otherwise. */
   language: "system" | "en" | "tr";
   theme: Theme;
-  grain: Grain;
-  /** How strong the grain is, 0 to 100. */
-  grainStrength: number;
   onClose: OnClose;
   /** Whether connecting a single chosen app opens it. */
   openApp: OpenApp;
