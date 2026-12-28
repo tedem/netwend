@@ -29,6 +29,6 @@
   },
   "homepage": "https://github.com/tedem/netwend#readme",
   "devDependencies": {
-    "@tedem/solo": "^0.3.0"
+    "@tedem/solo": "^0.7.0"
   }
 }

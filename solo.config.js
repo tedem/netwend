@@ -91,7 +91,4 @@ export default defineConfig({
   history: true,
   tags: { name: true, keep: true, commit: true, verify: true },
   release: { verbs: true },
-
-  // Written on this computer only. With `limits`, agents leave pushing to a person.
-  agents: { limits: true },
 });

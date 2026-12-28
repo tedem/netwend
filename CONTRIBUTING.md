@@ -29,8 +29,6 @@ cd apps/desktop && npx tauri dev
 
 `.solo/pre-commit` and `.solo/pre-push` add the Rust tools to the `PATH` first, for Git clients that don't have them there.
 
-`npm run prepare` also writes `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md` for AI agents. None of them is in the repository.
-
 `.github/workflows/ci.yml` runs the same checks on macOS and Windows after each push to `main` and for each pull request. On Linux, it checks the engine and the `netwend` command only.
 
 - `npm run check`: runs the UI build and its tests, rustfmt, Clippy, and the Rust tests, and changes no tracked file.
