@@ -14,7 +14,7 @@ export interface Command {
   run(): void;
 }
 
-/** Sent to the window to open the list of commands, as Settings does. */
+/** Sent to the window to open the list of commands, as the top bar does. */
 export const OPEN_COMMANDS = "netwend:commands";
 
 /** Everything the app can do, by name. The arrows move, Return runs. */

@@ -2,11 +2,10 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
 import { reduceTransparency, transparencyReduced } from "../appearance";
-import { OPEN_COMMANDS } from "../components/Commands";
 import { Choices, Panel, Row, Segmented, Switch } from "../components/controls";
 import { Button, Page, SectionLabel } from "../components/ui";
 import { fromBackend, t } from "../i18n";
-import { platform, shortcut } from "../platform";
+import { platform } from "../platform";
 import type { AppSettings, Backend, OnClose, OpenApp, ReleaseInfo, Snapshot, Theme, WarpStatus } from "../types";
 import { Installation } from "./settings/Installation";
 import { RemoveData } from "./settings/RemoveData";
@@ -202,12 +201,6 @@ export function Settings({
           </Row>
           <Row label={t("Look for new versions")} hint={t("Asks GitHub when Netwend opens and every six hours. Nothing about you or this computer is sent.")}>
             <Switch checked={settings.checkUpdates} onChange={() => update({ checkUpdates: !settings.checkUpdates })} label={t("Look for new versions")} />
-          </Row>
-          <Row label={t("Commands")} hint={t("Everything Netwend can do, in one list to search.")}>
-            <Button onClick={() => window.dispatchEvent(new Event(OPEN_COMMANDS))}>
-              {t("Search commands")}
-              <kbd className="font-sans text-fg-3">{shortcut("K")}</kbd>
-            </Button>
           </Row>
           <Row label={t("Made by")} hint="tedem - Medet Erdal">
             <Button onClick={() => void backend.openWebsite().catch(() => undefined)}>

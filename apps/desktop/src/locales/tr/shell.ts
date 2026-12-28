@@ -182,7 +182,6 @@ export const shell: Record<string, string> = {
 
   // screens/Settings.tsx
   "Makes menus, notifications, and dialogs solid.": "Menüleri, bildirimleri ve iletişim kutularını opak yapar.",
-  "Everything Netwend can do, in one list to search.": "Netwend'in yapabildiği her şey, arayabileceğiniz tek bir listede.",
   "Keep running in the menu bar": "Menü çubuğunda çalışmaya devam et",
   "Starts in the menu bar, without the window.": "Pencere açılmadan menü çubuğunda başlar.",
   "Open when you log in": "Oturum açtığınızda başlat",
