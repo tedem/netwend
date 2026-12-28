@@ -190,7 +190,7 @@ export function Connection({
         <Details open={asking && latest !== undefined} anchor={reading} name="Internet" onClose={() => setAsking(false)} {...checks} history={{ Internet: pulse.netwend.slice(-HISTORY) }} />
 
         <div className="mt-9 short:mt-6" role="status">
-          <h2 className="text-[2.5rem] leading-[1.1] font-semibold tracking-[-0.022em]">{status.title}</h2>
+          <h2 className="text-[2.5rem] leading-[1.1] font-semibold tracking-[-0.01em]">{status.title}</h2>
           <p className="mx-auto mt-2 max-w-[56ch] text-[1.0625rem] leading-6 text-fg-3">
             {status.phase === "idle" ? t("Press the button to connect") : status.phase === "connected" ? t("Press the button to disconnect") : status.detail}
           </p>

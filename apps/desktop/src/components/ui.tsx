@@ -264,7 +264,7 @@ export function Lead({ over, title, under, children }: { over: ReactNode; title:
     <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
       <div className="min-w-0 flex-1">
         <div className="flex min-h-6 items-center gap-2 text-[0.9375rem] text-fg-3">{over}</div>
-        <div className="selectable mt-0.5 truncate text-[2.75rem] leading-[1.15] font-semibold tracking-[-0.022em]">{title}</div>
+        <div className="selectable mt-0.5 truncate text-[2.75rem] leading-[1.15] font-semibold tracking-[-0.01em]">{title}</div>
         {under && <div className="mt-1.5 text-[0.9375rem] text-fg-3">{under}</div>}
       </div>
       {children}

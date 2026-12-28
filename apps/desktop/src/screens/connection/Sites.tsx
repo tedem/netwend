@@ -108,7 +108,7 @@ export function Details({
       <div className="flex items-start justify-between gap-3">
         <PopoverHead title={title}>{shown && <span className="tabular">{clock(shown.at)}</span>}</PopoverHead>
         {shown && (
-          <span className={clsx("shrink-0 text-[1.5rem] leading-7 font-semibold tracking-[-0.02em] tabular", shown.ms === null && "text-[1.0625rem] text-bad")}>
+          <span className={clsx("shrink-0 text-[1.5rem] leading-7 font-semibold tracking-[-0.01em] tabular", shown.ms === null && "text-[1.0625rem] text-bad")}>
             {shown.ms === null ? t("No answer") : ms(shown.ms)}
           </span>
         )}

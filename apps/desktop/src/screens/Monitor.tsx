@@ -73,14 +73,14 @@ function Focus({ host, samples, running, route }: { host: string; samples: Sampl
               </IconButton>
             )}
           </div>
-          <p className="text-[3.5rem] leading-[1.1] font-semibold tracking-[-0.022em] whitespace-nowrap tabular" aria-live="off">
+          <p className="text-[3.5rem] leading-[1.1] font-semibold tracking-[-0.01em] whitespace-nowrap tabular" aria-live="off">
             {!last ? (
               <span className="text-[2.75rem]">{t("Not measured yet")}</span>
             ) : last.ms === null ? (
               <span className="text-bad">{t("lost")}</span>
             ) : (
               <span className="text-[1.5rem] font-medium tracking-normal text-fg-3">
-                {rich("{value} ms", { value: <span className="text-[3.5rem] font-semibold tracking-[-0.022em] text-fg">{num(last.ms)}</span> })}
+                {rich("{value} ms", { value: <span className="text-[3.5rem] font-semibold tracking-[-0.01em] text-fg">{num(last.ms)}</span> })}
               </span>
             )}
           </p>
