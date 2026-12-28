@@ -488,6 +488,21 @@ export const mockBackend: Backend = {
     await pause(600);
     return caches;
   },
+  cookieBrowsers: async () => {
+    await pause(250);
+    if (snapshot().platform !== "macos") return [];
+    return [
+      { name: "Brave Browser", path: "/Applications/Brave Browser.app", way: "page" },
+      { name: "Firefox", path: "/Applications/Firefox.app", way: "browser" },
+      { name: "Google Chrome", path: "/Applications/Google Chrome.app", way: "page" },
+      { name: "Safari", path: "/Applications/Safari.app", way: "guide" },
+    ];
+  },
+  // In the mock, Firefox can't be opened.
+  openCookiePage: async (path) => {
+    await pause(400);
+    if (path.includes("Firefox")) refuse("macOS couldn't open it");
+  },
   restoreDns: async () => {
     await pause(500);
     if (mockDns.saved) mockDns.servers = mockDns.saved.servers;

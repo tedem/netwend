@@ -12,6 +12,7 @@ import { fromBackend, t } from "../i18n";
 import { useKept } from "../kept";
 import { rich } from "../rich";
 import type { Backend, DnsPreset, DnsState, ResolverReport } from "../types";
+import { BrowserCookies } from "./dns/BrowserCookies";
 import { ClearCaches } from "./dns/ClearCaches";
 import { EncryptedDns } from "./dns/EncryptedDns";
 
@@ -127,6 +128,8 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
       <div className="mt-9">
         <ClearCaches backend={backend} />
       </div>
+
+      <BrowserCookies backend={backend} />
 
       <p className="mt-auto pt-6 text-[0.75rem] leading-relaxed text-fg-3">
         {t(

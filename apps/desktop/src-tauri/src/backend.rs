@@ -18,7 +18,8 @@ use netwend_core::{
     AppRule, Config, Engine, EngineState, Mode, Profile, ProxyAdapter, Route, Strategy,
 };
 
-use crate::apps::{InstalledApp, Launched, Scheme};
+use crate::apps::{InstalledApp, Launched, Outcome, Scheme};
+use crate::browsers::{self, Browser, Way};
 use crate::login_item::LoginItem;
 use serde::Serialize;
 
@@ -594,6 +595,44 @@ impl Backend {
         (self.installed)()
     }
 
+    /// The browsers whose cookies can be deleted, on macOS; none elsewhere.
+    pub fn cookie_browsers(&self) -> Vec<Browser> {
+        if !cfg!(target_os = "macos") {
+            return Vec::new();
+        }
+        browsers::among(&self.installed_apps())
+    }
+
+    /// Opens the browser at `path` where its cookies are deleted. One of the
+    /// running route's apps that isn't open yet starts through that route:
+    /// Opening it here must not put it outside.
+    pub fn open_cookie_page(&self, path: &str) -> Result<(), CommandError> {
+        let browser = self
+            .cookie_browsers()
+            .into_iter()
+            .find(|browser| browser.path == path && browser.way != Way::Guide)
+            .ok_or_else(|| {
+                CommandError::new(
+                    4,
+                    format!("{path} isn't an app Netwend found on this computer"),
+                )
+            })?;
+        let app = Path::new(&browser.path);
+        let routed = live_state(&self.paths.state) != EngineState::Stopped
+            && self
+                .running_apps()?
+                .iter()
+                .any(|rule| rule.executable == app);
+        if routed {
+            let launched = self.launch_app(app, false)?;
+            if matches!(launched.outcome, Outcome::Failed | Outcome::Missing) {
+                return Err(CommandError::new(6, launched.message));
+            }
+        }
+        crate::apps::open(app, browsers::page(browser.way))
+            .map_err(|message| CommandError::new(6, message))
+    }
+
     /// Saves which apps are the chosen ones. The profile behind them is made
     /// the first time; its route is set when it starts.
     pub fn set_apps(&self, apps: &[String]) -> CommandResult {
@@ -1100,6 +1139,22 @@ executable = "/nonexistent/Discord.app"
         backend.snapshot().unwrap();
         assert!(!record.exists());
         assert!(!start_in_progress(dir.path()));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_cookie_page_opens_only_for_a_browser_that_has_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut backend = backend(dir.path());
+        backend.installed = Box::new(|| {
+            ["/Applications/Discord.app", "/Applications/Safari.app"]
+                .map(|path| crate::apps::describe(Path::new(path)))
+                .to_vec()
+        });
+        assert_eq!(backend.cookie_browsers().len(), 1);
+        for path in ["/Applications/Discord.app", "/Applications/Safari.app"] {
+            assert_eq!(backend.open_cookie_page(path).unwrap_err().code, 4);
+        }
     }
 
     #[test]

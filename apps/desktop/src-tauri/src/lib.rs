@@ -1,6 +1,7 @@
 mod app_menu;
 mod apps;
 mod backend;
+mod browsers;
 mod cancel;
 mod check;
 mod icons;
@@ -492,6 +493,18 @@ fn flush_caches(
     Ok(netwend_core::cache::Flusher::default().flush(&caches)?)
 }
 
+/// The browsers whose cookies can be deleted, on macOS.
+#[tauri::command(async)]
+fn cookie_browsers(backend: State<'_, Backend>) -> Vec<browsers::Browser> {
+    backend.cookie_browsers()
+}
+
+/// Opens the browser at `path` where its cookies are deleted.
+#[tauri::command(async)]
+fn open_cookie_page(backend: State<'_, Backend>, path: String) -> Result<(), CommandError> {
+    backend.open_cookie_page(&path)
+}
+
 #[tauri::command]
 fn dns_presets() -> Vec<netwend_core::dns_settings::Preset> {
     netwend_core::dns_settings::PRESETS.to_vec()
@@ -635,6 +648,8 @@ pub fn run() {
             restore_dns,
             dns_presets,
             flush_caches,
+            cookie_browsers,
+            open_cookie_page,
             set_tray_state,
             set_menus,
             show_window,

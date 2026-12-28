@@ -102,6 +102,18 @@ export const dns: Record<string, string> = {
   "Nothing is deleted from your files, browsers, or apps, and no setting needs putting back.":
     "Dosyalarınızdan, tarayıcılarınızdan ya da uygulamalarınızdan hiçbir şey silinmez ve geri alınması gereken bir ayar yoktur.",
 
+  // screens/dns/BrowserCookies.tsx
+  "Browser cookies": "Tarayıcı çerezleri",
+  "macOS couldn't open it": "macOS açamadı",
+  "Open browser": "Aç",
+  "Opens its page for deleting browsing data, where you choose cookies. If another page opens, look under privacy in its settings.":
+    "Tarama verilerini silme sayfasını açar, çerezleri orada seçersiniz. Başka bir sayfa açılırsa ayarlarındaki gizlilik bölümüne bakın.",
+  "Opens the browser. Cookies are under privacy in its settings.": "Tarayıcıyı açar. Çerezler, ayarlarındaki gizlilik bölümündedir.",
+  "In Safari, open Settings, then Privacy, and remove the website data there.":
+    "Safari'de Ayarlar'ı, ardından Gizlilik bölümünü açın ve web sitesi verilerini oradan silin.",
+  "Netwend deletes no cookies itself: You do that in the browser, for each of its profiles. Most sites then ask you to sign in again.":
+    "Netwend çerezleri kendisi silmez: Bunu tarayıcıda, her profil için ayrı ayrı siz yaparsınız. Ardından sitelerin çoğu yeniden giriş yapmanızı ister.",
+
   // screens/dns/EncryptedDns.tsx
   "Testing": "Test ediliyor",
   "Test again": "Yeniden test et",

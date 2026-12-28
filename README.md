@@ -92,6 +92,7 @@ A version before 0.5.0 can't do this: Download 0.5.0 or later once by hand.
 | Monitor, load test, route, network facts, and ports | Yes | Yes |
 | DNS comparison and encrypted DNS test | Yes | Yes |
 | Clearing network caches | Yes | Yes |
+| Opening the page where a browser deletes its cookies | Yes | Not yet |
 | Connecting the whole computer: no tunnel, Netwend Tunnel, Tor, or WARP | Yes | Yes |
 | Connecting only chosen apps | Yes | Yes |
 | Changing DNS servers | Yes | Not yet |

@@ -225,6 +225,16 @@ export interface SavedDns {
 /** dns: names already looked up. neighbors: local devices' addresses (ARP). */
 export type NetworkCache = "dns" | "neighbors";
 
+/**
+ * A browser whose cookies can be deleted. page: Netwend opens its page for
+ * that. browser: Netwend opens the browser only. guide: Netwend says where to look.
+ */
+export interface CookieBrowser {
+  name: string;
+  path: string;
+  way: "page" | "browser" | "guide";
+}
+
 export interface DnsState {
   supported: boolean;
   /** The network service the default route uses, such as "Wi-Fi". */
@@ -283,6 +293,10 @@ export interface Backend {
   restoreDns(): Promise<DnsState>;
   /** Clears network caches; returns the ones cleared. The system may ask for a password. */
   flushCaches(caches: NetworkCache[]): Promise<NetworkCache[]>;
+  /** The browsers whose cookies can be deleted; empty where Netwend can't help with that. */
+  cookieBrowsers(): Promise<CookieBrowser[]>;
+  /** Opens the browser at `path` where its cookies are deleted. */
+  openCookiePage(path: string): Promise<void>;
   /** The connection in use, and the router's ping times. */
   networkInfo(): Promise<NetworkReport>;
   /** The address websites see, as Cloudflare reports it. */

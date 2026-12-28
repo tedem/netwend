@@ -598,6 +598,19 @@ fn direct(app: &Path) -> Launch {
     }
 }
 
+/// Opens the app at `app`, on `page` when given. One that is open comes
+/// forward as it is.
+pub fn open(app: &Path, page: Option<&str>) -> Result<(), String> {
+    spawn(&direct_to(app, page))
+}
+
+/// How to start the app at `app` with no proxy, on `page` when given.
+fn direct_to(app: &Path, page: Option<&str>) -> Launch {
+    let mut launch = direct(app);
+    launch.args.extend(page.map(str::to_owned));
+    launch
+}
+
 /// Quits the app at `path` if it still runs pointed at `url`, a proxy that
 /// has gone, and opens it again: through the proxy at `now`, or with none.
 /// An app that no longer runs that way is left alone.
@@ -895,6 +908,14 @@ mod tests {
         // An app that doesn't run through the proxy isn't touched.
         let gone = Path::new("/nonexistent/Nowhere.app");
         assert!(restart("Nowhere", gone, "http://127.0.0.1:9", None, false).is_none());
+    }
+
+    #[test]
+    fn a_page_is_the_last_thing_an_app_is_started_with() {
+        let app = Path::new("/Applications/Google Chrome.app");
+        let page = "chrome://settings/clearBrowserData";
+        assert_eq!(direct_to(app, Some(page)).args.last().unwrap(), page);
+        assert_eq!(direct_to(app, None).args, direct(app).args);
     }
 
     #[cfg(target_os = "macos")]
