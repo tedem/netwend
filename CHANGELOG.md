@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
+### Breaking changes
+
+- With more than one chosen app, connecting no longer opens them. Open each one from the round button beside the two menus on **Connection**.
+- Netwend 0.6.0 and earlier can't read a config with `route = "tor"`, and the app adds a profile named `tor` to the config when it opens. Remove that profile from the file before going back to an older version.
+- Netwend no longer reads a config that has `mode = "rule-based"`, a mode that never worked. Before you update, remove that profile, or give it another mode.
+- The settings for the window's texture are gone, so it can't be turned off, limited to the sidebar, or made stronger. The whole window has the light texture that was the default, and there is nothing to change in your settings.
+
+### Added
+
+- **Tor** hides your IP address from the sites you open, for the whole computer or only for chosen apps. It needs no account. Voice, video calls, and apps that ignore the system's proxy settings still connect directly and show your address.
+- **Checkup** finds out in about a minute why the internet is slow. It looks at your Wi-Fi or cable, your provider, DNS, and your sites, and then says where the trouble is and what you can do about it.
+- **Outages**, on **Monitor**, logs when the internet was gone, for how long, and whether the trouble was your Wi-Fi or your provider's line. The log is off until you start it, and it stays on your computer.
+- The menu of the icon in the menu bar or notification area connects and disconnects, changes how and what to connect, and opens your chosen apps. On macOS, the menu bar also has a **Connection** menu.
+- **Router page** opens your router's own page in your browser. You sign in there yourself, and Netwend never sees the password.
+- On macOS, **DNS** opens the page where your browser deletes its cookies.
+- **Connection** shows your ping live, on your own connection and through Netwend. For this, Netwend sends Cloudflare up to two small requests a second while that screen is open.
+- Cmd+K, or Ctrl+K on Windows, searches everything Netwend can do.
+
+### Changed
+
+- The app has a new look: a round power button on **Connection**, a bar at the top in place of the sidebar, and a new typeface.
+- The top bar has buttons for connecting and disconnecting, and for the light and dark look.
+- With one chosen app, Netwend asks before the first connection whether to open it, and remembers your answer. You can change it in **Settings**.
+- The shortcuts of **Monitor**, **Tests**, and **DNS** are now Cmd+3, Cmd+4, and Cmd+5, or the same keys with Ctrl on Windows. Cmd+2 opens **Checkup**.
+- The menu bar icon is redrawn.
+
+### Fixed
+
+- When the WireGuard client had ended by itself, switching between the whole computer and chosen apps no longer leaves you without a connection.
+
 ## [0.6.0] - 2026-12-27
 
 ### Breaking changes
@@ -164,7 +196,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - About: the maker, and whether a newer release is out on GitHub.
 - The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.
 
-[Unreleased]: https://github.com/tedem/netwend/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/tedem/netwend/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/tedem/netwend/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tedem/netwend/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/tedem/netwend/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/tedem/netwend/compare/v0.5.0...v0.5.1
