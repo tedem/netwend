@@ -227,7 +227,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Res
     // A template image on macOS: drawn in black and tinted by the system to
     // suit a light or dark menu bar. Windows shows the mark in color.
     let builder = if cfg!(target_os = "macos") {
-        builder.icon_templated(template(false))
+        builder.icon_templated(template())
     } else {
         builder.icon(taskbar(app, false))
     };
@@ -281,14 +281,12 @@ pub fn set_language<R: Runtime>(app: &AppHandle<R>, language: Language) {
     let _ = app_menu::set_language(app, language);
 }
 
-/// Shows whether a connection is up: on macOS the destination is filled while
-/// connected, and otherwise it is open and the icon has the system's "off"
-/// look; elsewhere the icon gets a green dot while connected. The tooltip and
+/// Shows whether a connection is up: on macOS the icon has the system's "off"
+/// look until then; elsewhere it gets a green dot while connected. The tooltip and
 /// the menu's first line say what Netwend is doing.
 pub fn set_state<R: Runtime>(app: &AppHandle<R>, connected: bool, status: &str) {
     if let Some(tray) = app.tray_by_id("netwend") {
         if cfg!(target_os = "macos") {
-            let _ = tray.set_icon_templated(Some(template(connected)));
             appear_off(&tray, !connected);
         } else {
             let _ = tray.set_icon(Some(taskbar(app, connected)));
@@ -342,21 +340,35 @@ pub fn hide<R: Runtime>(window: &WebviewWindow<R>) {
 /// 2x image.
 const TEMPLATE_SIZE: u32 = 44;
 
-/// The mark for the menu bar: 14 points tall with a stroke of 2, which are
-/// the measures of the system's own icons there (SF Symbols at the menu bar's
-/// font size are 11 to 14 points tall, with a stroke of 1.75).
-const MENU_BAR: Mark = Mark {
-    canvas: TEMPLATE_SIZE,
-    side: 28,
-    stroke: 4,
-    node: 10,
-    hole: 4,
-};
+/// The menu bar's icon, in pixels from the image's center: a dot, with two
+/// waves at each side. Its lines are as thin as those of the system's own
+/// icons there, and it keeps its shape whether connected or not, as they do.
+const DOT_RADIUS: f64 = 3.4;
+const WAVES: [f64; 2] = [9.0, 15.4];
+const WAVE_STROKE: f64 = 2.9;
+/// How far a wave reaches above and below the middle, in degrees.
+const WAVE_REACH: f64 = 48.0;
 
-fn template(connected: bool) -> Image<'static> {
-    let ink = |_, _| [0; 3];
-    let end = if connected { End::Filled } else { End::Open };
-    Image::new_owned(MENU_BAR.draw(end, ink), TEMPLATE_SIZE, TEMPLATE_SIZE)
+fn template() -> Image<'static> {
+    let middle = TEMPLATE_SIZE as f64 / 2.0;
+    let (sin, cos) = WAVE_REACH.to_radians().sin_cos();
+    let pixels = paint(TEMPLATE_SIZE, |x, y| {
+        // Both sides and both halves are alike.
+        let at = ((x - middle).abs(), (y - middle).abs());
+        let from_middle = distance(at, (0.0, 0.0));
+        from_middle <= DOT_RADIUS
+            || WAVES.iter().any(|radius| {
+                let from_wave = if at.1 * cos <= at.0 * sin {
+                    (from_middle - radius).abs()
+                } else {
+                    // Past its end, which is round.
+                    distance(at, (radius * cos, radius * sin))
+                };
+                from_wave <= WAVE_STROKE / 2.0
+            })
+    });
+    let pixels = pixels.into_iter().flat_map(|alpha| [0, 0, 0, alpha]);
+    Image::new_owned(pixels.collect(), TEMPLATE_SIZE, TEMPLATE_SIZE)
 }
 
 /// The icon for the notification area, drawn at the very size Windows shows
@@ -394,18 +406,11 @@ fn taskbar_pixels(size: u32, connected: bool) -> Vec<u8> {
         };
         std::array::from_fn(|i| (from[i] as f64 + (to[i] as f64 - from[i] as f64) * part) as u8)
     };
-    let mut pixels = mark.draw(End::Filled, color);
+    let mut pixels = mark.draw(color);
     if connected {
         mark.add_dot(&mut pixels);
     }
     pixels
-}
-
-/// How the route's destination is drawn.
-#[derive(Clone, Copy, PartialEq)]
-enum End {
-    Open,
-    Filled,
 }
 
 /// Netwend's mark, the N route from an open node to its destination, in whole
@@ -466,14 +471,14 @@ impl Mark {
     }
 
     /// The mark as an RGBA image on a clear background.
-    fn draw(&self, end: End, color: impl Fn(f64, f64) -> [u8; 3]) -> Vec<u8> {
+    fn draw(&self, color: impl Fn(f64, f64) -> [u8; 3]) -> Vec<u8> {
         let route = self.route();
         let (node, hole) = (self.node as f64 / 2.0, self.hole as f64 / 2.0);
         let half_stroke = self.stroke as f64 / 2.0;
         paint(self.canvas, |x, y| {
             let from_start = distance((x, y), self.start());
             let from_end = distance((x, y), self.end());
-            if from_start < hole || (end == End::Open && from_end < hole) {
+            if from_start < hole {
                 return false;
             }
             from_start <= node
@@ -608,36 +613,28 @@ mod tests {
 
     #[test]
     fn the_menu_bar_icon_is_black_on_clear() {
-        for connected in [true, false] {
-            let image = template(connected);
-            assert_eq!(image.rgba().len(), (TEMPLATE_SIZE.pow(2) * 4) as usize);
-            assert!(image.rgba().chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]));
-        }
+        let image = template();
+        assert_eq!(image.rgba().len(), (TEMPLATE_SIZE.pow(2) * 4) as usize);
+        assert!(image.rgba().chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]));
     }
 
     #[test]
-    fn the_menu_bar_icon_is_fourteen_points_and_centered() {
-        for connected in [true, false] {
-            let image = template(connected);
-            let last = TEMPLATE_SIZE - 1;
-            assert_eq!(
-                inked_box(image.rgba(), TEMPLATE_SIZE),
-                (8, 8, last - 8, last - 8)
-            );
-        }
+    fn the_menu_bar_icon_is_centered_and_as_high_as_the_systems() {
+        let image = template();
+        let (left, top, right, bottom) = inked_box(image.rgba(), TEMPLATE_SIZE);
+        let last = TEMPLATE_SIZE - 1;
+        assert_eq!((left, top), (last - right, last - bottom));
+        // Two pixels to a point: The system's are 11 to 14 points high.
+        assert!((22..=28).contains(&(bottom - top + 1)));
     }
 
     #[test]
-    fn a_connection_fills_the_destination_in_the_menu_bar() {
-        let (on, off) = (template(true), template(false));
-        let at = |image: &Image, (x, y): (f64, f64)| {
-            pixel(image.rgba(), TEMPLATE_SIZE, x as u32, y as u32)[3]
-        };
-        assert_eq!(at(&on, MENU_BAR.end()), 255);
-        assert_eq!(at(&off, MENU_BAR.end()), 0);
-        // The start is open either way.
-        assert_eq!(at(&on, MENU_BAR.start()), 0);
-        assert_eq!(at(&off, MENU_BAR.start()), 0);
+    fn the_menu_bar_icon_is_a_dot_between_waves() {
+        let image = template();
+        let middle = TEMPLATE_SIZE / 2;
+        let ink = |x| pixel(image.rgba(), TEMPLATE_SIZE, x, middle)[3] > 127;
+        let lines = (1..TEMPLATE_SIZE).filter(|&x| ink(x) && !ink(x - 1));
+        assert_eq!(lines.count(), 5);
     }
 
     #[test]
