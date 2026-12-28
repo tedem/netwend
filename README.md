@@ -5,7 +5,7 @@
 Network performance and diagnostics for macOS and Windows: measure, report,
 suggest. Netwend shows how your connection behaves (latency, jitter, loss,
 bufferbloat, the route, and DNS) and can send chosen apps, or the whole computer,
-through Cloudflare WARP or a local proxy.
+through Cloudflare WARP, the Tor network, or a local proxy.
 
 Normal traffic stays normal by default. Netwend only changes what you ask it
 to, and every change it makes can be undone. Nothing is sent to Netwend's
@@ -92,7 +92,7 @@ A version before 0.5.0 can't do this: Download 0.5.0 or later once by hand.
 | Monitor, load test, route, network facts, and ports | Yes | Yes |
 | DNS comparison and encrypted DNS test | Yes | Yes |
 | Clearing network caches | Yes | Yes |
-| Connecting the whole computer: no tunnel, Netwend Tunnel, or WARP | Yes | Yes |
+| Connecting the whole computer: no tunnel, Netwend Tunnel, Tor, or WARP | Yes | Yes |
 | Connecting only chosen apps | Yes | Yes |
 | Changing DNS servers | Yes | Not yet |
 | Installing encrypted DNS | Yes, as a profile | Use **Settings -> Network & internet** |
@@ -136,8 +136,8 @@ netwend flush                    # clears the DNS cache
 
 `netwend diagnose lookup` was `netwend diagnose dns` before, and the old name
 still works. On macOS, `netwend start` with the `tunnel` profile keeps running,
-so that it can follow you to another network. With `no-tunnel` it keeps running
-everywhere, since it serves the proxy itself. Ctrl-C, or
+so that it can follow you to another network. With `no-tunnel` or `tor` it
+keeps running everywhere, since it serves the proxy itself. Ctrl-C, or
 `netwend stop`, ends either one and puts the proxy settings back.
 
 `netwend diagnose strategies` tries a site directly and with each
@@ -270,6 +270,47 @@ is on keeps its way out until you connect again. Stopping the route, or
 quitting the app, stops wireproxy; after a crash, opening Netwend or
 `netwend stop` does.
 
+## Tor: hiding your IP address
+
+**Tor** sends your connections through three servers of the
+[Tor network](https://www.torproject.org/). Sites see the address of the last
+one instead of yours, your provider sees that you use Tor but not which sites
+you open, and no single server knows both ends. Names are looked up by Tor,
+so DNS goes through it too. The client is
+[Arti](https://gitlab.torproject.org/tpo/core/arti) (MIT or Apache 2.0), the
+Tor Project's own, bundled next to the app and started as a separate process
+that serves a proxy on `127.0.0.1` only. It needs no account and no
+administrator password. Netwend isn't made or endorsed by the Tor Project.
+
+It hides your address, but it doesn't make you anonymous by itself:
+
+- **What still connects directly:** voice, video calls, and everything else
+  over UDP, and apps that ignore the system's proxy settings. They show your
+  own address. For the whole computer, that includes calls in a browser
+  (WebRTC). Chromium and Electron apps that Netwend opens as chosen apps are
+  told not to go around Tor, so calls in them may not work.
+- **What sites still know:** who you are where you sign in, and your
+  browser's cookies and fingerprint. When being recognized would put you at
+  risk, use [Tor Browser](https://www.torproject.org/download/) instead.
+- **What the last server sees:** the content of connections without HTTPS.
+- **Netwend's own requests:** looking for updates, and what you start on
+  **Monitor**, **DNS**, and **Tests**, go directly. The ping of your own
+  connection rests while Tor is on.
+
+It's slower than the other ways, and some sites refuse connections from Tor
+or ask you to prove that you're human. The first connection downloads a list
+of Tor's servers and can take a minute. A network that blocks Tor stops it:
+Netwend then says so, and doesn't connect another way. If Tor stops while it's
+on, connections that go through it fail instead of going directly, until you
+disconnect. What the client remembers, such as the servers it enters by, is
+in the `tor` folder of Netwend's data folder.
+
+```toml
+[profiles.tor]
+mode = "global"               # or "application", with apps
+route = "tor"
+```
+
 ## Connecting
 
 The app's first screen, **Connection**, asks two things and has one round
@@ -293,10 +334,12 @@ select **Switch to this** to change over.
   neither your IP address nor the site from your provider.
 - **Netwend Tunnel**: out through Cloudflare's WARP network, or
   [your own way out](#your-own-proxy-or-wireguard-server).
+- **Tor**: through the [Tor network](#tor-hiding-your-ip-address), so sites
+  don't see your IP address.
 - **WARP app**: through Cloudflare's own app, offered only when it is
   installed. For the whole computer it carries voice too.
 
-The first two carry TCP only, so voice connects directly.
+The first three carry TCP only, so voice connects directly.
 
 At the bottom, add the sites you care about, up to eight, to see whether each
 one answers, and how fast. Netwend asks them, and the wider internet, about
@@ -308,7 +351,8 @@ The lines at the button are your ping, measured with one small request to
 Cloudflare a second each while that screen is open: at the left your own
 connection, at the right the way Netwend connects. A line rises when answers
 take longer and turns yellow, then red. While WARP carries the whole computer,
-nothing goes directly, so the left one rests.
+nothing goes directly, so the left one rests. It rests with Tor too, so that
+nothing shows your address beside it.
 
 The icon in the menu bar or notification area does this without the window:
 Its menu connects and disconnects, changes how and what to connect, and opens
@@ -339,8 +383,8 @@ where no password is needed; the CLI does while `netwend start` keeps running.
 
 On Windows, apps from the Microsoft Store may not reach a proxy on this
 computer, so they can lose their connection while the whole computer is
-connected with **No tunnel** or **Netwend Tunnel**. Desktop apps and browsers
-aren't affected.
+connected with **No tunnel**, **Netwend Tunnel**, or **Tor**. Desktop apps and
+browsers aren't affected.
 
 ### Chosen apps
 
@@ -359,16 +403,16 @@ already open some other way isn't opened twice: Netwend offers to restart it.
 ### Profiles in the config file
 
 Behind each choice is a profile of the config file, which the CLI starts by
-name: `no-tunnel`, `tunnel`, and `warp` for the whole computer, and `apps` for
-the chosen apps. You can add profiles of your own there and start them with
-`netwend start --profile NAME`; the app shows one that is running and can
-disconnect it. Netwend's own local proxy, for apps you point at it by hand, is
-the `proxy` profile.
+name: `no-tunnel`, `tunnel`, `tor`, and `warp` for the whole computer, and
+`apps` for the chosen apps. You can add profiles of your own there and start
+them with `netwend start --profile NAME`; the app shows one that is running and
+can disconnect it. Netwend's own local proxy, for apps you point at it by hand,
+is the `proxy` profile.
 
 ```toml
 [profiles.apps]
 mode = "application"
-route = "direct"              # direct (no tunnel) | tunnel | warp
+route = "direct"              # direct (no tunnel) | tunnel | tor | warp
 
 [[profiles.apps.apps]]
 name = "Discord"
@@ -378,7 +422,8 @@ executable = "/Applications/Discord.app"
 The first time this version opens, it copies Discord from the profile it had to
 the chosen apps, and leaves that profile in the file. Netwend 0.5.2 and earlier
 can't read `route = "no-tunnel"`, or `route = "tunnel"` with chosen apps, so
-take those out of the file before going back to one of them.
+take those out of the file before going back to one of them. The same goes for
+`route = "tor"` and Netwend 0.6.0 and earlier.
 
 On Windows, `executable` is the program, such as
 `C:\Users\you\AppData\Local\Discord\app-1.0.9175\Discord.exe`. Discord
@@ -388,7 +433,8 @@ working after an update. Discord does the same on macOS, in
 `~/Library/Application Support/discord`.
 
 - With `route = "direct"`, the apps go through Netwend's own proxy, and with
-  `route = "tunnel"` through Netwend Tunnel.
+  `route = "tunnel"` through Netwend Tunnel. With `route = "tor"`, they go
+  through the Tor network.
 - With `route = "warp"`, Netwend switches WARP to its proxy mode, which serves
   SOCKS5 on `127.0.0.1:40000`, and opens the apps through it. Stopping the
   profile puts WARP's previous mode back. Without the WARP app, Netwend
@@ -466,10 +512,10 @@ local network cache needs Netwend run as administrator.
 Netwend writes only to its own folders:
 
 - **macOS:** `~/Library/Application Support/Netwend` holds the config, the
-  state, Netwend Tunnel's WARP registration, your WireGuard configuration, and
-  the undo records of WARP, DNS, and the proxy settings. The files that hold
-  them are readable only by your user. Connecting the whole computer, other
-  than with the WARP app, adds a login item,
+  state, Netwend Tunnel's WARP registration, your WireGuard configuration, what
+  the Tor client remembers, and the undo records of WARP, DNS, and the proxy
+  settings. The files that hold them are readable only by your user. Connecting
+  the whole computer, other than with the WARP app, adds a login item,
   `~/Library/LaunchAgents/com.netwend.desktop.restore.plist`.
 - **Windows:** `%APPDATA%\Netwend\config` and `%LOCALAPPDATA%\Netwend\data`.
   Connecting the whole computer, other than with the WARP app, adds an entry
@@ -531,12 +577,13 @@ for the engine, which is handy for working on layout.
 You need Rust (stable), Node.js 22.22.1 or newer, and the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your
 system. For Netwend Tunnel and WireGuard you also need [Go](https://go.dev)
-and Git; without them the app builds and runs, with WARP profiles needing the
-WARP app and no WireGuard.
+and Git, and for Tor only Git; without them the app builds and runs, with WARP
+profiles needing the WARP app, no WireGuard, and no Tor.
 
 ```sh
 npm --prefix apps/desktop install
 scripts/build-usque.sh                  # Netwend Tunnel's client, for this computer
+scripts/build-arti.sh                   # Tor
 scripts/build-wireproxy.sh              # WireGuard, macOS only
 cd apps/desktop && npx tauri build      # the app, in target/release/bundle
 cargo build --release -p netwend-cli    # the `netwend` command line

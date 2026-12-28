@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use netwend_core::config::{
-    NO_TUNNEL_PROFILE, TUNNEL_PROFILE, WARP_PROFILE, no_tunnel_profile, tunnel_profile,
-    warp_profile,
+    NO_TUNNEL_PROFILE, TOR_PROFILE, TUNNEL_PROFILE, WARP_PROFILE, no_tunnel_profile, tor_profile,
+    tunnel_profile, warp_profile,
 };
 use netwend_core::dns_settings::{DnsSettings, DnsState};
 use netwend_core::encrypted_dns::EncryptedDns;
@@ -66,6 +66,8 @@ pub struct Snapshot {
     warp_builtin: bool,
     /// Whether the built-in client has a WARP registration.
     warp_registered: bool,
+    /// Whether this build carries Arti, for the Tor route.
+    tor_available: bool,
     /// Where Netwend Tunnel goes out: WARP, or the user's own way.
     tunnel_provider: Provider,
     config_path: String,
@@ -215,7 +217,7 @@ impl Backend {
         config.save(&self.paths.config)
     }
 
-    /// Configs written before the WARP, Netwend Tunnel, or no-tunnel profiles
+    /// Configs written before the WARP, Netwend Tunnel, Tor, or no-tunnel profiles
     /// existed get them, so the window can offer them. A config without a file
     /// already has them.
     fn add_warp_profile(&self) -> netwend_core::Result<()> {
@@ -238,6 +240,7 @@ impl Backend {
         // The file is written only when a profile was added: Saving drops
         // the comments of a config written by hand.
         let add_tunnel = missing(TUNNEL_PROFILE, Route::Tunnel);
+        let add_tor = missing(TOR_PROFILE, Route::Tor);
         let add_no_tunnel = missing(NO_TUNNEL_PROFILE, Route::NoTunnel);
         if !has_warp {
             config
@@ -249,12 +252,17 @@ impl Backend {
                 .profiles
                 .insert(TUNNEL_PROFILE.to_owned(), tunnel_profile());
         }
+        if add_tor {
+            config
+                .profiles
+                .insert(TOR_PROFILE.to_owned(), tor_profile());
+        }
         if add_no_tunnel {
             config
                 .profiles
                 .insert(NO_TUNNEL_PROFILE.to_owned(), no_tunnel_profile());
         }
-        if !has_warp || add_tunnel || add_no_tunnel {
+        if !has_warp || add_tunnel || add_tor || add_no_tunnel {
             config.save(&self.paths.config)?;
         }
         Ok(())
@@ -429,10 +437,11 @@ impl Backend {
             .map(|apps| apps.into_iter().map(|app| app.executable).collect())
             .unwrap_or_default();
         let now = self.running_proxy().ok().flatten();
+        let hidden = self.runs_through_tor();
         left.iter()
             .filter_map(|(name, path, url)| {
                 let now = now.as_deref().filter(|_| chosen.contains(path));
-                crate::apps::restart(name, path, url, now)
+                crate::apps::restart(name, path, url, now, hidden)
             })
             .collect()
     }
@@ -537,11 +546,24 @@ impl Backend {
     pub fn pulse(&self, pulse: &crate::pulse::Pulse) -> crate::pulse::Beats {
         use crate::pulse::Way;
         let way = match self.running_proxy() {
+            Ok(Some(proxy)) if self.runs_through_tor() => Way::Hidden(proxy),
             Ok(Some(proxy)) => Way::Proxy(proxy),
             _ if matches!(live_state(&self.paths.state), EngineState::Running { .. }) => Way::Whole,
             _ => Way::Off,
         };
         pulse.beats(way, crate::check::INTERNET_URL)
+    }
+
+    /// Whether the running profile goes through Tor.
+    fn runs_through_tor(&self) -> bool {
+        let EngineState::Running { profile, .. } = live_state(&self.paths.state) else {
+            return false;
+        };
+        Config::load_or_default(&self.paths.config).is_ok_and(|config| {
+            config
+                .profile(&profile)
+                .is_ok_and(|profile| profile.route == Route::Tor)
+        })
     }
 
     /// The URL apps of the running profile should use: Netwend's proxy, or
@@ -652,6 +674,7 @@ impl Backend {
             &app.executable,
             &url,
             restart,
+            self.runs_through_tor(),
         ))
     }
 
@@ -746,7 +769,7 @@ impl Backend {
             .get(profile)
             .is_some_and(|profile| match profile.route {
                 Route::Warp => true,
-                Route::Tunnel => profile.mode == Mode::Application,
+                Route::Tunnel | Route::Tor => profile.mode == Mode::Application,
                 Route::Direct | Route::NoTunnel => false,
             })
             && !self.warp().has_pending_restore()
@@ -862,6 +885,7 @@ impl Backend {
             warp_installed: warp.installed(),
             warp_builtin: warp.builtin().available(),
             warp_registered: warp.builtin().registered(),
+            tor_available: warp.own().tor_available(),
             tunnel_provider: config.tunnel.provider,
             config_path: self.paths.config.display().to_string(),
             config_exists: self.paths.config.exists(),
@@ -1323,6 +1347,7 @@ executable = "/nonexistent/Discord.app"
         assert_eq!(config.profile(WARP_PROFILE).unwrap().route, Route::Warp);
         let added = config.profile(NO_TUNNEL_PROFILE).unwrap();
         assert_eq!(added.route, Route::NoTunnel);
+        assert_eq!(config.profile(TOR_PROFILE).unwrap().route, Route::Tor);
         // The rest of the file is kept.
         assert!(config.profiles.contains_key("chat"));
     }
@@ -1439,7 +1464,7 @@ executable = "/nonexistent/Discord.app"
         let backend = backend(dir.path());
         // Profiles named like the built-in ones, on other routes.
         let text = format!(
-            "# Kept by hand.\n{CONFIG}\n[profiles.warp]\nmode = \"global\"\nroute = \"warp\"\n\n[profiles.tunnel]\nmode = \"global\"\n\n[profiles.no-tunnel]\nmode = \"global\"\n"
+            "# Kept by hand.\n{CONFIG}\n[profiles.warp]\nmode = \"global\"\nroute = \"warp\"\n\n[profiles.tunnel]\nmode = \"global\"\n\n[profiles.tor]\nmode = \"global\"\n\n[profiles.no-tunnel]\nmode = \"global\"\n"
         );
         fs::write(&backend.paths.config, &text).unwrap();
         backend.add_warp_profile().unwrap();

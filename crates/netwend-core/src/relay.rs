@@ -45,8 +45,9 @@ impl fmt::Debug for Relay {
 }
 
 impl Relay {
-    /// Listens on a free port of 127.0.0.1 and relays through `upstream`.
-    pub fn start(upstream: OwnProxy) -> io::Result<Relay> {
+    /// Listens on a free port of 127.0.0.1 and relays through `upstream`,
+    /// which gets `patience` to open each connection.
+    pub fn start(upstream: OwnProxy, patience: Duration) -> io::Result<Relay> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let bound = listener.local_addr()?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -58,7 +59,7 @@ impl Relay {
                     let upstream = upstream.clone();
                     // A failed connection only concerns that one client.
                     move || {
-                        let _ = serve(client, &upstream);
+                        let _ = serve(client, &upstream, patience);
                     }
                 });
             }
@@ -85,7 +86,7 @@ impl Drop for Relay {
     }
 }
 
-fn serve(mut client: TcpStream, upstream: &OwnProxy) -> io::Result<()> {
+fn serve(mut client: TcpStream, upstream: &OwnProxy, patience: Duration) -> io::Result<()> {
     client.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
     let (head, rest) = read_head(&mut client)?;
     let Some(request) = Request::parse(&head) else {
@@ -99,7 +100,7 @@ fn serve(mut client: TcpStream, upstream: &OwnProxy) -> io::Result<()> {
     let opened = if as_it_is {
         connect(&upstream.server)
     } else {
-        open(upstream, &request.host, request.port)
+        open(upstream, &request.host, request.port, patience)
     };
     let Ok(mut remote) = opened else {
         return respond(&mut client, "502 Bad Gateway");
@@ -138,12 +139,18 @@ fn sign_in(upstream: &OwnProxy) -> Option<String> {
     })
 }
 
-/// Opens a connection to `host:port` through `upstream`. The upstream
-/// resolves the name, so DNS goes through it too.
-pub fn open(upstream: &OwnProxy, host: &str, port: u16) -> io::Result<TcpStream> {
+/// Opens a connection to `host:port` through `upstream`, which gets
+/// `patience` for each answer. The upstream resolves the name, so DNS goes
+/// through it too.
+pub fn open(
+    upstream: &OwnProxy,
+    host: &str,
+    port: u16,
+    patience: Duration,
+) -> io::Result<TcpStream> {
     let mut stream = connect(&upstream.server)?;
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    stream.set_write_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    stream.set_read_timeout(Some(patience))?;
+    stream.set_write_timeout(Some(patience))?;
     match upstream.scheme {
         ProxyScheme::Socks5 => socks5(&mut stream, upstream, host, port)?,
         ProxyScheme::Http => http_connect(&mut stream, upstream, host, port)?,
@@ -155,7 +162,7 @@ pub fn open(upstream: &OwnProxy, host: &str, port: u16) -> io::Result<TcpStream>
 
 /// Opens one connection through `upstream` to a well-known site, trying
 /// again until `wait` has passed: a WireGuard tunnel answers only once its
-/// handshake is done.
+/// handshake is done, and Tor once it knows the network.
 pub fn probe(upstream: &OwnProxy, wait: Duration) -> Result<(), String> {
     let custom = std::env::var(PROBE_ENV).ok();
     let (host, port) = custom
@@ -165,7 +172,7 @@ pub fn probe(upstream: &OwnProxy, wait: Duration) -> Result<(), String> {
         .unwrap_or(PROBE);
     let started = Instant::now();
     loop {
-        let error = match open(upstream, host, port) {
+        let error = match open(upstream, host, port, HANDSHAKE_TIMEOUT) {
             Ok(_) => return Ok(()),
             Err(error) => error,
         };
@@ -420,6 +427,7 @@ mod tests {
             &upstream(ProxyScheme::Socks5, server, "me"),
             "example.com",
             443,
+            HANDSHAKE_TIMEOUT,
         )
         .unwrap();
         stream.write_all(b"ping").unwrap();
@@ -435,6 +443,7 @@ mod tests {
             &upstream(ProxyScheme::Socks5, server, "me"),
             "example.com",
             443,
+            HANDSHAKE_TIMEOUT,
         )
         .unwrap_err();
         assert!(
@@ -461,6 +470,7 @@ mod tests {
             &upstream(ProxyScheme::Http, server, "me"),
             "example.com",
             443,
+            HANDSHAKE_TIMEOUT,
         )
         .unwrap();
     }
@@ -488,7 +498,11 @@ mod tests {
                 .unwrap();
             (head, body)
         });
-        let relay = Relay::start(upstream(ProxyScheme::Http, server, "user")).unwrap();
+        let relay = Relay::start(
+            upstream(ProxyScheme::Http, server, "user"),
+            HANDSHAKE_TIMEOUT,
+        )
+        .unwrap();
         let mut client = TcpStream::connect(relay.address()).unwrap();
         client
             .write_all(b"POST http://example.com/x?y HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic bm90LXlvdXJz\r\nContent-Length: 4\r\n\r\nbody")
@@ -513,7 +527,8 @@ mod tests {
     #[test]
     fn the_relay_serves_connect_through_the_upstream() {
         let server = socks5_server("");
-        let relay = Relay::start(upstream(ProxyScheme::Socks5, server, "")).unwrap();
+        let relay =
+            Relay::start(upstream(ProxyScheme::Socks5, server, ""), HANDSHAKE_TIMEOUT).unwrap();
         let mut client = TcpStream::connect(relay.address()).unwrap();
         client
             .write_all(b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")

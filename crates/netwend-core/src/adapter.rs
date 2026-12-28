@@ -21,10 +21,12 @@ pub struct Policy {
     pub warp: bool,
     /// Use Netwend Tunnel: for the whole computer, through its proxy
     /// settings, in global mode, and for the listed apps in application mode.
+    /// Tor runs the same way, with [`Exit::Tor`].
     pub tunnel: bool,
     /// Point this computer's proxy settings at Netwend's own proxy.
     pub system: bool,
-    /// Where Netwend Tunnel goes out. Anything but WARP also carries the
+    /// Where Netwend Tunnel goes out: the user's choice, or Tor for a Tor
+    /// profile, whatever that choice is. Anything but WARP also carries the
     /// chosen apps of a WARP profile, in place of WARP.
     pub exit: Exit,
 }
@@ -47,9 +49,13 @@ impl Policy {
             strategy: profile.strategy,
             proxy_listen: config.proxy.listen,
             warp: profile.route == Route::Warp,
-            tunnel: profile.route == Route::Tunnel,
+            tunnel: matches!(profile.route, Route::Tunnel | Route::Tor),
             system: profile.route == Route::NoTunnel,
-            exit: config.tunnel.exit(),
+            exit: if profile.route == Route::Tor {
+                Exit::Tor
+            } else {
+                config.tunnel.exit()
+            },
         }
     }
 }
@@ -113,5 +119,26 @@ impl NetworkAdapter for SimulatedAdapter {
     fn clear(&mut self) -> Result<()> {
         self.applied = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{tor_profile, tunnel_profile};
+    use crate::tunnel::Provider;
+
+    /// A Tor profile must never go out another way, such as the WireGuard
+    /// server chosen for Netwend Tunnel.
+    #[test]
+    fn a_tor_profile_takes_tor_whatever_the_tunnel_is_set_to() {
+        let mut config = Config::default();
+        for provider in [Provider::Warp, Provider::Wireguard] {
+            config.tunnel.provider = provider;
+            let policy = Policy::new(&config, &tor_profile());
+            assert!(policy.tunnel && !policy.warp && !policy.system);
+            assert_eq!(policy.exit, Exit::Tor);
+            assert_ne!(Policy::new(&config, &tunnel_profile()).exit, Exit::Tor);
+        }
     }
 }

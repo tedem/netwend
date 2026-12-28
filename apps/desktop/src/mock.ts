@@ -53,6 +53,7 @@ let profiles: Profile[] = [
   { name: "no-tunnel", mode: "global", route: "no-tunnel", apps: [] },
   { name: "proxy", mode: "global", route: "direct", apps: [] },
   { name: "tunnel", mode: "global", route: "tunnel", apps: [] },
+  { name: "tor", mode: "global", route: "tor", apps: [] },
   { name: "warp", mode: "global", route: "warp", apps: [] },
   {
     name: "apps",
@@ -107,6 +108,7 @@ function snapshot(): Snapshot {
     warpInstalled: warpInstalled(),
     warpBuiltin: true,
     warpRegistered,
+    torAvailable: localStorage.getItem("netwend-mock-tor") !== "0",
     tunnelProvider: tunnel.provider,
     configPath: "~/Library/Application Support/netwend/config.toml",
     configExists: true,
@@ -147,7 +149,7 @@ export const mockBackend: Backend = {
     if (profile.mode === "rule-based") refuse("rule-based mode isn't available yet");
     if (profile.route !== "direct") await pause(1200);
     const proxy =
-      profile.route === "tunnel" || (profile.route === "warp" && profile.mode === "application" && !warpInstalled())
+      profile.route === "tunnel" || profile.route === "tor" || (profile.route === "warp" && profile.mode === "application" && !warpInstalled())
         ? "127.0.0.1:52100"
         : profile.mode === "application" && profile.route === "warp"
         ? "127.0.0.1:40000"
@@ -561,7 +563,8 @@ export const mockBackend: Backend = {
     });
     const profile = engine.state === "running" ? find(engine.profile) : undefined;
     const whole = profile?.route === "warp" && profile.mode === "global";
-    return { own: whole ? null : beat(46), netwend: profile ? beat(24) : null };
+    const tor = profile?.route === "tor";
+    return { own: whole || tor ? null : beat(46), netwend: profile ? beat(tor ? 380 : 24) : null };
   },
   probe: async (host) => {
     const base = 18 + ([...host].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 40);

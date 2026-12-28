@@ -8,8 +8,8 @@ import type { ConnectionCheck, Profile, Route, Snapshot } from "./types";
 /** What connects: the whole computer, or only the chosen apps. */
 export type Scope = "all" | "apps";
 
-/** How it connects: straight to each site, through Netwend Tunnel, or through the WARP app. */
-export type Method = "no-tunnel" | "tunnel" | "warp";
+/** How it connects: straight to each site, through Netwend Tunnel, through the Tor network, or through the WARP app. */
+export type Method = "no-tunnel" | "tunnel" | "tor" | "warp";
 
 export interface Choice {
   scope: Scope;
@@ -23,7 +23,7 @@ const DEFAULT: Choice = { scope: "all", method: "no-tunnel" };
 const APPS_PROFILE = "apps";
 
 /** The route the chosen apps' profile takes for each method. */
-export const appsRoute: Record<Method, Route> = { "no-tunnel": "direct", tunnel: "tunnel", warp: "warp" };
+export const appsRoute: Record<Method, Route> = { "no-tunnel": "direct", tunnel: "tunnel", tor: "tor", warp: "warp" };
 
 /** The chosen apps, once there are some. */
 export function appsProfile(snapshot: Snapshot): Profile | undefined {
@@ -53,7 +53,10 @@ export function usesTunnel(snapshot: Snapshot, profile: Profile): boolean {
  */
 export function choiceOf(snapshot: Snapshot, profile: Profile | undefined): Choice | undefined {
   if (!profile || (profile.mode === "global" && profile.route === "direct")) return undefined;
-  const method = usesTunnel(snapshot, profile) ? "tunnel" : profile.route === "warp" ? "warp" : "no-tunnel";
+  const method =
+    usesTunnel(snapshot, profile) ? "tunnel"
+    : profile.route === "warp" || profile.route === "tor" ? profile.route
+    : "no-tunnel";
   return { scope: profile.mode === "application" ? "apps" : "all", method };
 }
 
@@ -61,12 +64,13 @@ export const sameChoice = (a: Choice | undefined, b: Choice) => a?.scope === b.s
 
 /** The methods to offer. The WARP app's is there only with the app. */
 export function methodsOf(snapshot: Snapshot): Method[] {
-  return snapshot.warpInstalled ? ["no-tunnel", "tunnel", "warp"] : ["no-tunnel", "tunnel"];
+  return snapshot.warpInstalled ? ["no-tunnel", "tunnel", "tor", "warp"] : ["no-tunnel", "tunnel", "tor"];
 }
 
 /** Why this can't be connected here, in a sentence; null when it can. */
 export function obstacle(snapshot: Snapshot, { scope, method }: Choice): string | null {
   if (method === "tunnel" && !tunnelAvailable(snapshot)) return t("This build of Netwend has no Netwend Tunnel.");
+  if (method === "tor" && !snapshot.torAvailable) return t("This build of Netwend has no Tor.");
   if (method === "warp" && !snapshot.warpInstalled) return t("Cloudflare WARP isn't installed.");
   if (method === "warp" && scope === "apps" && snapshot.tunnelProvider !== "warp") {
     return t("Chosen apps take Netwend Tunnel while it goes out your own way.");
@@ -75,9 +79,13 @@ export function obstacle(snapshot: Snapshot, { scope, method }: Choice): string 
   return null;
 }
 
-/** `choice`, or the nearest one that works here. */
+/**
+ * `choice`, or the nearest one that works here. Tor stays even where it
+ * doesn't: Whoever chose it wants their address hidden, so nothing that
+ * shows it may take its place unasked.
+ */
 export function settle(snapshot: Snapshot, choice: Choice): Choice {
-  if (!obstacle(snapshot, choice)) return choice;
+  if (choice.method === "tor" || !obstacle(snapshot, choice)) return choice;
   const tunnel: Choice = { ...choice, method: "tunnel" };
   return choice.method === "warp" && !obstacle(snapshot, tunnel) ? tunnel : { ...choice, method: "no-tunnel" };
 }
@@ -88,7 +96,7 @@ export const CHOICE_KEY = "netwend-connection";
 export const OLD_CHOICE_KEY = "netwend-route";
 
 const SCOPES: Scope[] = ["all", "apps"];
-const METHODS: Method[] = ["no-tunnel", "tunnel", "warp"];
+const METHODS: Method[] = ["no-tunnel", "tunnel", "tor", "warp"];
 
 /** A choice as it was kept, or `undefined` when it isn't one. */
 export function readChoice(kept: string | null): Choice | undefined {
@@ -151,5 +159,6 @@ export function advise(snapshot: Snapshot, check: ConnectionCheck | null, runnin
       tunnel: true,
     };
   }
+  if (live?.method === "tor") return { text: t("No answer from {sites} through Tor. Some sites refuse connections from it.", { sites }), tunnel: false };
   return { text: t("No answer from {sites} this way either. The site itself may be down.", { sites }), tunnel: false };
 }

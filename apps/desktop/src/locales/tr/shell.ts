@@ -104,6 +104,7 @@ export const shell: Record<string, string> = {
 
   // connection.ts
   "This build of Netwend has no Netwend Tunnel.": "Netwend'in bu sürümünde Netwend Tüneli yok.",
+  "This build of Netwend has no Tor.": "Netwend'in bu sürümünde Tor yok.",
   "Cloudflare WARP isn't installed.": "Cloudflare WARP kurulu değil.",
   "Chosen apps take Netwend Tunnel while it goes out your own way.":
     "Tünel kendi çıkış yolunuzu kullanırken seçili uygulamalar Netwend Tüneli'nden geçer.",
@@ -112,6 +113,8 @@ export const shell: Record<string, string> = {
     "Yanıt vermeyen: {sites}. Ağınız engelliyorsa bağlanmak bu engeli aşabilir.",
   "No answer from {sites} without a tunnel. Netwend Tunnel may get through; sites then see its address instead of yours.":
     "Tünelsiz yanıt vermeyen: {sites}. Netwend Tüneli ulaşabilir; o zaman siteler sizin adresiniz yerine tünelinkini görür.",
+  "No answer from {sites} through Tor. Some sites refuse connections from it.":
+    "Tor üzerinden yanıt vermeyen: {sites}. Bazı siteler Tor'dan gelen bağlantıları reddeder.",
   "No answer from {sites} this way either. The site itself may be down.": "Bu yolla da yanıt vermeyen: {sites}. Sitenin kendisi çalışmıyor olabilir.",
 
   // describe.ts
@@ -166,6 +169,8 @@ export const shell: Record<string, string> = {
   "Connects directly and gets past blocks. Your IP address doesn't change.": "Doğrudan bağlanır, engeli aşar. IP adresiniz değişmez.",
   "Netwend Tunnel": "Netwend Tüneli",
   "Goes out through {exit}, for blocks the first one can't get past.": "{exit} üzerinden çıkar. Tünelsiz aşılamayan engeller için.",
+  "Hides your IP address: Sites see a Tor server's instead. Slower, and voice doesn't go through it. The first connection can take a minute.":
+    "IP adresinizi gizler: Siteler sizinki yerine bir Tor sunucusunun adresini görür. Daha yavaştır ve sesi taşımaz. İlk bağlantı bir dakika sürebilir.",
   "WARP app": "WARP uygulaması",
   "Carries all traffic, voice included.": "Ses dahil tüm trafiği taşır.",
   "The apps go out through Cloudflare's WARP app.": "Uygulamalar Cloudflare'in WARP uygulaması üzerinden çıkar.",
@@ -337,6 +342,8 @@ export const shell: Record<string, string> = {
     "Tarayıcılar ve uygulamalar her siteye doğrudan bağlanıyor ve site adını okuyan engelleri aşıyor. IP adresiniz değişmez.",
   "Browsers and apps go through Netwend Tunnel. Voice connects directly.":
     "Tarayıcılar ve uygulamalar Netwend Tüneli üzerinden geçiyor. Ses doğrudan bağlanıyor.",
+  "Sites see the address of a Tor server instead of yours. Voice, and apps that ignore the system's proxy, still connect directly.":
+    "Siteler sizinki yerine bir Tor sunucusunun adresini görüyor. Ses ve sistemin proxy ayarına uymayan uygulamalar yine doğrudan bağlanıyor.",
   "All of this computer's traffic goes through WARP, voice included.": "Ses dahil bu bilgisayarın tüm trafiği WARP üzerinden geçiyor.",
   "Apps set to Netwend's proxy go through it.": "Netwend proxy'sini kullanacak şekilde ayarlanan uygulamalar onun üzerinden geçiyor.",
   "Disconnecting": "Bağlantı kesiliyor",

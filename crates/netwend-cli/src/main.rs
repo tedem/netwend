@@ -340,7 +340,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             // command stays, as the local proxy does.
             let own = config.tunnel.exit() != Exit::Warp
                 && (route == Route::Tunnel || (route == Route::Warp && *mode == Mode::Application));
-            if own {
+            if route == Route::Tor {
+                if *mode == Mode::Global {
+                    println!(
+                        "Tor is on: this computer's proxy settings point at it, and sites see the address of a Tor server instead of yours."
+                    );
+                    println!(
+                        "Voice, and apps that ignore the proxy settings, still connect directly and show your address."
+                    );
+                } else {
+                    let proxy = proxy.as_deref().unwrap_or_default();
+                    println!("Tor is on. Point the profile's apps at http://{proxy}.");
+                }
+                println!(
+                    "It runs while this command does: `netwend stop` stops it and puts everything back."
+                );
+            } else if own {
                 let via = match config.tunnel.provider {
                     Provider::Wireguard => "your WireGuard server",
                     _ => "your own proxy",
@@ -405,7 +420,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 println!(
                     "It runs while this command does: Press Ctrl-C, or run `netwend stop`, to stop it and put the proxy settings back."
                 );
-            } else if !own && route != Route::Tunnel {
+            } else if !own && !matches!(route, Route::Tunnel | Route::Tor) {
                 let Some(proxy) = proxy else {
                     println!(
                         "Nothing is processed in this mode, so there's nothing to keep running."
@@ -459,6 +474,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let warp = Warp::new(data_dir);
             if warp.has_pending_restore() {
                 let builtin = warp.builtin().holds() || warp.own().holds();
+                let name = if warp.own().holds_tor() {
+                    "Tor"
+                } else {
+                    "Netwend Tunnel"
+                };
                 let everything = warp.tunnels_everything();
                 let stopped = warp.turn_off();
                 warn(warp.take_warnings());
@@ -466,9 +486,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 if everything && !builtin {
                     println!("The proxy settings are back.");
                 } else if everything {
-                    println!("Netwend Tunnel has stopped and the proxy settings are back.");
+                    println!("{name} has stopped and the proxy settings are back.");
                 } else if builtin {
-                    println!("Netwend Tunnel has stopped.");
+                    println!("{name} has stopped.");
                 } else {
                     println!("Cloudflare WARP is back as it was before Netwend turned it on.");
                 }

@@ -41,6 +41,8 @@ export function methodName(method: Method): string {
       return t("No tunnel");
     case "tunnel":
       return t("Netwend Tunnel");
+    case "tor":
+      return "Tor";
     case "warp":
       return t("WARP app");
   }

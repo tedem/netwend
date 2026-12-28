@@ -5,9 +5,10 @@ export type Mode = "direct" | "global" | "application" | "rule-based";
 /**
  * How a profile carries traffic: Netwend's local proxy ("direct"), Cloudflare
  * WARP ("warp"), or, through the system's proxy settings, Netwend Tunnel
- * ("tunnel") or that local proxy without a tunnel ("no-tunnel").
+ * ("tunnel"), the Tor network ("tor"), or that local proxy without a tunnel
+ * ("no-tunnel").
  */
-export type Route = "direct" | "warp" | "tunnel" | "no-tunnel";
+export type Route = "direct" | "warp" | "tunnel" | "tor" | "no-tunnel";
 
 export type EngineState =
   | { state: "stopped" }
@@ -40,6 +41,8 @@ export interface Snapshot {
   warpBuiltin: boolean;
   /** Whether the built-in client has a WARP registration. */
   warpRegistered: boolean;
+  /** Whether this build carries the client for the Tor network. */
+  torAvailable: boolean;
   /** Where Netwend Tunnel goes out: Cloudflare's WARP network, or the user's own proxy or WireGuard server. */
   tunnelProvider: TunnelProvider;
   /**

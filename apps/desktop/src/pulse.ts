@@ -20,9 +20,12 @@ export function typical(beats: Checked[]): number | null {
 
 /**
  * A time is judged against the `usual` one, as a steady 90 ms is only the way
- * to a server far off. By itself, it counts once people notice it.
+ * to a server far off. By itself, it counts once people notice it, except on
+ * a way that is `far` on purpose, as through Tor: There only twice the usual
+ * time is slow, and four times is bad.
  */
-export function judge(ms: number | null, usual: number): Beat {
+export function judge(ms: number | null, usual: number, far = false): Beat {
+  if (far) return ms === null || ms > usual * 4 ? "bad" : ms > usual * 2 ? "slow" : "good";
   if (ms === null || ms > 300 || ms - usual > 100) return "bad";
   return ms > 150 || ms - usual > 30 ? "slow" : "good";
 }

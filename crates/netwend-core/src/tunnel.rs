@@ -11,9 +11,15 @@
 //!
 //! Either way apps and this computer's proxy settings get an HTTP proxy on
 //! 127.0.0.1, as with WARP, and the choice applies to every route that uses
-//! Netwend Tunnel. The WireGuard configuration holds a private key, so it is
-//! kept in Netwend's data folder, readable by the user only. A record of what
-//! runs is kept there too, so a restart or the CLI can still stop it.
+//! Netwend Tunnel.
+//!
+//! A Tor profile ([`crate::Route::Tor`]) works the same way with Arti
+//! (gitlab.torproject.org/tpo/core/arti, MIT or Apache-2.0), the Tor Project's
+//! own client, whatever that choice is.
+//!
+//! The WireGuard configuration holds a private key, so it is kept in Netwend's
+//! data folder, readable by the user only. A record of what runs is kept there
+//! too, so a restart or the CLI can still stop it.
 
 use std::fmt;
 use std::fs;
@@ -33,14 +39,31 @@ use crate::warp_builtin::{free_port, wait_until_listening};
 /// Points Netwend at a wireproxy executable, for development.
 pub const WIREPROXY_ENV: &str = "NETWEND_WIREPROXY";
 
+/// Points Netwend at an arti executable, for development.
+pub const ARTI_ENV: &str = "NETWEND_ARTI";
+
 /// A proxy answers the first connection at once or not at all.
 const PROXY_WAIT: Duration = Duration::ZERO;
 /// WireGuard connects on the first packet, so give the handshake time.
 const WIREGUARD_WAIT: Duration = Duration::from_secs(20);
+/// The first time, Tor downloads its list of servers before it connects.
+const TOR_WAIT: Duration = Duration::from_secs(90);
+/// How long a way out other than Tor gets to open one connection.
+const PATIENCE: Duration = Duration::from_secs(15);
+/// Tor builds a new way through three servers for some connections, and
+/// tries another when one of them doesn't answer.
+const TOR_PATIENCE: Duration = Duration::from_secs(60);
 
 /// What wireproxy's process is called, to tell it from another program
 /// that got its process id.
 const PROCESS_NAME: &str = "wireproxy";
+/// The same for Arti. Its own name is short enough to be part of others, so
+/// where the command line can be read, the configuration it runs with counts.
+const ARTI_PROCESS: &str = if cfg!(windows) {
+    "arti.exe"
+} else {
+    "arti.toml"
+};
 
 /// The way out the user chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -172,9 +195,11 @@ pub enum Exit {
     Warp,
     Proxy(OwnProxy),
     Wireguard,
+    /// The Tor network, for a Tor profile. Never the user's setting.
+    Tor,
 }
 
-/// The user's own way out, while Netwend runs it.
+/// The user's own way out, or Tor, while Netwend runs it.
 #[derive(Debug)]
 pub struct OwnTunnel {
     wireproxy: Option<PathBuf>,
@@ -184,16 +209,28 @@ pub struct OwnTunnel {
     wireproxy_config: PathBuf,
     run_file: PathBuf,
     log: PathBuf,
+    tor: TorFiles,
     running: Mutex<Option<Running>>,
+}
+
+/// Arti, and where it keeps its things: all in Netwend's data folder.
+#[derive(Debug)]
+struct TorFiles {
+    exe: Option<PathBuf>,
+    config: PathBuf,
+    /// What Arti remembers, such as the servers it enters the network by.
+    /// Keeping them is safer than choosing new ones each time.
+    dir: PathBuf,
+    log: PathBuf,
 }
 
 #[derive(Debug)]
 struct Running {
     exit: Exit,
     relay: Relay,
-    /// wireproxy, for WireGuard: Stopping it also waits for it, so nothing
-    /// of it is left behind.
-    wireproxy: Option<Child>,
+    /// wireproxy, for WireGuard, or Arti, for Tor: Stopping it also waits for
+    /// it, so nothing of it is left behind.
+    client: Option<Child>,
 }
 
 /// What runs, kept on disk so another Netwend process can stop it.
@@ -201,11 +238,16 @@ struct Running {
 struct Run {
     /// wireproxy's process, for WireGuard.
     wireproxy: Option<u32>,
+    /// Arti's process, for Tor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arti: Option<u32>,
 }
 
 impl OwnTunnel {
     pub fn new(data_dir: &Path) -> Self {
-        Self::with_exe(find_wireproxy(), data_dir)
+        let mut own = Self::with_exe(find_client("wireproxy", WIREPROXY_ENV), data_dir);
+        own.tor.exe = find_client("arti", ARTI_ENV);
+        own
     }
 
     pub(crate) fn with_exe(wireproxy: Option<PathBuf>, data_dir: &Path) -> Self {
@@ -215,6 +257,12 @@ impl OwnTunnel {
             wireproxy_config: data_dir.join("wireproxy.conf"),
             run_file: data_dir.join("own-tunnel.json"),
             log: data_dir.join("wireproxy.log"),
+            tor: TorFiles {
+                exe: None,
+                config: data_dir.join("arti.toml"),
+                dir: data_dir.join("tor"),
+                log: data_dir.join("arti.log"),
+            },
             running: Mutex::new(None),
         }
     }
@@ -222,6 +270,11 @@ impl OwnTunnel {
     /// Whether this build carries wireproxy, for WireGuard.
     pub fn wireguard_available(&self) -> bool {
         self.wireproxy.is_some()
+    }
+
+    /// Whether this build carries Arti, for Tor.
+    pub fn tor_available(&self) -> bool {
+        self.tor.exe.is_some()
     }
 
     /// Whether the user has given a WireGuard configuration.
@@ -264,6 +317,15 @@ impl OwnTunnel {
         self.run_file.exists() || self.running.lock().unwrap().is_some()
     }
 
+    /// Whether what [`Self::holds`] is about is Tor.
+    pub fn holds_tor(&self) -> bool {
+        self.read_run().is_some_and(|run| run.arti.is_some())
+    }
+
+    fn read_run(&self) -> Option<Run> {
+        serde_json::from_slice(&fs::read(&self.run_file).ok()?).ok()
+    }
+
     /// Where the relay listens, while it runs in this process.
     pub fn running(&self) -> Option<SocketAddr> {
         self.running
@@ -280,7 +342,7 @@ impl OwnTunnel {
         if let Some(running) = self.running.lock().unwrap().as_mut()
             && running.exit == *exit
             && running
-                .wireproxy
+                .client
                 .as_mut()
                 .is_none_or(|client| matches!(client.try_wait(), Ok(None)))
         {
@@ -288,7 +350,7 @@ impl OwnTunnel {
         }
         // The new way out is tried before anything stops, so one that doesn't
         // answer leaves the way out that runs as it is.
-        let (upstream, mut wireproxy) = match exit {
+        let (upstream, mut client) = match exit {
             Exit::Warp => return Err("Cloudflare WARP isn't the user's own tunnel".into()),
             Exit::Proxy(proxy) => {
                 relay::probe(proxy, PROXY_WAIT)
@@ -310,29 +372,50 @@ impl OwnTunnel {
                 }
                 (upstream, Some(child))
             }
+            Exit::Tor => {
+                let (upstream, mut child) = self.start_arti()?;
+                if let Err(error) = relay::probe(&upstream, TOR_WAIT) {
+                    let said = files::last_line(&self.tor.log);
+                    process::stop_child(&mut child);
+                    let blocked = "Tor didn't connect. Your network may block it";
+                    return Err(if said.is_empty() {
+                        format!("{blocked}: {error}")
+                    } else {
+                        format!("{blocked}: {error}. Arti said: {said}")
+                    });
+                }
+                (upstream, Some(child))
+            }
         };
         // Until the record is written `stop` doesn't know of the new
-        // wireproxy, so each failure up to there stops it by hand.
+        // client, so each failure up to there stops it by hand.
         if let Err(error) = self.stop() {
-            if let Some(child) = wireproxy.as_mut() {
+            if let Some(child) = client.as_mut() {
                 process::stop_child(child);
             }
             return Err(error);
         }
+        let pid = client.as_ref().map(Child::id);
         let run = Run {
-            wireproxy: wireproxy.as_ref().map(Child::id),
+            wireproxy: pid.filter(|_| *exit == Exit::Wireguard),
+            arti: pid.filter(|_| *exit == Exit::Tor),
         };
         let text = serde_json::to_vec(&run).map_err(|error| error.to_string())?;
         if let Err(error) = files::write_private(&self.run_file, &text) {
-            if let Some(child) = wireproxy.as_mut() {
+            if let Some(child) = client.as_mut() {
                 process::stop_child(child);
             }
             return Err(format!("can't write {}: {error}", self.run_file.display()));
         }
-        let relay = match Relay::start(upstream) {
+        let patience = if *exit == Exit::Tor {
+            TOR_PATIENCE
+        } else {
+            PATIENCE
+        };
+        let relay = match Relay::start(upstream, patience) {
             Ok(relay) => relay,
             Err(error) => {
-                if let Some(child) = wireproxy.as_mut() {
+                if let Some(child) = client.as_mut() {
                     process::stop_child(child);
                 }
                 let _ = self.stop();
@@ -343,26 +426,27 @@ impl OwnTunnel {
         *self.running.lock().unwrap() = Some(Running {
             exit: exit.clone(),
             relay,
-            wireproxy,
+            client,
         });
         Ok(address)
     }
 
-    /// Stops the relay if it runs in this process, and wireproxy wherever it
-    /// was started.
+    /// Stops the relay if it runs in this process, and wireproxy or Arti
+    /// wherever it was started.
     pub fn stop(&self) -> Result<(), String> {
         let running = self.running.lock().unwrap().take();
         if let Some(mut running) = running
-            && let Some(child) = running.wireproxy.as_mut()
+            && let Some(child) = running.client.as_mut()
         {
             process::stop_child(child);
         }
-        let run: Option<Run> = fs::read(&self.run_file)
-            .ok()
-            .and_then(|text| serde_json::from_slice(&text).ok());
+        let run = self.read_run();
         // One that another Netwend process started is found by the record.
         if let Some(pid) = run.and_then(|run| run.wireproxy) {
             process::stop_pid(pid, PROCESS_NAME).map_err(|_| "wireproxy didn't stop".to_owned())?;
+        }
+        if let Some(pid) = run.and_then(|run| run.arti) {
+            process::stop_pid(pid, ARTI_PROCESS).map_err(|_| "Tor didn't stop".to_owned())?;
         }
         match fs::remove_file(&self.run_file) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
@@ -410,12 +494,52 @@ impl OwnTunnel {
         Ok((upstream, child))
     }
 
+    /// Starts Arti with a SOCKS5 proxy on 127.0.0.1. It answers before it
+    /// has reached the Tor network.
+    fn start_arti(&self) -> Result<(OwnProxy, Child), String> {
+        let tor = &self.tor;
+        let exe = tor.exe.as_ref().ok_or(NO_TOR)?;
+        files::create_private_dir(&tor.dir)
+            .map_err(|error| format!("can't make {}: {error}", tor.dir.display()))?;
+        let port = free_port()?;
+        write_private(&tor.config, arti_config(&tor.dir, port).as_bytes())?;
+        let log = files::create_log(&tor.log).map_err(|error| error.to_string())?;
+        let log_err = log.try_clone().map_err(|error| error.to_string())?;
+        let mut child = process::command(exe)
+            .arg("proxy")
+            .arg("-c")
+            .arg(&tor.config)
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log_err)
+            .spawn()
+            .map_err(|error| format!("can't run Arti: {error}"))?;
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        if wait_until_listening(address, &mut child).is_err() {
+            let said = files::last_line(&tor.log);
+            process::stop_child(&mut child);
+            return Err(if said.is_empty() {
+                "Tor didn't start".into()
+            } else {
+                format!("Tor didn't start. Arti said: {said}")
+            });
+        }
+        let upstream = OwnProxy {
+            scheme: ProxyScheme::Socks5,
+            server: address.to_string(),
+            username: String::new(),
+            password: String::new(),
+        };
+        Ok((upstream, child))
+    }
+
     /// The last line wireproxy wrote.
     fn log_tail(&self) -> String {
         files::last_line(&self.log)
     }
 }
 
+const NO_TOR: &str = "This build of Netwend has no Tor";
 const NO_WIREPROXY: &str = "This build of Netwend can't connect to WireGuard";
 const NO_WIREGUARD: &str =
     "Add your WireGuard configuration first: Settings, Netwend Tunnel, WireGuard";
@@ -453,6 +577,23 @@ fn wireproxy_config(wireguard: &Path, port: u16) -> String {
     )
 }
 
+/// Arti's configuration: a SOCKS5 proxy on 127.0.0.1 only, and every file it
+/// writes inside `dir`. The rest stays as the Tor Project set it, so this
+/// client looks like any other. Its log names no sites.
+fn arti_config(dir: &Path, port: u16) -> String {
+    // A path as it is: Arti would read `~` and `$` in a plain one.
+    let path = |name: &str| {
+        let path = dir.join(name).display().to_string();
+        format!("{{ literal = {} }}", toml::Value::String(path))
+    };
+    format!(
+        "[proxy]\nsocks_listen = \"127.0.0.1:{port}\"\n\n[logging]\nconsole = \"warn\"\n\n[storage]\ncache_dir = {}\nstate_dir = {}\nport_info_file = {}\n",
+        path("cache"),
+        path("state"),
+        path("port_info.json"),
+    )
+}
+
 fn configtest(exe: &Path, config: &Path) -> Result<(), String> {
     let mut command = process::command(exe);
     command.arg("-n").arg("-c").arg(config);
@@ -478,22 +619,18 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 
-/// The wireproxy next to Netwend's own executable, where the app bundle
-/// puts it, or the one `NETWEND_WIREPROXY` names. An empty file is a
-/// stand-in left by a build without it, and doesn't count.
-fn find_wireproxy() -> Option<PathBuf> {
-    let name = if cfg!(windows) {
-        "wireproxy.exe"
-    } else {
-        "wireproxy"
-    };
-    std::env::var_os(WIREPROXY_ENV)
+/// The client `name` next to Netwend's own executable, where the app bundle
+/// puts it, or the one the environment variable `variable` names. An empty
+/// file is a stand-in left by a build without it, and doesn't count.
+fn find_client(name: &str, variable: &str) -> Option<PathBuf> {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    std::env::var_os(variable)
         .map(PathBuf::from)
         .into_iter()
         .chain(
             std::env::current_exe()
                 .ok()
-                .and_then(|exe| exe.parent().map(|dir| dir.join(name))),
+                .and_then(|exe| exe.parent().map(|dir| dir.join(file))),
         )
         .find(|path| fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
 }
@@ -768,11 +905,69 @@ while True:
         assert_eq!(pid(), first, "found running");
 
         if let Some(running) = own.running.lock().unwrap().as_mut() {
-            process::stop_child(running.wireproxy.as_mut().unwrap());
+            process::stop_child(running.client.as_mut().unwrap());
         }
         own.start(&Exit::Wireguard).unwrap();
         assert_ne!(pid(), first, "started again");
         own.stop().unwrap();
+    }
+
+    #[test]
+    fn arti_listens_on_loopback_and_stays_in_its_folder() {
+        let dir = Path::new("/data $HOME/~me/tor");
+        let config: toml::Table = arti_config(dir, 4000).parse().unwrap();
+        assert_eq!(
+            config["proxy"]["socks_listen"].as_str(),
+            Some("127.0.0.1:4000")
+        );
+        let storage = config["storage"].as_table().unwrap();
+        for file in ["cache_dir", "state_dir", "port_info_file"] {
+            let path = storage[file]["literal"].as_str().unwrap();
+            assert!(Path::new(path).starts_with(dir), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_build_without_tor_says_so_and_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = OwnTunnel::with_exe(None, dir.path());
+        assert!(!own.tor_available());
+        assert_eq!(own.start(&Exit::Tor).unwrap_err(), NO_TOR);
+        assert!(!own.holds());
+    }
+
+    /// Connects to the real Tor network. Needs `NETWEND_ARTI`.
+    #[test]
+    #[ignore = "needs arti and the network"]
+    fn tor_end_to_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = OwnTunnel::new(dir.path());
+        assert!(own.tor_available(), "set NETWEND_ARTI");
+        let address = own.start(&Exit::Tor).unwrap();
+        assert_eq!(own.start(&Exit::Tor).unwrap(), address, "found running");
+
+        // The Tor Project's own check of where a request came from.
+        let output = crate::process::curl()
+            .args(["-sS", "-m", "60", "-x", &format!("http://{address}")])
+            .arg("https://check.torproject.org/api/ip")
+            .output()
+            .unwrap();
+        let answer = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(answer.contains("\"IsTor\":true"), "{answer}");
+
+        // Another process stops it by the record.
+        let run: Run =
+            serde_json::from_slice(&fs::read(dir.path().join("own-tunnel.json")).unwrap()).unwrap();
+        let pid = run.arti.unwrap();
+        assert!(crate::process::is_running_as(pid, ARTI_PROCESS));
+        OwnTunnel::with_exe(None, dir.path()).stop().unwrap();
+        assert!(!crate::process::is_running_as(pid, ARTI_PROCESS));
+        // What ended is started again, not taken for running.
+        let again = own.start(&Exit::Tor).unwrap();
+        assert!(std::net::TcpStream::connect(again).is_ok());
+        own.stop().unwrap();
+        assert!(!own.holds());
+        assert!(std::net::TcpStream::connect(again).is_err());
     }
 
     #[cfg(unix)]

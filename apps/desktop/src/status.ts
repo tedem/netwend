@@ -36,6 +36,7 @@ export const phaseColor: Record<Phase, string> = {
 /** What carries `profile`'s traffic, in plain words. */
 function viaName(snapshot: Snapshot, profile: Profile): string {
   if (usesTunnel(snapshot, profile)) return t("Netwend Tunnel");
+  if (profile.route === "tor") return "Tor";
   if (profile.route === "warp") return "Cloudflare WARP";
   return profile.mode === "global" && profile.route === "direct" ? t("Netwend proxy") : t("No tunnel");
 }
@@ -54,6 +55,8 @@ function meaning(profile: Profile): string {
       return t("Browsers and apps connect straight to each site, past blocks that read its name. Your IP address doesn't change.");
     case "tunnel":
       return t("Browsers and apps go through Netwend Tunnel. Voice connects directly.");
+    case "tor":
+      return t("Sites see the address of a Tor server instead of yours. Voice, and apps that ignore the system's proxy, still connect directly.");
     case "warp":
       return t("All of this computer's traffic goes through WARP, voice included.");
     case "direct":

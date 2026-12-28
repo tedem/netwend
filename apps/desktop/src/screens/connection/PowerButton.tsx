@@ -34,6 +34,7 @@ export function PowerButton({
   works,
   busy,
   pulse,
+  far,
   route,
   disabled,
   label,
@@ -44,6 +45,8 @@ export function PowerButton({
   works: boolean;
   busy: boolean;
   pulse: Pulse;
+  /** Netwend's way is long on purpose, as through Tor. */
+  far: boolean;
   /** What stands under Netwend's line. */
   route: ReactNode;
   disabled: boolean;
@@ -168,7 +171,7 @@ export function PowerButton({
 
   return (
     <div className="relative flex shrink-0 justify-center">
-      <Line pulse={pulse} route={route} />
+      <Line pulse={pulse} far={far} route={route} />
       <div className="relative" onPointerMove={follow} onPointerLeave={level}>
         <motion.button
           type="button"

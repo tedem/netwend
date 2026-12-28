@@ -30,13 +30,13 @@ const colors: Record<Beat, string> = { good: palette.on, slow: palette.caution, 
  * usual, falls where it was faster, and has the color of how good it was.
  * Where nothing was measured, nothing is drawn.
  */
-export function Line({ pulse, route }: { pulse: Pulse; /** What stands at the right, under Netwend's line. */ route: ReactNode }) {
+export function Line({ pulse, far, route }: { pulse: Pulse; /** Netwend's way is long on purpose. */ far: boolean; /** What stands at the right, under Netwend's line. */ route: ReactNode }) {
   const own = pulse.own.at(-1);
   return (
     <div className="pointer-events-none absolute top-1/2 left-1/2 w-screen -translate-x-1/2 -translate-y-1/2" style={{ height: HEIGHT }}>
       <div aria-hidden className="line-fade absolute inset-0 overflow-hidden">
         <Wave beats={pulse.own} mirrored />
-        <Wave beats={pulse.netwend} />
+        <Wave beats={pulse.netwend} far={far} />
       </div>
       {own && (
         <div className={clsx(caption, "right-1/2 mr-[72px]")} style={{ top: MIDDLE + UNDER }}>
@@ -66,14 +66,14 @@ export function Reading({ icon: Icon, label, ms: time }: { icon: LucideIcon; lab
 }
 
 /** One half: the newest measurement beside the button, the oldest farthest out, where the line fades away. */
-function Wave({ beats, mirrored = false }: { beats: Checked[]; mirrored?: boolean }) {
+function Wave({ beats, mirrored = false, far = false }: { beats: Checked[]; mirrored?: boolean; far?: boolean }) {
   const id = useId();
   if (beats.length < 2) return null;
   const usual = typical(beats) ?? 0;
   const points = [...beats].reverse().map((beat, index) => ({
     x: START + index * STEP,
     y: MIDDLE - swing(beat.ms, usual) * REACH,
-    beat: judge(beat.ms, usual),
+    beat: judge(beat.ms, usual, far),
   }));
   const end = points[points.length - 1].x;
   // Each keeps its color around itself, and green turns red by way of yellow, not brown.

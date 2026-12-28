@@ -338,9 +338,22 @@ fn proxy_env(url: &str) -> Vec<(String, String)> {
     .collect()
 }
 
-/// How to start the app at `app` with its connections going to `url`.
-pub fn command(app: &Path, url: &str) -> Launch {
-    let flag = format!("--proxy-server={url}");
+/// Keeps voice and video of Chromium and Electron apps from going around the
+/// proxy, over UDP, and showing this computer's address. The flag has had both
+/// names; an app leaves out the one it doesn't know.
+const NO_WAY_AROUND: [&str; 2] = [
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+];
+
+/// How to start the app at `app` with its connections going to `url`. With
+/// `hidden`, the route hides this computer's address, so nothing may go
+/// around it.
+pub fn command(app: &Path, url: &str, hidden: bool) -> Launch {
+    let mut flags = vec![format!("--proxy-server={url}")];
+    if hidden {
+        flags.extend(NO_WAY_AROUND.map(str::to_owned));
+    }
     if cfg!(target_os = "macos") {
         // `open` doesn't pass Netwend's environment on; `--env` does.
         let mut args = vec!["-a".to_owned(), app.display().to_string()];
@@ -348,7 +361,8 @@ pub fn command(app: &Path, url: &str) -> Launch {
             args.push("--env".into());
             args.push(format!("{name}={value}"));
         }
-        args.extend(["--args".into(), flag]);
+        args.push("--args".into());
+        args.extend(flags);
         Launch {
             program: "/usr/bin/open".into(),
             args,
@@ -357,7 +371,7 @@ pub fn command(app: &Path, url: &str) -> Launch {
     } else {
         Launch {
             program: app.to_owned(),
-            args: vec![flag],
+            args: flags,
             env: proxy_env(url),
         }
     }
@@ -587,13 +601,19 @@ fn direct(app: &Path) -> Launch {
 /// Quits the app at `path` if it still runs pointed at `url`, a proxy that
 /// has gone, and opens it again: through the proxy at `now`, or with none.
 /// An app that no longer runs that way is left alone.
-pub fn restart(name: &str, path: &Path, url: &str, now: Option<&str>) -> Option<Launched> {
+pub fn restart(
+    name: &str,
+    path: &Path,
+    url: &str,
+    now: Option<&str>,
+    hidden: bool,
+) -> Option<Launched> {
     let start = copy_to_start(path);
     if !routed(&start, url) {
         return None;
     }
     if let Some(now) = now {
-        return Some(launch(name, path, now, true));
+        return Some(launch(name, path, now, true, hidden));
     }
     let restarted = quit(&start).and_then(|()| spawn(&direct(&start)));
     Some(Launched {
@@ -691,7 +711,7 @@ const HANDOVER_EVERY: Duration = Duration::from_secs(1);
 /// was given. When no such copy was found beforehand, this is where it
 /// shows: It is then started again through `url`, as long as the route
 /// still runs. Returns at once; the watching happens out of the way.
-fn follow_handover(app: PathBuf, url: String) {
+fn follow_handover(app: PathBuf, url: String, hidden: bool) {
     let Some(support) = support_folder() else {
         return;
     };
@@ -707,7 +727,7 @@ fn follow_handover(app: PathBuf, url: String) {
             let inside = format!("{}/Contents/MacOS/", copy.display());
             let own = processes_where(|program| program.starts_with(&inside));
             if !carry_flag(&own, &url) && listens(&url) {
-                let _ = quit(&copy).and_then(|()| spawn(&command(&copy, &url)));
+                let _ = quit(&copy).and_then(|()| spawn(&command(&copy, &url, hidden)));
             }
             return;
         }
@@ -767,7 +787,7 @@ fn installed_version(app: &Path) -> Option<Vec<u64>> {
 /// Starts the app at `path` through `url`. One already open through `url` is
 /// left as it is; one open some other way is started again when `restart` is
 /// set, else reported.
-pub fn launch(name: &str, path: &Path, url: &str, restart: bool) -> Launched {
+pub fn launch(name: &str, path: &Path, url: &str, restart: bool, hidden: bool) -> Launched {
     // The copy that runs: an updated one may sit elsewhere.
     let start = copy_to_start(path);
     let (outcome, message) = if !start.exists() {
@@ -778,11 +798,11 @@ pub fn launch(name: &str, path: &Path, url: &str, restart: bool) -> Launched {
         (Outcome::OpenElsewhere, String::new())
     } else {
         let again = running(&start);
-        let opened = quit_if(again, &start).and_then(|()| spawn(&command(&start, url)));
+        let opened = quit_if(again, &start).and_then(|()| spawn(&command(&start, url, hidden)));
         // Started from where it is installed, for want of a known copy: It
         // may yet hand over to one.
         if opened.is_ok() && start == path && updates_itself(path) {
-            follow_handover(path.to_owned(), url.to_owned());
+            follow_handover(path.to_owned(), url.to_owned(), hidden);
         }
         match opened {
             Ok(()) if again => (Outcome::Restarted, String::new()),
@@ -841,6 +861,7 @@ mod tests {
         let launch = command(
             Path::new("/Applications/Discord.app"),
             "socks5://127.0.0.1:40000",
+            false,
         );
         let all = format!("{} {:?}", launch.args.join(" "), launch.env);
         assert!(all.contains("--proxy-server=socks5://127.0.0.1:40000"));
@@ -855,6 +876,15 @@ mod tests {
     }
 
     #[test]
+    fn only_a_route_that_hides_the_address_stops_voice_outside_it() {
+        let app = Path::new("/Applications/Discord.app");
+        let url = "http://127.0.0.1:9";
+        let holds = |launch: &Launch| launch.args.iter().any(|arg| arg.contains("webrtc"));
+        assert!(holds(&command(app, url, true)));
+        assert!(!holds(&command(app, url, false)));
+    }
+
+    #[test]
     fn an_app_starts_again_with_no_proxy() {
         let launch = direct(Path::new("/Applications/Discord.app"));
         assert!(launch.env.is_empty());
@@ -864,7 +894,7 @@ mod tests {
         }
         // An app that doesn't run through the proxy isn't touched.
         let gone = Path::new("/nonexistent/Nowhere.app");
-        assert!(restart("Nowhere", gone, "http://127.0.0.1:9", None).is_none());
+        assert!(restart("Nowhere", gone, "http://127.0.0.1:9", None, false).is_none());
     }
 
     #[cfg(target_os = "macos")]
@@ -1182,7 +1212,7 @@ mod tests {
     fn a_missing_app_is_reported_not_started() {
         let gone = Path::new("/nonexistent/Gone.app");
         let url = "http://127.0.0.1:1";
-        let launched = launch("Gone", gone, url, true);
+        let launched = launch("Gone", gone, url, true, false);
         assert!(!launched.ok);
         assert_eq!(launched.outcome, Outcome::Missing);
     }

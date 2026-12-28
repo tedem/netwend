@@ -46,6 +46,8 @@ cd apps/desktop && npx tauri dev
 
 `scripts/build-arti.sh` does the same for [Arti](https://gitlab.torproject.org/tpo/core/arti), the Tor Project's client, with Rust in place of Go. It takes a few minutes.
 
+- **Another Arti:** To try one, point `NETWEND_ARTI` at it.
+- **The real network:** The ignored test `tunnel::tests::tor_end_to_end` connects to Tor and asks the Tor Project whether the request came from there.
 - **A newer Arti:** Change `COMMIT`, check `licenses/arti.txt`, as for usque, and read its release notes for changed settings. Keep it current: Its updates close security holes.
 
 `scripts/build-wireproxy.sh` does the same for [wireproxy](https://github.com/windtf/wireproxy), which connects to the user's own WireGuard server. Only the macOS app carries it: `tauri.macos.conf.json` adds it to the bundle, and the release builds it for macOS only.

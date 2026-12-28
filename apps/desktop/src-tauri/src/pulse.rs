@@ -12,6 +12,8 @@ use crate::check;
 
 /// An answer that takes longer counts as none.
 const TIMEOUT: Duration = Duration::from_secs(2);
+/// The same through Tor, which goes a long way round.
+const HIDDEN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One measurement; `ms` is `None` when no answer came.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -23,7 +25,8 @@ pub struct Beat {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Beats {
     /// Directly from this computer. While the WARP app carries everything,
-    /// nothing goes directly.
+    /// nothing goes directly, and while Tor hides this computer's address,
+    /// nothing is sent that would show it.
     pub own: Option<Beat>,
     /// The way the running profile carries traffic.
     pub netwend: Option<Beat>,
@@ -35,6 +38,10 @@ pub enum Way {
     Off,
     /// Through the proxy at this URL.
     Proxy(String),
+    /// Through the proxy at this URL, which hides this computer's address. A
+    /// direct request each second beside it would give the address to the
+    /// same server at the same moment.
+    Hidden(String),
     /// Everything on this computer goes through it.
     Whole,
 }
@@ -48,10 +55,10 @@ pub struct Pulse {
 impl Pulse {
     pub fn beats(&self, way: Way, url: &str) -> Beats {
         let own = || Beat {
-            ms: self.own.beat(None, url),
+            ms: self.own.beat(None, url, TIMEOUT),
         };
-        let netwend = |proxy| Beat {
-            ms: self.netwend.beat(proxy, url),
+        let netwend = |proxy, timeout| Beat {
+            ms: self.netwend.beat(proxy, url, timeout),
         };
         match way {
             Way::Off => Beats {
@@ -60,11 +67,15 @@ impl Pulse {
             },
             Way::Whole => Beats {
                 own: None,
-                netwend: Some(netwend(None)),
+                netwend: Some(netwend(None, TIMEOUT)),
+            },
+            Way::Hidden(proxy) => Beats {
+                own: None,
+                netwend: Some(netwend(Some(proxy), HIDDEN_TIMEOUT)),
             },
             Way::Proxy(proxy) => std::thread::scope(|scope| {
                 let own = scope.spawn(own);
-                let netwend = netwend(Some(proxy));
+                let netwend = netwend(Some(proxy), TIMEOUT);
                 Beats {
                     own: own.join().ok(),
                     netwend: Some(netwend),
@@ -81,7 +92,7 @@ struct Line(Mutex<Option<(Option<String>, ureq::Agent)>>);
 impl Line {
     /// The milliseconds one request to `url` through `proxy` takes; `None`
     /// when no answer came. Opening the connection isn't part of the time.
-    fn beat(&self, proxy: Option<String>, url: &str) -> Option<f64> {
+    fn beat(&self, proxy: Option<String>, url: &str, timeout: Duration) -> Option<f64> {
         let mut kept = self.0.lock().unwrap_or_else(|broken| broken.into_inner());
         if let Some((through, agent)) = kept.as_ref()
             && *through == proxy
@@ -97,7 +108,7 @@ impl Line {
             }
         }
         *kept = None;
-        let agent = check::agent(proxy.as_deref(), TIMEOUT).ok()?;
+        let agent = check::agent(proxy.as_deref(), timeout).ok()?;
         timed(&agent, url).ok()?;
         let ms = timed(&agent, url).ok()?;
         *kept = Some((proxy, agent));
@@ -150,7 +161,7 @@ mod tests {
         let (url, opened) = server(100);
         let line = Line::default();
         for _ in 0..5 {
-            assert!(line.beat(None, &url).is_some());
+            assert!(line.beat(None, &url, TIMEOUT).is_some());
         }
         assert_eq!(opened.load(Ordering::SeqCst), 1);
     }
@@ -160,7 +171,7 @@ mod tests {
         let (url, opened) = server(2);
         let line = Line::default();
         for _ in 0..3 {
-            assert!(line.beat(None, &url).is_some());
+            assert!(line.beat(None, &url, TIMEOUT).is_some());
         }
         assert!(opened.load(Ordering::SeqCst) > 1);
     }
@@ -185,6 +196,16 @@ mod tests {
         let proxy = pulse.beats(Way::Proxy(gone), &url);
         assert!(proxy.own.unwrap().ms.is_some());
         assert_eq!(proxy.netwend.unwrap().ms, None);
+
+        // Nothing goes directly beside a route that hides the address.
+        let (direct, asked) = server(100);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let gone = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let hidden = Pulse::default().beats(Way::Hidden(gone), &direct);
+        assert_eq!(hidden.own, None);
+        assert_eq!(hidden.netwend.unwrap().ms, None);
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -192,6 +213,6 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         drop(listener);
-        assert_eq!(Line::default().beat(None, &url), None);
+        assert_eq!(Line::default().beat(None, &url, TIMEOUT), None);
     }
 }

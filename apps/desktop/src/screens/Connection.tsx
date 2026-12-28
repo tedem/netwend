@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeftRight, Cloud, Laptop, Lightbulb, Power, RotateCw, SlidersHorizontal, Split, Waypoints, X } from "lucide-react";
+import { AppWindow, ArrowLeftRight, Cloud, EyeOff, Laptop, Lightbulb, Power, RotateCw, SlidersHorizontal, Split, Waypoints, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { AppIcon } from "../components/AppIcon";
 import { Notice } from "../components/Notice";
@@ -139,6 +139,11 @@ export function Connection({
       hint: t("Connects directly and gets past blocks. Your IP address doesn't change."),
     },
     tunnel: { label: t("Netwend Tunnel"), icon: Waypoints, hint: t("Goes out through {exit}, for blocks the first one can't get past.", { exit: tunnelExit(snapshot) }) },
+    tor: {
+      label: "Tor",
+      icon: EyeOff,
+      hint: t("Hides your IP address: Sites see a Tor server's instead. Slower, and voice doesn't go through it. The first connection can take a minute."),
+    },
     warp: { label: t("WARP app"), icon: Cloud, hint: t("Carries all traffic, voice included.") },
   };
   const methods = methodsOf(snapshot).map((method): Answer<Method> => {
@@ -167,6 +172,7 @@ export function Connection({
           works={status.phase === "connected"}
           busy={pending}
           pulse={pulse}
+          far={live?.method === "tor"}
           disabled={!on && blocked !== null}
           label={on ? t("Disconnect") : t("Connect")}
           onPress={on ? onStop : connect}
@@ -192,7 +198,7 @@ export function Connection({
         <div className="mt-9 short:mt-6" role="status">
           <h2 className="text-[2.5rem] leading-[1.1] font-semibold tracking-[-0.01em]">{status.title}</h2>
           <p className="mx-auto mt-2 max-w-[56ch] text-[1.0625rem] leading-6 text-fg-3">
-            {status.phase === "idle" ? t("Press the button to connect") : status.phase === "connected" ? t("Press the button to disconnect") : status.detail}
+            {status.phase === "idle" ? t("Press the button to connect") : status.phase === "connected" && live?.method !== "tor" ? t("Press the button to disconnect") : status.detail}
           </p>
         </div>
 

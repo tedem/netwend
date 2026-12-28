@@ -30,6 +30,7 @@ import { needsWarpTerms } from "../src/warp";
 const direct: Profile = { name: "default", mode: "direct", route: "direct", apps: [] };
 const warp: Profile = { name: "warp", mode: "global", route: "warp", apps: [] };
 const tunnel: Profile = { name: "tunnel", mode: "global", route: "tunnel", apps: [] };
+const tor: Profile = { name: "tor", mode: "global", route: "tor", apps: [] };
 const noTunnel: Profile = { name: "no-tunnel", mode: "global", route: "no-tunnel", apps: [] };
 const apps: Profile = {
   name: "apps",
@@ -46,10 +47,11 @@ function snapshot(change: Partial<Snapshot> = {}): Snapshot {
     platform: "macos",
     engine: { state: "stopped" },
     adapter: "proxy",
-    profiles: [direct, warp, tunnel, noTunnel, apps],
+    profiles: [direct, warp, tunnel, tor, noTunnel, apps],
     warpInstalled: true,
     warpBuiltin: true,
     warpRegistered: true,
+    torAvailable: true,
     tunnelProvider: "warp",
     configPath: "/config.toml",
     configExists: true,
@@ -148,7 +150,7 @@ describe("the connection", () => {
 
   it("offers the WARP app only where it is installed", () => {
     expect(methodsOf(snapshot())).toContain("warp");
-    expect(methodsOf(snapshot({ warpInstalled: false }))).toEqual(["no-tunnel", "tunnel"]);
+    expect(methodsOf(snapshot({ warpInstalled: false }))).toEqual(["no-tunnel", "tunnel", "tor"]);
   });
 
   it("says why something can't be connected", () => {
@@ -165,6 +167,27 @@ describe("the connection", () => {
     expect(settle(snapshot(), all("warp"))).toEqual(all("warp"));
     expect(settle(snapshot({ warpInstalled: false }), all("warp"))).toEqual(all("tunnel"));
     expect(settle(snapshot({ warpInstalled: false, warpBuiltin: false }), some("warp"))).toEqual(some("no-tunnel"));
+  });
+
+  it("never puts a way that shows the address in place of Tor", () => {
+    const without = snapshot({ torAvailable: false });
+    for (const choice of [all("tor"), some("tor")]) {
+      expect(obstacle(snapshot(), choice)).toBeNull();
+      expect(obstacle(without, choice)).toContain("no Tor");
+      expect(settle(without, choice)).toEqual(choice);
+    }
+    // The way out chosen for Netwend Tunnel has no say in it.
+    expect(choiceOf(snapshot({ tunnelProvider: "proxy" }), tor)).toEqual(all("tor"));
+    expect(choiceOf(snapshot(), { ...apps, route: "tor" })).toEqual(some("tor"));
+    expect(needsWarpTerms(snapshot({ warpRegistered: false }), all("tor"))).toBe(false);
+    expect(status(running(tor), check(true), null)).toMatchObject({ route: "Tor, whole computer", detail: expect.stringContaining("still connect directly") });
+  });
+
+  it("judges a long way by its own usual time", () => {
+    expect(judge(400, 380)).toBe("bad");
+    expect(judge(400, 380, true)).toBe("good");
+    expect(judge(900, 380, true)).toBe("slow");
+    expect(judge(null, 380, true)).toBe("bad");
   });
 
   it("reads the choice it kept, and the route an earlier version kept", () => {
