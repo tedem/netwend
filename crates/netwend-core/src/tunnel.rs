@@ -276,8 +276,13 @@ impl OwnTunnel {
     /// Starts `exit`, or finds it running, and waits until a connection goes
     /// through. Returns where its HTTP proxy listens.
     pub fn start(&self, exit: &Exit) -> Result<SocketAddr, String> {
-        if let Some(running) = self.running.lock().unwrap().as_ref()
+        // A client that has ended carries nothing: It is started again.
+        if let Some(running) = self.running.lock().unwrap().as_mut()
             && running.exit == *exit
+            && running
+                .wireproxy
+                .as_mut()
+                .is_none_or(|client| matches!(client.try_wait(), Ok(None)))
         {
             return Ok(running.relay.address());
         }
@@ -733,6 +738,41 @@ while True:
         assert!(!crate::process::is_running_as(pid, PROCESS_NAME));
         own.stop().unwrap();
         assert!(gone(pid));
+    }
+
+    /// A client that has ended carries nothing, so the next start runs a
+    /// new one.
+    #[cfg(unix)]
+    #[test]
+    fn a_wireproxy_that_ended_is_started_again() {
+        if crate::process::command("python3")
+            .arg("-V")
+            .output()
+            .is_err()
+        {
+            return; // the fake proxy needs python3
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let own = OwnTunnel::with_exe(Some(fake_wireproxy(dir.path())), dir.path());
+        own.save_wireguard(
+            "[Interface]\nPrivateKey = a\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = b\nEndpoint = 192.0.2.1:51820\n",
+        )
+        .unwrap();
+        let pid = || {
+            let run = fs::read(dir.path().join("own-tunnel.json")).unwrap();
+            serde_json::from_slice::<Run>(&run).unwrap().wireproxy
+        };
+        let address = own.start(&Exit::Wireguard).unwrap();
+        let first = pid();
+        assert_eq!(own.start(&Exit::Wireguard).unwrap(), address);
+        assert_eq!(pid(), first, "found running");
+
+        if let Some(running) = own.running.lock().unwrap().as_mut() {
+            process::stop_child(running.wireproxy.as_mut().unwrap());
+        }
+        own.start(&Exit::Wireguard).unwrap();
+        assert_ne!(pid(), first, "started again");
+        own.stop().unwrap();
     }
 
     #[cfg(unix)]
