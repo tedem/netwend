@@ -22,6 +22,7 @@ import { ariaShortcut, setPlatform, shortcut } from "../src/platform";
 import { add, judge, swing, typical } from "../src/pulse";
 import { siteName } from "../src/sites";
 import { status, trayText } from "../src/status";
+import { connectionItems, trayAction, type TrayItem } from "../src/tray";
 import { delayStarts, verdict } from "../src/trace";
 import { CANCELED, type ConnectionCheck, type Hop, type Profile, type ResolverReport, type Snapshot, type TraceReport } from "../src/types";
 import { needsWarpTerms } from "../src/warp";
@@ -427,5 +428,37 @@ describe("the connection's pulse", () => {
     expect(swing(12, 21)).toBeLessThan(0);
     expect(swing(5000, 21)).toBeLessThanOrEqual(1);
     expect(swing(null, 21)).toBe(1);
+  });
+});
+
+describe("the icon's menu", () => {
+  const choice: Choice = { scope: "all", method: "no-tunnel" };
+  const named = (items: TrayItem[], label: string) => items.find((item) => item.kind !== "line" && item.label === label);
+
+  it("connects while nothing runs, and disconnects while something does", () => {
+    const off = connectionItems({ snapshot: snapshot(), choice, pending: false });
+    expect(named(off, "Connect")).toBeDefined();
+    expect(named(off, "Disconnect")).toBeUndefined();
+    const on = connectionItems({ snapshot: running(warp), choice, pending: false });
+    expect(named(on, "Disconnect")).toMatchObject({ enabled: true });
+    expect(named(on, "Connect")).toBeUndefined();
+  });
+
+  it("marks what is on, not what was chosen for later", () => {
+    const how = named(connectionItems({ snapshot: running(warp), choice, pending: false }), "How to connect");
+    const marked = how?.kind === "menu" ? how.items.filter((item) => item.kind === "choice" && item.checked) : [];
+    expect(marked).toMatchObject([{ label: "WARP app" }]);
+  });
+
+  it("offers nothing that changes the connection while it changes", () => {
+    const items = connectionItems({ snapshot: running(warp), choice, pending: true });
+    for (const label of ["Disconnect", "How to connect", "What to connect"]) expect(named(items, label)).toMatchObject({ enabled: false });
+  });
+
+  it("reads back what it wrote, and nothing else", () => {
+    const connect = named(connectionItems({ snapshot: snapshot(), choice, pending: false }), "Connect");
+    expect(connect?.kind === "action" && trayAction(connect.id)).toEqual({ do: "connect" });
+    expect(trayAction("open")).toBeNull();
+    expect(trayAction("{}")).toBeNull();
   });
 });

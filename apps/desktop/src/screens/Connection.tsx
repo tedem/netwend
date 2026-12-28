@@ -8,12 +8,9 @@ import {
   advise,
   appsProfile,
   choiceOf,
-  lastChoice,
   methodsOf,
   obstacle,
-  rememberChoice,
   sameChoice,
-  settle,
   type Choice,
   type Method,
   type Scope,
@@ -39,6 +36,8 @@ const MOST_ICONS = 6;
 /** The first screen: one button that connects, what connects and how, and whether the user's sites answer. */
 export function Connection({
   snapshot,
+  choice,
+  choose,
   backend,
   check,
   history,
@@ -58,6 +57,9 @@ export function Connection({
   onGo,
 }: {
   snapshot: Snapshot;
+  /** What connects next, and how. */
+  choice: Choice;
+  choose(change: Partial<Choice>): void;
   backend: Backend;
   check: ConnectionCheck | null;
   history: History;
@@ -90,21 +92,6 @@ export function Connection({
   const [restarting, setRestarting] = useState(false);
   const reading = useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = useState<{ connectAfter: boolean } | null>(null);
-
-  // The answers follow what runs whenever that changes. With nothing on,
-  // they are the ones given last.
-  const [picked, setPicked] = useState<Choice>(() => live ?? lastChoice(snapshot));
-  const [seen, setSeen] = useState(running?.name);
-  if (running?.name !== seen) {
-    setSeen(running?.name);
-    if (live) setPicked(live);
-  }
-  const choice = settle(snapshot, picked);
-  const choose = (change: Partial<Choice>) => {
-    const next = settle(snapshot, { ...choice, ...change });
-    rememberChoice(next);
-    setPicked(next);
-  };
 
   const apps = appsProfile(snapshot);
   const names = enabledApps(apps);

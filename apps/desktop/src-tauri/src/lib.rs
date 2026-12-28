@@ -1,3 +1,4 @@
+mod app_menu;
 mod apps;
 mod backend;
 mod cancel;
@@ -464,6 +465,25 @@ fn set_tray_state(app: tauri::AppHandle, connected: bool, status: String) {
     tray::set_state(&app, connected, &status);
 }
 
+/// Puts what the window offers in the menus: `connection` in the icon's and
+/// in the one of that name in the menu bar, and `more` only in the icon's.
+#[tauri::command]
+fn set_menus(
+    app: tauri::AppHandle,
+    connection: Vec<tray::Item>,
+    more: Vec<tray::Item>,
+) -> Result<(), String> {
+    app_menu::set_items(&app, &connection).map_err(|error| error.to_string())?;
+    let all = [connection, more].concat();
+    tray::set_items(&app, &all).map_err(|error| error.to_string())
+}
+
+/// Brings the window to the front, from the icon too.
+#[tauri::command]
+fn show_window(app: tauri::AppHandle) {
+    tray::show(&app);
+}
+
 /// Clears the chosen network caches; macOS asks for a password once.
 #[tauri::command(async)]
 fn flush_caches(
@@ -616,6 +636,8 @@ pub fn run() {
             dns_presets,
             flush_caches,
             set_tray_state,
+            set_menus,
+            show_window,
             network_info,
             public_info,
             path_mtu,

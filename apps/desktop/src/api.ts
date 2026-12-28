@@ -106,6 +106,9 @@ const tauriBackend: Backend = {
   cancelQuit: () => invoke<void>("cancel_quit"),
   onNetworkNotFollowed: (handler) => listen("network-not-followed", handler),
   setTrayState: (connected, status) => invoke<void>("set_tray_state", { connected, status }),
+  setMenus: (connection, more) => invoke<void>("set_menus", { connection, more }),
+  onTrayAction: (handler) => listen<string>("tray-action", (event) => handler(event.payload)),
+  showWindow: () => invoke<void>("show_window"),
 };
 
 /**

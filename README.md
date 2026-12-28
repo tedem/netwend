@@ -310,6 +310,12 @@ connection, at the right the way Netwend connects. A line rises when answers
 take longer and turns yellow, then red. While WARP carries the whole computer,
 nothing goes directly, so the left one rests.
 
+The icon in the menu bar or notification area does this without the window:
+Its menu connects and disconnects, changes how and what to connect, and opens
+your chosen apps. While connected, another answer there counts right away.
+On macOS, the **Connection** menu at the left of the menu bar has the same
+while Netwend is in front.
+
 ### The whole computer
 
 On macOS, Netwend sets the web and secure web proxies of the active network

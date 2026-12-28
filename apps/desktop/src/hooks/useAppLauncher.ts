@@ -85,17 +85,18 @@ export function useAppLauncher(backend: Backend | null, inPlace: boolean) {
   /**
    * Apps opened through a route that has stopped still point at it, and
    * can't connect: says so, and offers to restart them. `but` is one whose
-   * restart is already offered.
+   * restart is already offered. Resolves with whether there was something to say.
    */
-  const offerRestart = useCallback(async (but?: string) => {
-    if (!backend) return;
+  const offerRestart = useCallback(async (but?: string): Promise<boolean> => {
+    if (!backend) return false;
     const names = (await backend.appsLeftBehind().catch(() => [])).filter((name) => name !== but);
-    if (names.length === 0) return;
+    if (names.length === 0) return false;
     toast.warning(t("{apps} can't connect until restarted", { apps: list(names) }), {
       description: plural(names.length, "The route it was opened through is off.", "The route they were opened through is off."),
       duration: 20_000,
       action: { label: t("Restart"), onClick: () => void restartLeftBehind() },
     });
+    return true;
   }, [backend, restartLeftBehind]);
 
   return { openApp, offerRestart, elsewhere, forget };

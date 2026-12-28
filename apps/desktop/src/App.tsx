@@ -14,9 +14,10 @@ import { screenName, screens, settingsItem, TopBar, type Place, type Screen } fr
 import { Button } from "./components/ui";
 import { UpdateDialog } from "./components/UpdateDialog";
 import { WarpTermsDialog } from "./components/WarpTermsDialog";
-import { appsProfile, appsRoute, CHOICE_KEY, lastChoice, obstacle, OLD_CHOICE_KEY, settle, wholeProfile, type Choice } from "./connection";
+import { appsProfile, appsRoute, CHOICE_KEY, choiceOf, obstacle, OLD_CHOICE_KEY, sameChoice, wholeProfile, type Choice } from "./connection";
 import { activeProfile, enabledApps } from "./describe";
 import { useAppLauncher } from "./hooks/useAppLauncher";
+import { useChoice } from "./hooks/useChoice";
 import { useConnectionCheck } from "./hooks/useConnectionCheck";
 import { useRelease } from "./hooks/useRelease";
 import { useSnapshot } from "./hooks/useSnapshot";
@@ -32,6 +33,8 @@ import { Monitor } from "./screens/Monitor";
 import { Settings } from "./screens/Settings";
 import { Tests } from "./screens/Tests";
 import { status, trayText, type Pending, type Phase } from "./status";
+import { connectionItems, moreItems, trayAction } from "./tray";
+import { withIcons } from "./trayIcons";
 import type { AppRule, AppSettings, Backend, Snapshot } from "./types";
 import { needsWarpTerms } from "./warp";
 
@@ -214,6 +217,7 @@ export default function App() {
   const running = snapshot ? activeProfile(snapshot) : undefined;
   const measuredRoute = running?.mode === "global" && running.route === "warp" ? "Cloudflare WARP" : "Direct";
   const { check, history, checking, runCheck } = useConnectionCheck(ready ? backend : null, sites, running !== undefined);
+  const { choice, choose, forgetChoice } = useChoice(snapshot);
   const { openApp, offerRestart, elsewhere, forget } = useAppLauncher(backend, screen === "Connection");
   const current = snapshot ? status(snapshot, check, pending) : null;
   const phase = current?.phase;
@@ -252,6 +256,7 @@ export default function App() {
       return next;
     } catch (error) {
       failed(t("That didn't work"), error);
+      surface();
       return null;
     } finally {
       // The old check is about the route from before: Stay "connecting"
@@ -261,14 +266,22 @@ export default function App() {
     }
   }
 
+  /** Set while something chosen in the icon's menu runs: What needs an answer then brings the window to the front. */
+  const fromTray = useRef(false);
+  const surface = () => {
+    if (fromTray.current) void backend?.showWindow().catch(() => undefined);
+  };
+
   /** Connects as chosen, once Cloudflare's terms are agreed to where they are needed. */
-  function connect(choice: Choice, from: Snapshot | null = snapshot) {
+  async function connect(choice: Choice, from: Snapshot | null = snapshot) {
     if (!from) return;
-    if (needsWarpTerms(from, choice)) setWarpTerms(choice);
-    else startChoice(choice, from);
+    if (needsWarpTerms(from, choice)) {
+      setWarpTerms(choice);
+      surface();
+    } else await startChoice(choice, from);
   }
 
-  function startChoice(choice: Choice, from: Snapshot, answered?: boolean) {
+  async function startChoice(choice: Choice, from: Snapshot, answered?: boolean) {
     const { scope, method } = choice;
     const whole = wholeProfile(from, method);
     const chosen = scope === "apps" || !whole ? (appsProfile(from)?.apps.filter((app) => app.enabled) ?? []) : [];
@@ -278,14 +291,24 @@ export default function App() {
     const opens = answered ?? settings?.openApp === "open";
     if (only && answered === undefined && settings?.openApp === "ask") {
       setAskOpen({ app: only, choice, from });
+      surface();
       return;
     }
     forget();
-    void run({ stopping: false }, (api) => (scope === "apps" || !whole ? api.startApps(appsRoute[method]) : api.start(whole.name))).then(async (started) => {
-      if (!started) return;
-      const opened = only && opens ? await openApp(only.executable, { itself: true }) : null;
-      void offerRestart(opened?.outcome === "open-elsewhere" ? opened.name : undefined);
-    });
+    const started = await run({ stopping: false }, (api) => (scope === "apps" || !whole ? api.startApps(appsRoute[method]) : api.start(whole.name)));
+    if (!started) return;
+    const opened = only && opens ? await open(only.executable, { itself: true }) : null;
+    if (await offerRestart(opened?.outcome === "open-elsewhere" ? opened.name : undefined)) surface();
+  }
+
+  /** Opens an app through the route. One that didn't open is shown on Connection. */
+  async function open(executable: string, how?: { restart?: boolean; itself?: boolean }) {
+    const opened = await openApp(executable, how);
+    if (!opened?.ok && fromTray.current) {
+      setScreen("Connection");
+      surface();
+    }
+    return opened;
   }
 
   /** Whether the only chosen app opens, now and from now on; then connects as they asked. */
@@ -293,7 +316,7 @@ export default function App() {
     if (!askOpen) return;
     if (settings) changeSettings({ ...settings, openApp: open ? "open" : "never" });
     setAskOpen(null);
-    startChoice(askOpen.choice, askOpen.from, open);
+    void startChoice(askOpen.choice, askOpen.from, open);
   }
 
   /** The user agreed to Cloudflare's terms: register, then connect as they asked. */
@@ -304,7 +327,7 @@ export default function App() {
       const next = await backend.registerWarp();
       setSnapshot(next);
       setWarpTerms(null);
-      startChoice(warpTerms, next);
+      void startChoice(warpTerms, next);
     } catch (error) {
       failed(t("WARP registration didn't work"), error);
     } finally {
@@ -312,12 +335,19 @@ export default function App() {
     }
   }
 
-  const stop = () => {
+  async function stop() {
     forget();
-    void run({ stopping: true }, (api) => api.stop()).then((stopped) => {
-      if (stopped) void offerRestart();
-    });
-  };
+    const stopped = await run({ stopping: true }, (api) => api.stop());
+    if (stopped && (await offerRestart())) surface();
+  }
+
+  /** Connects as chosen, or shows Connection, which says what is missing. */
+  async function connectOrAsk(wanted: Choice | null) {
+    if (!snapshot || !wanted) return;
+    if (!obstacle(snapshot, wanted) && (wanted.scope === "all" || enabledApps(appsProfile(snapshot)).length > 0)) return connect(wanted);
+    setScreen("Connection");
+    surface();
+  }
 
   function go(next: Screen, place?: Place) {
     if (place) keepValue("tests.tab", place.tab);
@@ -325,19 +355,90 @@ export default function App() {
     setScreen(next);
   }
 
+  function switchTheme() {
+    if (settings) changeSettings({ ...settings, theme: theme === "dark" ? "light" : "dark" });
+  }
+
+  // The icon's menu has what the window would do. It is sent again after
+  // each choice in it, since the system moves the mark by itself.
+  const [chosenInTray, setChosenInTray] = useState(0);
+  const menu = snapshot && choice ? { connection: connectionItems({ snapshot, choice, pending: pending !== null }), more: moreItems(release) } : null;
+  const written = JSON.stringify([lang, menu]);
+  useEffect(() => {
+    if (!backend || !menu) return;
+    let old = false;
+    void Promise.all([withIcons(backend, menu.connection), withIcons(backend, menu.more)]).then(([connection, more]) =>
+      old ? undefined : backend.setMenus(connection, more).catch(() => undefined),
+    );
+    return () => {
+      old = true;
+    };
+  }, [backend, written, chosenInTray]);
+
+  /** Does what was chosen in the icon's menu. */
+  async function fromMenu(id: string) {
+    const action = trayAction(id);
+    if (!action || !snapshot || !choice) return;
+    fromTray.current = true;
+    setChosenInTray((count) => count + 1);
+    try {
+      switch (action.do) {
+        case "connect":
+          return await connectOrAsk(choice);
+        case "disconnect":
+          return await stop();
+        case "method":
+        case "scope": {
+          const next = choose(action.do === "method" ? { method: action.method } : { scope: action.scope });
+          // While connected, another answer counts right away.
+          if (running && next && !sameChoice(choiceOf(snapshot, running), next)) await connectOrAsk(next);
+          return;
+        }
+        case "app":
+          await open(action.executable);
+          return;
+        case "go":
+          // An open question stays in front of what it is about.
+          if (!dialogOpen()) setScreen(action.screen);
+          return surface();
+        case "commands":
+          surface();
+          if (!dialogOpen()) window.dispatchEvent(new Event(OPEN_COMMANDS));
+          return;
+        case "theme":
+          return switchTheme();
+        case "update":
+          surface();
+          return await askUpdate();
+      }
+    } finally {
+      fromTray.current = false;
+    }
+  }
+  const hear = useRef(fromMenu);
+  hear.current = fromMenu;
+  useEffect(() => {
+    if (!backend) return;
+    let gone = false;
+    let end: (() => void) | undefined;
+    void backend.onTrayAction((id) => void hear.current(id)).then(
+      (unlisten) => (gone ? unlisten() : (end = unlisten)),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+      end?.();
+    };
+  }, [backend]);
+
   /** What the command list offers now. */
   function commands(): Command[] {
     if (!snapshot || !backend) return [];
     const connection = t("Connection");
     const list: Command[] = [];
     if (!pending) {
-      if (running) list.push({ label: t("Disconnect"), group: connection, icon: Unplug, run: stop });
-      else {
-        const choice = settle(snapshot, lastChoice(snapshot));
-        // Without a chosen app or a way that works here, the screen says what is missing.
-        const ready = !obstacle(snapshot, choice) && (choice.scope === "all" || enabledApps(appsProfile(snapshot)).length > 0);
-        list.push({ label: t("Connect"), group: connection, icon: Power, run: () => (ready ? connect(choice) : go("Connection")) });
-      }
+      if (running) list.push({ label: t("Disconnect"), group: connection, icon: Unplug, run: () => void stop() });
+      else list.push({ label: t("Connect"), group: connection, icon: Power, run: () => void connectOrAsk(choice) });
       list.push({ label: t("Check again"), group: connection, icon: RotateCw, run: () => void runCheck() });
     }
     list.push(
@@ -365,6 +466,7 @@ export default function App() {
   function forgetEverything() {
     for (const key of [CHOICE_KEY, OLD_CHOICE_KEY, APPEARANCE_KEY]) localStorage.removeItem(key);
     reduceTransparency(false);
+    forgetChoice();
     forgetKept();
     forgetRuns();
     monitor.reset();
@@ -379,7 +481,7 @@ export default function App() {
         <TopBar screen={screen} onGo={setScreen} status={current} release={release} onUpdate={() => void askUpdate()} />
 
         <main className="relative flex h-full flex-col">
-          {!snapshot || !current || !backend ? (
+          {!snapshot || !current || !backend || !choice ? (
             loadError ? (
               <section className="m-auto max-w-md px-8 text-center">
                 <h1 className="text-[1.0625rem] font-semibold">{t("Netwend can't read its settings")}</h1>
@@ -416,6 +518,8 @@ export default function App() {
                 {screen === "Connection" ? (
                   <Connection
                     snapshot={snapshot}
+                    choice={choice}
+                    choose={choose}
                     backend={backend}
                     check={check}
                     history={history}
@@ -427,10 +531,10 @@ export default function App() {
                     onSnapshot={setSnapshot}
                     onSites={(next) => settings && changeSettings({ ...settings, sites: next })}
                     onCheck={() => void runCheck()}
-                    onConnect={connect}
-                    onStop={stop}
+                    onConnect={(wanted, from) => void connect(wanted, from)}
+                    onStop={() => void stop()}
                     elsewhere={elsewhere}
-                    onOpenApp={(executable, restart) => openApp(executable, { restart })}
+                    onOpenApp={(executable, restart) => open(executable, { restart })}
                     onLeave={forget}
                     onGo={go}
                   />

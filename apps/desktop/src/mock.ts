@@ -283,6 +283,9 @@ export const mockBackend: Backend = {
     return { ...mockDns };
   },
   setTrayState: async () => undefined,
+  setMenus: async () => undefined,
+  onTrayAction: async () => () => undefined,
+  showWindow: async () => undefined,
   settings: async () => {
     try {
       return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem("netwend-settings") ?? "{}") };

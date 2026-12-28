@@ -1,16 +1,175 @@
 //! Netwend's icon in the menu bar on macOS and in the notification area on
 //! Windows. Closing the window hides it there instead of quitting, so a
 //! running profile keeps working; the icon's menu opens the window again or
-//! quits, which stops the profile as before.
+//! quits, which stops the profile as before. Between the two, the menu has
+//! what the window puts there, such as connecting, and tells the window what
+//! was chosen.
+
+use std::sync::Mutex;
 
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{
+    CheckMenuItem, IconMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu,
+};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
+use crate::app_menu;
 use crate::settings::Language;
 
 const MAIN: &str = "main";
+
+/// Where the window's items start: after the status and a line.
+pub const FIRST: usize = 2;
+/// What the identifiers of the window's items start with.
+pub const OF_WINDOW: &str = "window:";
+/// The side of an app's icon in the menu, in pixels; it is drawn at half that.
+const APP_ICON: u32 = 36;
+
+/// A line the window puts in the menu.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Item {
+    Action {
+        id: String,
+        label: String,
+        enabled: bool,
+        /// An app's icon, `APP_ICON` pixels wide and high, as RGBA.
+        icon: Option<Vec<u8>>,
+    },
+    Choice {
+        id: String,
+        label: String,
+        enabled: bool,
+        checked: bool,
+    },
+    Menu {
+        label: String,
+        enabled: bool,
+        items: Vec<Item>,
+    },
+    Line,
+}
+
+impl Item {
+    fn build<R: Runtime>(&self, app: &AppHandle<R>) -> tauri::Result<Box<dyn IsMenuItem<R>>> {
+        let named = |id: &str| format!("{OF_WINDOW}{id}");
+        Ok(match self {
+            Item::Action {
+                id,
+                label,
+                enabled,
+                icon,
+            } => match icon.as_ref().and_then(|pixels| app_icon(pixels)) {
+                Some(icon) => Box::new(IconMenuItem::with_id(
+                    app,
+                    named(id),
+                    label,
+                    *enabled,
+                    Some(icon),
+                    None::<&str>,
+                )?),
+                None => Box::new(MenuItem::with_id(
+                    app,
+                    named(id),
+                    label,
+                    *enabled,
+                    None::<&str>,
+                )?),
+            },
+            Item::Choice {
+                id,
+                label,
+                enabled,
+                checked,
+            } => Box::new(CheckMenuItem::with_id(
+                app,
+                named(id),
+                label,
+                *enabled,
+                *checked,
+                None::<&str>,
+            )?),
+            Item::Menu {
+                label,
+                enabled,
+                items,
+            } => {
+                let menu = Submenu::new(app, label, *enabled)?;
+                for item in items {
+                    menu.append(item.build(app)?.as_ref())?;
+                }
+                Box::new(menu)
+            }
+            Item::Line => Box::new(PredefinedMenuItem::separator(app)?),
+        })
+    }
+}
+
+/// The picture in `pixels`; `None` when they aren't as many as they should be.
+fn app_icon(pixels: &[u8]) -> Option<Image<'static>> {
+    (pixels.len() == (APP_ICON * APP_ICON * 4) as usize)
+        .then(|| Image::new_owned(pixels.to_vec(), APP_ICON, APP_ICON))
+}
+
+/// A menu the window's items can go in.
+pub trait Holder<R: Runtime> {
+    fn put(&self, item: &dyn IsMenuItem<R>, at: usize) -> tauri::Result<()>;
+    fn take(&self, at: usize) -> tauri::Result<()>;
+}
+
+impl<R: Runtime> Holder<R> for Menu<R> {
+    fn put(&self, item: &dyn IsMenuItem<R>, at: usize) -> tauri::Result<()> {
+        self.insert(item, at)
+    }
+    fn take(&self, at: usize) -> tauri::Result<()> {
+        self.remove_at(at).map(drop)
+    }
+}
+
+impl<R: Runtime> Holder<R> for Submenu<R> {
+    fn put(&self, item: &dyn IsMenuItem<R>, at: usize) -> tauri::Result<()> {
+        self.insert(item, at)
+    }
+    fn take(&self, at: usize) -> tauri::Result<()> {
+        self.remove_at(at).map(drop)
+    }
+}
+
+/// Puts `items` in `menu`, in place of the `before` ones the window had there.
+pub fn fill<R: Runtime>(
+    app: &AppHandle<R>,
+    menu: &impl Holder<R>,
+    before: usize,
+    items: &[Item],
+) -> tauri::Result<()> {
+    // Made first: If one can't be, the menu stays as it was.
+    let made = items
+        .iter()
+        .map(|item| item.build(app))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    for _ in 0..before {
+        menu.take(FIRST)?;
+    }
+    for (at, item) in made.iter().enumerate() {
+        menu.put(item.as_ref(), FIRST + at)?;
+    }
+    Ok(())
+}
+
+/// Puts `items` in the icon's menu, in place of the ones from before.
+pub fn set_items<R: Runtime>(app: &AppHandle<R>, items: &[Item]) -> tauri::Result<()> {
+    let Some(kept) = app.try_state::<Items<R>>() else {
+        return Ok(());
+    };
+    let mut count = kept
+        .from_window
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    fill(app, &kept.menu, *count, items)?;
+    *count = items.len();
+    Ok(())
+}
 
 /// Puts the icon in the menu bar or notification area.
 pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Result<()> {
@@ -29,12 +188,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Res
             &quit,
         ],
     )?;
-    let app_quit = replace_app_quit(app, words.quit)?;
+    app_menu::install(app, language, words.off)?;
     app.manage(Items {
+        menu: menu.clone(),
+        from_window: Mutex::new(0),
         status,
         open,
         quit,
-        app_quit,
     });
 
     let builder = TrayIconBuilder::with_id("netwend")
@@ -46,7 +206,11 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Res
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show(app),
             "quit" => app.exit(0),
-            _ => {}
+            id => {
+                if let Some(chosen) = id.strip_prefix(OF_WINDOW) {
+                    let _ = app.emit_to(MAIN, "tray-action", chosen);
+                }
+            }
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -72,39 +236,14 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Res
     Ok(())
 }
 
-/// Puts Netwend's own Quit in the app menu on macOS, in place of the one
-/// Tauri adds. That one ends the app without asking first about the apps open
-/// through the route; this one goes the way of the icon's Quit, whose
-/// identifier it shares, so the same handler takes both.
-fn replace_app_quit<R: Runtime>(
-    app: &AppHandle<R>,
-    text: &str,
-) -> tauri::Result<Option<MenuItem<R>>> {
-    if !cfg!(target_os = "macos") {
-        return Ok(None);
-    }
-    let menu = Menu::default(app)?;
-    let items = menu.items()?;
-    let Some(app_menu) = items.first().and_then(|item| item.as_submenu()) else {
-        return Ok(None);
-    };
-    // Quit is the app menu's last item.
-    if let Some(last) = app_menu.items()?.len().checked_sub(1) {
-        app_menu.remove_at(last)?;
-    }
-    let quit = MenuItem::with_id(app, "quit", text, true, Some("Cmd+Q"))?;
-    app_menu.append(&quit)?;
-    app.set_menu(menu)?;
-    Ok(Some(quit))
-}
-
 /// The menu's items, kept so their words can change.
 struct Items<R: Runtime> {
+    menu: Menu<R>,
+    /// How many of its items the window put there.
+    from_window: Mutex<usize>,
     status: MenuItem<R>,
     open: MenuItem<R>,
     quit: MenuItem<R>,
-    /// Quit in the app menu; macOS only.
-    app_quit: Option<MenuItem<R>>,
 }
 
 /// The menu's own words. The status line comes from the window, already in
@@ -138,10 +277,8 @@ pub fn set_language<R: Runtime>(app: &AppHandle<R>, language: Language) {
     if let Some(items) = app.try_state::<Items<R>>() {
         let _ = items.open.set_text(words.open);
         let _ = items.quit.set_text(words.quit);
-        if let Some(quit) = &items.app_quit {
-            let _ = quit.set_text(words.quit);
-        }
     }
+    let _ = app_menu::set_language(app, language);
 }
 
 /// Shows whether a connection is up: on macOS the destination is filled while
@@ -161,6 +298,7 @@ pub fn set_state<R: Runtime>(app: &AppHandle<R>, connected: bool, status: &str) 
     if let Some(items) = app.try_state::<Items<R>>() {
         let _ = items.status.set_text(status);
     }
+    let _ = app_menu::set_status(app, status);
 }
 
 /// Gives the menu bar icon the system's look for something that is off but
@@ -420,6 +558,27 @@ fn to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_windows_items_are_read_as_it_sends_them() {
+        let items: Vec<Item> = serde_json::from_str(
+            r#"[{"kind":"action","id":"a","label":"Connect","enabled":true,"icon":null},
+                {"kind":"line"},
+                {"kind":"menu","label":"How","enabled":true,"items":[
+                    {"kind":"choice","id":"b","label":"No tunnel","enabled":true,"checked":true}]}]"#,
+        )
+        .unwrap();
+        assert!(matches!(&items[0], Item::Action { id, icon: None, .. } if id == "a"));
+        assert!(matches!(items[1], Item::Line));
+        assert!(matches!(&items[2], Item::Menu { items, .. }
+            if matches!(items[0], Item::Choice { checked: true, .. })));
+    }
+
+    #[test]
+    fn an_app_icon_of_another_size_is_left_out() {
+        assert!(app_icon(&[0; 36 * 36 * 4]).is_some());
+        assert!(app_icon(&[0; 16]).is_none());
+    }
 
     fn pixel(pixels: &[u8], size: u32, x: u32, y: u32) -> [u8; 4] {
         let at = ((y * size + x) * 4) as usize;

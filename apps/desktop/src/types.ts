@@ -234,6 +234,13 @@ export interface DnsState {
   warning?: string | null;
 }
 
+/** A line of the menu behind Netwend's icon in the menu bar or notification area. */
+export type TrayMenuItem =
+  | { kind: "action"; id: string; label: string; enabled: boolean; /** 36 by 36 pixels, as red, green, blue, and alpha. */ icon: number[] | null }
+  | { kind: "choice"; id: string; label: string; enabled: boolean; checked: boolean }
+  | { kind: "menu"; label: string; enabled: boolean; items: TrayMenuItem[] }
+  | { kind: "line" };
+
 export interface Backend {
   snapshot(): Promise<Snapshot>;
   start(profile: string): Promise<Snapshot>;
@@ -340,6 +347,12 @@ export interface Backend {
   onNetworkNotFollowed(handler: () => void): Promise<() => void>;
   /** Shows in the menu bar or notification area whether a connection is up. */
   setTrayState(connected: boolean, status: string): Promise<void>;
+  /** Puts `connection` in the icon's menu and in the menu bar's of that name, and `more` only in the icon's. */
+  setMenus(connection: TrayMenuItem[], more: TrayMenuItem[]): Promise<void>;
+  /** Hears the `id` of what was chosen among them. */
+  onTrayAction(handler: (id: string) => void): Promise<() => void>;
+  /** Brings the window to the front, from the icon too. */
+  showWindow(): Promise<void>;
 }
 
 export type NetInterface = {
