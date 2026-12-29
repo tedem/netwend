@@ -12,14 +12,16 @@ to, and every change it makes can be undone. Nothing is sent to Netwend's
 servers: There are none. Results depend on your network, and nothing here is a
 guarantee.
 
+![Five readings and what Netwend says about each: 180 ms to your router, the trouble is your Wi-Fi; 95 ms to your provider, the trouble is your provider's line; 400 ms to look up a name, the trouble is your DNS server; 300 ms added while downloading, your line slows down when it's busy; 4 Mbit/s of download speed, your line is short on speed](.github/assets/checkup.png)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/source/screenshot-dark.png">
-  <img src=".github/assets/source/screenshot-light.png" alt="The Connection screen: The whole computer is connected without a tunnel">
+  <img src=".github/assets/source/screenshot-light.png" alt='The "Connection" screen: The whole computer is connected without a tunnel, and the ping of your own connection and of Netwend is beside the round power button'>
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/source/monitor-dark.png">
-  <img src=".github/assets/source/monitor-light.png" alt="The Monitor screen: a live chart of the connection time, with jitter and loss for each host">
+  <img src=".github/assets/source/monitor-light.png" alt='The "Monitor" screen: a live chart of the connection time over two minutes, with the lowest time, the highest time, and the loss above it and a list of hosts below it'>
 </picture>
 
 The numbers in the pictures are examples.
