@@ -35,24 +35,31 @@ const run = async (expr) => (await send("Runtime.evaluate", { expression: expr, 
 await send("Emulation.setDeviceMetricsOverride", { width: 960, height: 640, deviceScaleFactor: 2, mobile: false });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "no-preference" }] });
 await send("Page.enable");
+// The stand-in draws its numbers at random, and low ones stand for lost and late answers. A fixed
+// series without the lowest gives both themes much the same quiet line, with a late answer now and then.
+const least = screen === "Monitor" ? 0.04 : 0.1;
+await send("Page.addScriptToEvaluateOnNewDocument", { source: `{ let seed = 7; Math.random = () => { seed = (seed * 16807) % 2147483647; return ${least} + ${1 - least} * (seed / 2147483647); }; }` });
 await send("Page.navigate", { url: "http://localhost:1420/" });
 await sleep(2500);
-await run(`localStorage.setItem('netwend-settings', JSON.stringify({language:'en',theme:'${theme}',grain:'window',grainStrength:0,onClose:'ask'})); location.reload(); true`);
+await run(`localStorage.setItem('netwend-settings', JSON.stringify({language:'en',theme:'${theme}',onClose:'ask'})); location.reload(); true`);
 await sleep(3000);
 if (connect === "yes") {
-  await run(`[...document.querySelectorAll('main button')].find(b => b.textContent.trim() === 'Connect')?.click(); true`);
+  await run(`[...document.querySelectorAll('main button')].find(b => b.getAttribute('aria-label') === 'Connect')?.click(); true`);
   await sleep(3500);
 }
 if (screen !== "Connection") {
   await run(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim().startsWith(${JSON.stringify(screen)}))?.click(); true`);
 }
 if (screen === "Monitor") {
-  // A minute of samples, so the chart has a line to show.
+  // Two minutes of samples, so the line fills the chart.
   await sleep(1000);
   await run(`[...document.querySelectorAll('main button')].find(b => b.textContent.trim() === 'Start')?.click(); true`);
-  await sleep(60000);
+  await sleep(112000);
 }
 await sleep(9000);
+// Without the window's texture, a picture is about a quarter of the size.
+await run(`document.head.insertAdjacentHTML('beforeend', '<style>body::before, body::after { display: none }</style>'); true`);
+await sleep(300);
 const shot = await send("Page.captureScreenshot", { format: "png" });
 writeFileSync(out, Buffer.from(shot.result.data, "base64"));
 console.log("saved", out, await run(`document.querySelector('main h1, main h2')?.textContent`));

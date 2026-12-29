@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="816" viewBox="0 0 1280 816">
+  <rect width="1280" height="816" fill="#000"/>
+  <text x="93" y="132" font-size="58" font-weight="600" letter-spacing="-1.8" fill="#fff" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">It says why your internet is slow.</text>
+  <rect x="96" y="196" width="1088" height="540" rx="32" fill="#1c1c1e"/>
+  <text x="136" y="245.0" font-size="27" font-weight="600" letter-spacing="-.4" fill="#fff" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">To your router</text>
+  <text x="136" y="276.0" font-size="20" font-weight="500" fill="#a1a1a6" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Over your own Wi-Fi</text>
+  <text x="470" y="259.0" font-size="26" font-weight="600" letter-spacing="-.3" fill="#ffb340" text-decoration="underline" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">180 ms</text>
+  <path d="M616 250.0h19m-8 -8l8 8l-8 8" fill="none" stroke="#a1a1a6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="672" y="259.0" font-size="26" font-weight="500" letter-spacing="-.3" fill="#fff" xml:space="preserve" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"><tspan>The trouble is </tspan><tspan fill="#30d158" font-weight="600">your Wi-Fi</tspan></text>
+  <path d="M136 304H1184" stroke="#38383a" stroke-width="1.5"/>
+  <text x="136" y="353.0" font-size="27" font-weight="600" letter-spacing="-.4" fill="#fff" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">To your provider</text>
+  <text x="136" y="384.0" font-size="20" font-weight="500" fill="#a1a1a6" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Over the line to your home</text>
+  <text x="470" y="367.0" font-size="26" font-weight="600" letter-spacing="-.3" fill="#ffb340" text-decoration="underline" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">95 ms</text>
+  <path d="M616 358.0h19m-8 -8l8 8l-8 8" fill="none" stroke="#a1a1a6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="672" y="367.0" font-size="26" font-weight="500" letter-spacing="-.3" fill="#fff" xml:space="preserve" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"><tspan>The trouble is </tspan><tspan fill="#30d158" font-weight="600">your provider's line</tspan></text>
+  <path d="M136 412H1184" stroke="#38383a" stroke-width="1.5"/>
+  <text x="136" y="461.0" font-size="27" font-weight="600" letter-spacing="-.4" fill="#fff" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Looking up a name</text>
+  <text x="136" y="492.0" font-size="20" font-weight="500" fill="#a1a1a6" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">The step before every site</text>
+  <text x="470" y="475.0" font-size="26" font-weight="600" letter-spacing="-.3" fill="#ffb340" text-decoration="underline" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">400 ms</text>
+  <path d="M616 466.0h19m-8 -8l8 8l-8 8" fill="none" stroke="#a1a1a6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="672" y="475.0" font-size="26" font-weight="500" letter-spacing="-.3" fill="#fff" xml:space="preserve" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"><tspan>The trouble is </tspan><tspan fill="#30d158" font-weight="600">your DNS server</tspan></text>
+  <path d="M136 520H1184" stroke="#38383a" stroke-width="1.5"/>
+  <text x="136" y="569.0" font-size="27" font-weight="600" letter-spacing="-.4" fill="#fff" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">While downloading</text>
+  <text x="136" y="600.0" font-size="20" font-weight="500" fill="#a1a1a6" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">The wait for everything else</text>
+  <text x="470" y="583.0" font-size="26" font-weight="600" letter-spacing="-.3" fill="#ffb340" text-decoration="underline" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">+300 ms</text>
+  <path d="M616 574.0h19m-8 -8l8 8l-8 8" fill="none" stroke="#a1a1a6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="672" y="583.0" font-size="26" font-weight="500" letter-spacing="-.3" fill="#fff" xml:space="preserve" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"><tspan>Your line </tspan><tspan fill="#30d158" font-weight="600">slows down when it's busy</tspan></text>
+  <path d="M136 628H1184" stroke="#38383a" stroke-width="1.5"/>
+  <text x="136" y="677.0" font-size="27" font-weight="600" letter-spacing="-.4" fill="#fff" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Download speed</text>
+  <text x="136" y="708.0" font-size="20" font-weight="500" fill="#a1a1a6" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">The most your line gives</text>
+  <text x="470" y="691.0" font-size="26" font-weight="600" letter-spacing="-.3" fill="#ffb340" text-decoration="underline" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">4 Mbit/s</text>
+  <path d="M616 682.0h19m-8 -8l8 8l-8 8" fill="none" stroke="#a1a1a6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="672" y="691.0" font-size="26" font-weight="500" letter-spacing="-.3" fill="#fff" xml:space="preserve" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"><tspan>Your line is </tspan><tspan fill="#30d158" font-weight="600">short on speed</tspan></text>
+</svg>
