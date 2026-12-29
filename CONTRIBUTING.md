@@ -81,6 +81,7 @@ apps/desktop/        Desktop app
 crates/
   netwend-cli/       The `netwend` command-line client
   netwend-core/      Shared engine: profiles, proxy, WARP, DNS, measurements, diagnostics
+docs/                The guide that `README.md` links to: installing, connecting, measuring, the CLI, building
 scripts/             Builds usque, Netwend Tunnel's client, Arti, for Tor, and wireproxy, for WireGuard;
                      builds the icon files; writes the list of updates for a release
 solo.config.js       The checks of commits and pushes
