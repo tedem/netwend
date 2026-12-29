@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1376" viewBox="0 0 1280 1376">
+<defs><linearGradient id="brand" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#5eead4"/><stop offset="1" stop-color="#8f9bff"/></linearGradient><linearGradient id="way" gradientUnits="userSpaceOnUse" x1="36" y1="0" x2="460" y2="0"><stop stop-color="#5eead4"/><stop offset="1" stop-color="#8f9bff"/></linearGradient><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7cc0ee" stop-opacity=".3"/><stop offset="1" stop-color="#7cc0ee" stop-opacity="0"/></linearGradient></defs>
+<rect x="0" y="0" width="1280" height="1376" rx="0" fill="#000" />
+<text x="93" y="132" font-size="58" font-weight="600" letter-spacing="-1.8" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">What Netwend does</text>
+<g transform="translate(96 196)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<g transform="translate(0 16)">
+<path d="M113 112H160" fill="none" stroke="#ffb340" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+<text x="136.5" y="66" font-size="26" font-weight="600" letter-spacing="-0.2" fill="#ffb340" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">180 ms</text>
+<path d="M242 112H290" fill="none" stroke="#30d158" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+<text x="266.0" y="90" font-size="20" font-weight="600" letter-spacing="-0.2" fill="#30d158" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">6 ms</text>
+<path d="M372 112H419" fill="none" stroke="#30d158" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+<text x="395.5" y="90" font-size="20" font-weight="600" letter-spacing="-0.2" fill="#30d158" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">9 ms</text>
+<circle cx="72" cy="112" r="32" fill="#3a3a3c" />
+<text x="72" y="174" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">You</text>
+<circle cx="201" cy="112" r="32" fill="#3a3a3c" />
+<text x="201" y="174" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Router</text>
+<circle cx="331" cy="112" r="32" fill="#3a3a3c" />
+<text x="331" y="174" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Provider</text>
+<circle cx="460" cy="112" r="32" fill="#3a3a3c" />
+<text x="460" y="174" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Site</text>
+<path d="M60 102h24v15h-24zM54 123h36" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M185 107a23 23 0 0 1 32 0M192 115a13 13 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="201" cy="123" r="3" fill="#fff" />
+<path d="M320 126v-28h22v28M315 126h32M327 106v1M335 106v1M327 115v1M335 115v1" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M445 112a15 15 0 1 0 30 0a15 15 0 1 0 -30 0zM445 112h30M460 97c11.25 9.0 11.25 21.0 0 30c-11.25 -9.0 -11.25 -21.0 0 -30z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Finds what slows you down</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Your Wi-Fi, your provider, DNS, or the site</text>
+</g>
+<g transform="translate(652 196)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<g transform="translate(0 16)">
+<path d="M36 158C52 150 62 164 80 158S108 150 126 156S158 162 176 154S206 158 222 156C240 154 244 66 256 66S272 154 290 156S318 150 336 158S366 152 384 156S420 160 440 152V206H36Z" fill="url(#area)"/>
+<path d="M36 158C52 150 62 164 80 158S108 150 126 156S158 162 176 154S206 158 222 156C240 154 244 66 256 66S272 154 290 156S318 150 336 158S366 152 384 156S420 160 440 152" fill="none" stroke="url(#way)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="440" cy="152" r="20" fill="#8f9bff" fill-opacity=".28"/>
+<circle cx="440" cy="152" r="9" fill="#fff" />
+<text x="34" y="76" font-size="58" font-weight="600" letter-spacing="-2" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">24</text>
+<text x="106" y="76" font-size="26" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">ms</text>
+<text x="278" y="72" font-size="24" font-weight="600" letter-spacing="-0.2" fill="#ffb340" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">120 ms</text>
+<text x="440" y="200" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Now</text>
+</g>
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Shows your ping live</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">With each spike, as it happens</text>
+</g>
+<g transform="translate(96 564)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<g transform="translate(0 16)">
+<path d="M86 112H424" fill="none" stroke="#636366" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 9"/>
+<path d="M86 180C190 180 330 166.4 424 112" fill="none" stroke="#636366" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 9"/>
+<path d="M86 44C110 44 124 44 150 44H330C390 44 380 112 424 112" fill="none" stroke="url(#way)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="176" y="20" width="150" height="48" rx="24" fill="#2f3b63" />
+<text x="251" y="52" font-size="21" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">WARP or Tor</text>
+<rect x="36" y="17" width="54" height="54" rx="15" fill="url(#brand)" />
+<rect x="36" y="85" width="54" height="54" rx="15" fill="#3a3a3c" />
+<rect x="36" y="153" width="54" height="54" rx="15" fill="#3a3a3c" />
+<path d="M52 35h22v15h-12l-6 6v-6h-4z" fill="none" stroke="#0b1020" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M53 105h20a5 5 0 0 1 5 5l1 9a4 4 0 0 1-7 2l-3-3h-12l-3 3a4 4 0 0 1-7-2l1-9a5 5 0 0 1 5-5zM57 110v4M55 112h4M69 112h.1" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M56 188v-18l16-4v18" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="52.5" cy="188" r="4" fill="#fff" />
+<circle cx="68.5" cy="184" r="4" fill="#fff" />
+<circle cx="460" cy="112" r="36" fill="#3a3a3c" />
+<path d="M443 112a17 17 0 1 0 34 0a17 17 0 1 0 -34 0zM443 112h34M460 95c12.75 10.2 12.75 23.799999999999997 0 34c-12.75 -10.2 -12.75 -23.799999999999997 0 -34z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Gives chosen apps another way</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Or the whole computer, if you like</text>
+</g>
+<g transform="translate(652 564)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<g transform="translate(0 16)">
+<path d="M131 60H401" fill="none" stroke="url(#way)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="266" y="30" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Tor</text>
+<circle cx="206" cy="60" r="17" fill="#1c1c1e" />
+<circle cx="206" cy="60" r="12" fill="url(#brand)" />
+<circle cx="266" cy="60" r="17" fill="#1c1c1e" />
+<circle cx="266" cy="60" r="12" fill="url(#brand)" />
+<circle cx="326" cy="60" r="17" fill="#1c1c1e" />
+<circle cx="326" cy="60" r="12" fill="url(#brand)" />
+<circle cx="131" cy="60" r="32" fill="#3a3a3c" />
+<circle cx="401" cy="60" r="32" fill="#3a3a3c" />
+<path d="M119 50h24v15h-24zM113 71h36" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M386 60a15 15 0 1 0 30 0a15 15 0 1 0 -30 0zM386 60h30M401 45c11.25 9.0 11.25 21.0 0 30c-11.25 -9.0 -11.25 -21.0 0 -30z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="36" y="112" width="190" height="46" rx="23" fill="#3a3a3c" />
+<text x="131" y="143" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">203.0.113.7</text>
+<rect x="306" y="112" width="190" height="46" rx="23" fill="#12391f" />
+<text x="401" y="143" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#30d158" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">198.51.100.24</text>
+<text x="131" y="188" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Your address</text>
+<text x="401" y="188" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">What sites see</text>
+</g>
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Hides your IP address from sites</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">They see an address of the Tor network</text>
+</g>
+<g transform="translate(96 932)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<g transform="translate(0 16)">
+<clipPath id="day"><rect x="36" y="104" width="460" height="46" rx="14"/></clipPath><g clip-path="url(#day)">
+<rect x="36" y="104" width="460" height="46" rx="0" fill="#30d158" />
+<rect x="138" y="104" width="21" height="46" rx="0" fill="#1c1c1e" />
+<rect x="351" y="104" width="52" height="46" rx="0" fill="#1c1c1e" />
+</g>
+<rect x="141" y="104" width="15" height="46" rx="3" fill="#ffb340" />
+<rect x="354" y="104" width="46" height="46" rx="3" fill="#ffb340" />
+<text x="148.5" y="48" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Your Wi-Fi</text>
+<text x="148.5" y="76" font-size="20" font-weight="600" letter-spacing="-0.2" fill="#ffb340" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">4 minutes</text>
+<path d="M148.5 86v10" fill="none" stroke="#ffb340" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<text x="377" y="48" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Provider's line</text>
+<text x="377" y="76" font-size="20" font-weight="600" letter-spacing="-0.2" fill="#ffb340" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">12 minutes</text>
+<path d="M377 86v10" fill="none" stroke="#ffb340" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<text x="36" y="184" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">9:00 AM</text>
+<text x="266" y="184" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">10:00 AM</text>
+<text x="496" y="184" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="end" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">11:00 AM</text>
+</g>
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Logs when the internet was gone</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">For how long, and where the trouble was</text>
+</g>
+<g transform="translate(652 932)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<g transform="translate(0 16)">
+<text x="36" y="59" font-size="22" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Yours now</text>
+<rect x="160" y="37" width="220" height="30" rx="9" fill="#636366" />
+<text x="394" y="59" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">48 ms</text>
+<text x="36" y="117" font-size="22" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Server A</text>
+<rect x="160" y="95" width="128" height="30" rx="9" fill="#636366" />
+<text x="302" y="117" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">28 ms</text>
+<text x="36" y="175" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Server B</text>
+<rect x="160" y="153" width="64" height="30" rx="9" fill="#30d158" />
+<text x="238" y="175" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#30d158" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">14 ms</text>
+<path d="M314 168l8 8l15-17" fill="none" stroke="#30d158" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Compares DNS servers</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">So that you can pick the fastest</text>
+</g>
+</svg>
