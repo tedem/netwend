@@ -1,11 +1,14 @@
 # Runs the checks of `npm run check` on macOS and Windows, and those of the engine and the `netwend` command
-# on Linux, where the desktop app isn't built yet. It changes nothing and sees no secrets.
+# on Linux, where the desktop app isn't built yet. It changes nothing and sees no secrets. Started by hand
+# before each release:
+#
+#   gh workflow run ci.yml --ref main
+#
+# CONTRIBUTING.md, "Releases", says when.
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
