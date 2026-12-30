@@ -7,6 +7,8 @@ whole computer, through Cloudflare WARP or the Tor network.
 
 ![What Netwend does, in six drawings: It finds what slows you down, shows your ping live, gives chosen apps another way through WARP or Tor, hides your IP address from sites, logs when the internet was gone, and compares DNS servers](.github/assets/features.png)
 
+![Safe by design, in four drawings: Netwend leaves your games alone, with no game memory read, no game files changed, and no drivers; puts your proxy settings back after you disconnect; collects nothing about you, with no account and no tracking; and has all of its code on GitHub for anyone to check](.github/assets/safety.png)
+
 ## Download
 
 **[Download the latest version](https://github.com/tedem/netwend/releases/latest)**
