@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1004" viewBox="0 0 1280 1004"><defs><linearGradient id="brand" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#5eead4"/><stop offset="1" stop-color="#8f9bff"/></linearGradient><linearGradient id="way" gradientUnits="userSpaceOnUse" x1="36" y1="0" x2="460" y2="0"><stop stop-color="#5eead4"/><stop offset="1" stop-color="#8f9bff"/></linearGradient></defs>
+<rect x="0" y="0" width="1280" height="1004" rx="0" fill="#000" />
+<text x="93" y="132" font-size="58" font-weight="600" letter-spacing="-1.8" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Safe by design</text>
+<g transform="translate(96 196)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<rect x="36" y="62" width="124" height="124" rx="34" fill="url(#brand)" />
+<g transform="translate(98 124) scale(2.3) translate(-63 -112)">
+<path d="M53 101h20a5 5 0 0 1 5 5l1 11a4 4 0 0 1-7 2l-3-3h-12l-3 3a4 4 0 0 1-7-2l1-11a5 5 0 0 1 5-5zM57 106v5M54.500 108.500h5M69 108.500h.1" fill="none" stroke="#0b1020" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="196" y="81" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Game memory</text>
+<text x="456" y="81" font-size="21" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="end" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Not read</text>
+<circle cx="482" cy="74" r="14" fill="#14351f"/>
+<path d="M476 74.5l4.2 4.5 8-9" fill="none" stroke="#30d158" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<text x="196" y="131" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Game files</text>
+<text x="456" y="131" font-size="21" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="end" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Not changed</text>
+<circle cx="482" cy="124" r="14" fill="#14351f"/>
+<path d="M476 124.5l4.2 4.5 8-9" fill="none" stroke="#30d158" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<text x="196" y="181" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Drivers</text>
+<text x="456" y="181" font-size="21" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="end" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">None</text>
+<circle cx="482" cy="174" r="14" fill="#14351f"/>
+<path d="M476 174.5l4.2 4.5 8-9" fill="none" stroke="#30d158" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Leaves your games alone</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">It isn't a cheat, and it doesn't act like one</text>
+</g>
+<g transform="translate(652 196)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<path d="M155 104H200M332 104H377" fill="none" stroke="#636366" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 9"/>
+<rect x="45" y="78" width="88" height="52" rx="26" fill="#48484a" />
+<circle cx="71" cy="104" r="21" fill="#fff"/>
+<text x="89" y="166" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Before</text>
+<text x="89" y="52" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Off</text>
+<rect x="222" y="78" width="88" height="52" rx="26" fill="url(#brand)" />
+<circle cx="284" cy="104" r="21" fill="#fff"/>
+<text x="266" y="166" font-size="21" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Connected</text>
+<text x="266" y="52" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">On</text>
+<rect x="399" y="78" width="88" height="52" rx="26" fill="#48484a" />
+<circle cx="425" cy="104" r="21" fill="#fff"/>
+<text x="443" y="166" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">After</text>
+<text x="443" y="52" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Off</text>
+<text x="266" y="206" font-size="20" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Your proxy settings</text>
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Puts your settings back</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">And changes only what you ask it to</text>
+</g>
+<g transform="translate(96 564)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<path d="M104 86H428" fill="none" stroke="url(#way)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="72" cy="86" r="36" fill="#3a3a3c"/>
+<circle cx="460" cy="86" r="36" fill="#3a3a3c"/>
+<path d="M59 75h26v16h-26zM52 97h40" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M443 86a17 17 0 1 0 34 0a17 17 0 1 0 -34 0zM443 86h34M460 69c12.750 10.2 12.750 23.8 0 34c-12.750 -10.2 -12.750 -23.8 0 -34z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="36" y="158" width="218" height="52" rx="26" fill="#2c2c2e" />
+<circle cx="70" cy="184" r="14" fill="#14351f"/>
+<path d="M64 184.5l4.2 4.5 8-9" fill="none" stroke="#30d158" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<text x="96" y="191.5" font-size="21" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">No account</text>
+<rect x="278" y="158" width="218" height="52" rx="26" fill="#2c2c2e" />
+<circle cx="312" cy="184" r="14" fill="#14351f"/>
+<path d="M306 184.5l4.2 4.5 8-9" fill="none" stroke="#30d158" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<text x="338" y="191.5" font-size="21" font-weight="600" letter-spacing="-0.2" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">No tracking</text>
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Collects nothing about you</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Netwend has no servers of its own</text>
+</g>
+<g transform="translate(652 564)">
+<rect x="0" y="0" width="532" height="344" rx="32" fill="#1c1c1e" />
+<rect x="36" y="34" width="460" height="180" rx="20" fill="#2c2c2e" />
+<rect x="66" y="66" width="70" height="12" rx="6" fill="#8f9bff" />
+<rect x="148" y="66" width="120" height="12" rx="6" fill="#636366" />
+<rect x="94" y="98" width="110" height="12" rx="6" fill="#5eead4" />
+<rect x="216" y="98" width="64" height="12" rx="6" fill="#636366" />
+<rect x="94" y="130" width="54" height="12" rx="6" fill="#8f9bff" />
+<rect x="160" y="130" width="140" height="12" rx="6" fill="#636366" />
+<rect x="66" y="162" width="40" height="12" rx="6" fill="#636366" />
+<circle cx="404" cy="112" r="46" fill="#1c1c1e"/>
+<circle cx="404" cy="112" r="38" fill="#14351f" stroke="#fff" stroke-width="6"/>
+<path d="M433 141l26 26" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M388 113l11 12 21-24" fill="none" stroke="#30d158" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="35" y="282" font-size="30" font-weight="600" letter-spacing="-0.6" fill="#fff" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Open for anyone to check</text>
+<text x="36" y="314" font-size="21" font-weight="500" letter-spacing="-0.2" fill="#a1a1a6" text-anchor="start" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">All of its code is on GitHub</text>
+</g>
+</svg>
