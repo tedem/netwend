@@ -25,13 +25,13 @@ cd apps/desktop && npx tauri dev
 
 - **pre-commit:** looks for secrets, conflict markers, debug leftovers, whitespace errors, clashing file names, files over 5 MB, a lock file that doesn't fit, a made-up author's address, and a branch name of another form. It also checks the writing style of the lines a commit adds to Markdown and text files. Then it formats the staged Rust files with rustfmt, and checks the TypeScript when a UI file is staged.
 - **commit-msg:** checks the message.
-- **pre-push:** stops a push that rewrites `main`, looks for merges, unfinished or unsigned commits, and refused messages, checks a version tag, then runs `npm run check`.
+- **pre-push:** stops a push that rewrites `main`, looks for merges, unfinished or unsigned commits, and refused messages, checks a version tag, then runs the checks of what changed: `npm run check:ui` when the app or a crate changed, `npm run check:rust` when Rust code changed, and neither for documentation alone. What passed for a commit doesn't run again for it.
 
 `.solo/pre-commit` and `.solo/pre-push` add the Rust tools to the `PATH` first, for Git clients that don't have them there.
 
 `.github/workflows/ci.yml` runs the same checks on macOS and Windows. On Linux, it checks the engine and the `netwend` command only. It runs only when it's started by hand, before each [release](#releases).
 
-- `npm run check`: runs the UI build and its tests, rustfmt, Clippy, and the Rust tests, and changes no tracked file.
+- `npm run check`: runs the UI build and its tests (`check:ui`), then rustfmt, Clippy, and the Rust tests (`check:rust`), and changes no tracked file.
 - `npm run fix`: formats the Rust code.
 
 ### The bundled clients

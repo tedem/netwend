@@ -84,8 +84,25 @@ export default defineConfig({
     'apps/desktop/**/*.{ts,tsx}': () => 'npm --prefix apps/desktop exec -- tsc --noEmit -p apps/desktop/tsconfig.json',
   },
 
-  // Before each push: formatting, Clippy, the tests, and the UI build.
-  prePush: ['npm run check'],
+  // Before each push, only the checks of what changed: the UI build and its tests, then
+  // formatting, Clippy, and the Rust tests. The UI tests read the Rust sources too, for the
+  // texts that need a translation. `npm run check` runs everything.
+  prePush: [
+    { run: 'npm run check:ui', files: ['apps/desktop/**', 'crates/**', 'package.json', 'solo.config.js'] },
+    {
+      run: 'npm run check:rust',
+      files: [
+        'crates/**',
+        'apps/desktop/src-tauri/**',
+        'Cargo.toml',
+        'Cargo.lock',
+        'package.json',
+        'solo.config.js',
+      ],
+    },
+  ],
+  // What passed for a commit doesn't run again for it, such as when only its tag is pushed.
+  remember: true,
   // Straight to main is fine; its history stays.
   protect: { direct: true },
   history: true,

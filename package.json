@@ -7,7 +7,9 @@
   "type": "module",
   "scripts": {
     "prepare": "solo install",
-    "check": "npm --prefix apps/desktop run build && npm --prefix apps/desktop test && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+    "check": "npm run check:ui && npm run check:rust",
+    "check:ui": "npm --prefix apps/desktop run build && npm --prefix apps/desktop test",
+    "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "fix": "cargo fmt --all"
   },
   "repository": {
