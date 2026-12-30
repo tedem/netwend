@@ -47,6 +47,14 @@ The numbers in the pictures are examples.
   calls still connect directly. [What it hides, and what it doesn't](docs/connecting.md#tor-hiding-your-ip-address).
 - **Results depend on your network.** Nothing here is a guarantee.
 
+> [!NOTE]
+> **Can Netwend get you a VAC ban?** We don't expect it to, but only Valve could
+> promise that. Valve Anti-Cheat [looks for cheats](https://help.steampowered.com/en/faqs/view/571A-97DA-70E9-FF74),
+> and Netwend doesn't read a game's memory, change its files, or install a
+> driver. When you play, use **Chosen apps**, and leave Steam and your games
+> unticked: [Steam's terms](https://store.steampowered.com/subscriber_agreement/)
+> forbid hiding where you live, for example with a proxy.
+
 ## Learn more
 
 - [Installing, updates, and removing](docs/install.md)
