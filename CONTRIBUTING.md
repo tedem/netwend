@@ -29,7 +29,7 @@ cd apps/desktop && npx tauri dev
 
 `.solo/pre-commit` and `.solo/pre-push` add the Rust tools to the `PATH` first, for Git clients that don't have them there.
 
-`.github/workflows/ci.yml` runs the same checks on macOS and Windows after each push to `main` and for each pull request. On Linux, it checks the engine and the `netwend` command only.
+`.github/workflows/ci.yml` runs the same checks on macOS and Windows. On Linux, it checks the engine and the `netwend` command only. It runs only when it's started by hand, before each [release](#releases).
 
 - `npm run check`: runs the UI build and its tests, rustfmt, Clippy, and the Rust tests, and changes no tracked file.
 - `npm run fix`: formats the Rust code.
@@ -73,7 +73,7 @@ swift scripts/build-icons.swift
 ```text
 .github/
   assets/            The social preview, the logo, and the screenshots
-  workflows/         The checks of each push, and the release build for macOS and Windows
+  workflows/         The checks before a release, and the release build for macOS and Windows
 apps/desktop/        Desktop app
   src/               React and TypeScript UI; translations in `src/locales/`
   src-tauri/         Tauri shell: commands, tray, settings, release check
@@ -121,6 +121,15 @@ The shared rules decide. Here, "whoever uses the project" is a person who runs t
 Rust tests live next to the code (`#[cfg(test)] mod tests`), so a commit that changes only tests inside a source file counts as a change to the app: `refactor`, or the type of the change it tests. `test` fits files under `crates/*/tests/`.
 
 ## Releases
+
+Before the release commit, push the work that goes into the release, and run the checks on all three systems:
+
+```bash
+gh workflow run ci.yml --ref main
+gh run list --workflow ci.yml --limit 1   # the run's number and result
+```
+
+Go on only when they pass on the last commit of `main`.
 
 The release commit changes only these files:
 
