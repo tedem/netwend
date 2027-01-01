@@ -208,10 +208,12 @@ fn squirrel_apps(local: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The `app-<version>` folder in `folder` with the highest version.
-fn newest_version(folder: &Path) -> Option<PathBuf> {
-    fs::read_dir(folder)
-        .ok()?
+/// The `app-<version>` folders in `folder`, each with its version.
+fn versions(folder: &Path) -> Vec<(Vec<u64>, PathBuf)> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.is_dir())
@@ -224,24 +226,48 @@ fn newest_version(folder: &Path) -> Option<PathBuf> {
                 .collect::<Option<_>>()?;
             Some((version, path))
         })
+        .collect()
+}
+
+/// The `app-<version>` folder in `folder` with the highest version.
+fn newest_version(folder: &Path) -> Option<PathBuf> {
+    versions(folder)
+        .into_iter()
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, path)| path)
 }
 
-/// For an app inside a Squirrel version folder, `<Folder>\app-<version>\<Name>.exe`,
-/// the same app in the newest version folder. The updater removes old
-/// versions, so the path a profile saved stops existing after an update.
-fn newest_squirrel_copy(app: &Path) -> Option<PathBuf> {
+/// For an app inside a Squirrel version folder, `<Folder>\app-<version>\<Name>.exe`:
+/// `<Folder>`, which holds every version.
+fn squirrel_root(app: &Path) -> Option<&Path> {
     let version = app.parent()?;
     if !version.file_name()?.to_string_lossy().starts_with("app-") {
         return None;
     }
     let folder = version.parent()?;
-    if !folder.join("Update.exe").is_file() {
-        return None;
-    }
-    let copy = newest_version(folder)?.join(app.file_name()?);
+    folder.join("Update.exe").is_file().then_some(folder)
+}
+
+/// For an app inside a Squirrel version folder, the same app in the newest
+/// version folder. The updater removes old versions, so the path a profile
+/// saved stops existing after an update.
+fn newest_squirrel_copy(app: &Path) -> Option<PathBuf> {
+    let copy = newest_version(squirrel_root(app)?)?.join(app.file_name()?);
     copy.is_file().then_some(copy)
+}
+
+/// For an app inside a Squirrel version folder: the same app in another
+/// version folder that runs now, with its processes. `lines` are those of
+/// every running process, as [`started_from`] takes them.
+fn other_version(app: &Path, lines: &str) -> Option<(PathBuf, Vec<Process>)> {
+    versions(squirrel_root(app)?)
+        .into_iter()
+        .filter_map(|(_, version)| Some(version.join(app.file_name()?)))
+        .filter(|copy| copy != app)
+        .find_map(|copy| {
+            let own = started_from(lines, &copy.display().to_string().to_lowercase());
+            (!own.is_empty()).then_some((copy, own))
+        })
 }
 
 /// Name and kind of the app at `path`.
@@ -718,33 +744,81 @@ fn updates_itself(app: &Path) -> bool {
 const HANDOVER_WAIT: Duration = Duration::from_secs(60);
 const HANDOVER_EVERY: Duration = Duration::from_secs(1);
 
-/// Watches the app at `app`, just started through `url` from where it is
-/// installed, for a while. An app that updates through Squirrel checks for
-/// updates and then starts the newest copy of itself, without the proxy it
-/// was given. When no such copy was found beforehand, this is where it
-/// shows: It is then started again through `url`, as long as the route
+/// The same on Windows. The app downloads its update first, which takes a
+/// while on a slow route. Listing the processes takes PowerShell, so it's
+/// done less often.
+const WINDOWS_HANDOVER_WAIT: Duration = Duration::from_secs(10 * 60);
+const WINDOWS_HANDOVER_EVERY: Duration = Duration::from_secs(5);
+
+/// Watches the app at `app`, just started through `url`, for a while. An app
+/// that updates through Squirrel checks for updates and then starts the
+/// newest copy of itself, without the proxy it was given. This is where that
+/// copy shows: It is then started again through `url`, as long as the route
 /// still runs. Returns at once; the watching happens out of the way.
 fn follow_handover(app: PathBuf, url: String, hidden: bool) {
-    let Some(support) = support_folder() else {
-        return;
+    let (wait, every) = if cfg!(windows) {
+        (WINDOWS_HANDOVER_WAIT, WINDOWS_HANDOVER_EVERY)
+    } else {
+        (HANDOVER_WAIT, HANDOVER_EVERY)
     };
     thread::spawn(move || {
         let started = Instant::now();
-        while started.elapsed() < HANDOVER_WAIT {
-            thread::sleep(HANDOVER_EVERY);
-            let Some(copy) = running_copy(&app, &support) else {
+        while started.elapsed() < wait {
+            thread::sleep(every);
+            // After the first minute, only an update that has been installed
+            // since is worth listing the processes for.
+            if cfg!(windows)
+                && started.elapsed() > HANDOVER_WAIT
+                && newest_squirrel_copy(&app).is_none_or(|newest| newest == app)
+            {
+                continue;
+            }
+            let Some((copy, own)) = handed_over(&app) else {
                 continue;
             };
-            // The copy's own processes only: The app it was started from
-            // may still be there, with the proxy.
-            let inside = format!("{}/Contents/MacOS/", copy.display());
-            let own = processes_where(|program| program.starts_with(&inside));
             if !carry_flag(&own, &url) && listens(&url) {
-                let _ = quit(&copy).and_then(|()| spawn(&command(&copy, &url, hidden)));
+                let _ = quit(&copy)
+                    .or_else(|error| end(&copy).ok_or(error))
+                    .and_then(|()| spawn(&command(&copy, &url, hidden)));
             }
             return;
         }
     });
+}
+
+/// The copy that the app at `app` has handed over to, with its processes,
+/// once it runs.
+fn handed_over(app: &Path) -> Option<(PathBuf, Vec<Process>)> {
+    if cfg!(windows) {
+        return other_version(app, &printed(&mut process::powershell(RUNNING)));
+    }
+    let copy = running_copy(app, &support_folder()?)?;
+    // The copy's own processes only: The app it was started from may still
+    // be there, with the proxy.
+    let inside = format!("{}/Contents/MacOS/", copy.display());
+    let own = processes_where(|program| program.starts_with(&inside));
+    Some((copy, own))
+}
+
+/// Ends the app at `app` on Windows without asking it, and says whether it
+/// has gone. Closing its window may only hide it, and until it has gone, it
+/// connects outside the route. Only for a copy that has just started by
+/// itself, with nothing in it to lose.
+fn end(app: &Path) -> Option<()> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let ids: Vec<String> = processes(app)
+        .into_iter()
+        .flat_map(|process| ["/PID".to_owned(), process.id])
+        .collect();
+    if !ids.is_empty() {
+        let _ = process::command(process::system_tool("taskkill.exe"))
+            .arg("/F")
+            .args(ids)
+            .status();
+    }
+    (!running(app)).then_some(())
 }
 
 /// Whether the proxy at `url` still takes connections.
@@ -811,11 +885,17 @@ pub fn launch(name: &str, path: &Path, url: &str, restart: bool, hidden: bool) -
         (Outcome::OpenElsewhere, String::new())
     } else {
         let again = running(&start);
+        // On Windows, the newest copy may update itself too. Another version
+        // that runs already was opened by hand, and isn't Netwend's to quit.
+        let may_hand_over = if cfg!(windows) {
+            squirrel_root(&start).is_some() && handed_over(&start).is_none()
+        } else {
+            // Started from where it is installed, for want of a known copy.
+            start == path && updates_itself(path)
+        };
         let opened = quit_if(again, &start).and_then(|()| spawn(&command(&start, url, hidden)));
-        // Started from where it is installed, for want of a known copy: It
-        // may yet hand over to one.
-        if opened.is_ok() && start == path && updates_itself(path) {
-            follow_handover(path.to_owned(), url.to_owned(), hidden);
+        if opened.is_ok() && may_hand_over {
+            follow_handover(start, url.to_owned(), hidden);
         }
         match opened {
             Ok(()) if again => (Outcome::Restarted, String::new()),
@@ -1199,6 +1279,41 @@ mod tests {
         );
         let elsewhere = local.path().join("Tools/tool.exe");
         assert_eq!(newest_squirrel_copy(&elsewhere), None);
+    }
+
+    #[test]
+    fn a_squirrel_app_that_updated_itself_is_found_without_the_proxy() {
+        let local = tempfile::tempdir().unwrap();
+        squirrel(local.path(), "Discord", &["1.0.9175", "1.0.9176"]);
+        let copy = |version: &str| {
+            let folder = local.path().join("Discord");
+            folder.join(format!("app-{version}/Discord.exe"))
+        };
+        let (started, updated) = (copy("1.0.9175"), copy("1.0.9176"));
+        let url = "http://127.0.0.1:9";
+        let line =
+            |id: u32, app: &Path, flags: &str| format!("{id} \"{}\"{flags}\r\n", app.display());
+
+        // Before the update, only the copy Netwend started runs.
+        let before = line(10, &started, &format!(" --proxy-server={url}"));
+        assert_eq!(other_version(&started, &before), None);
+
+        // The new version runs, started by the old one without the proxy.
+        let after = before.clone() + &line(20, &updated, "") + "30 C:\\Windows\\explorer.exe\r\n";
+        let (found, own) = other_version(&started, &after).unwrap();
+        assert_eq!(found, updated);
+        let ids: Vec<_> = own.iter().map(|process| process.id.as_str()).collect();
+        assert_eq!(ids, ["20"]);
+        assert!(!carry_flag(&own, url));
+
+        // Started again by Netwend, it has the proxy.
+        let again = line(40, &updated, &format!(" --proxy-server={url}"));
+        let (_, own) = other_version(&started, &again).unwrap();
+        assert!(carry_flag(&own, url));
+
+        // An app that Squirrel didn't install has no other versions.
+        let tool = local.path().join("Tools/tool.exe");
+        assert_eq!(other_version(&tool, &after), None);
     }
 
     #[test]
