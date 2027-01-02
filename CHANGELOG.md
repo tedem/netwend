@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
+### Added
+
+- Choosing Cloudflare, Google, Quad9, or AdGuard on **DNS** now also encrypts your DNS lookups, so your network can't read or change them. On Windows 11, this happens together with the servers, and **Restore** puts it back. When HTTPS is blocked, Windows asks without encryption. On macOS, System Settings opens, and you install a profile there.
+- On Windows, **DNS** and `netwend dns` say whether the servers in use are encrypted. If you set your servers with 0.8.0 on Windows 11, choose **Turn on encryption** once.
+
+### Fixed
+
+- On Windows, a network adapter that isn't connected when you choose **Restore**, such as one in a dock, gets its DNS servers back later: Connect it, and choose **Restore** again. Until now, Netwend forgot them.
+- On Windows, **Restore** no longer sets the DNS servers of one Wi-Fi network for all networks. When Windows doesn't go back to them by itself, Netwend says which they were.
+- On Windows, uninstalling the `-setup.exe` version puts your DNS servers back. Before you uninstall the `.msi`, choose **Restore** on **DNS** yourself.
+- On Windows, the proxy settings come back at the next login when a shutdown cuts off `netwend start`.
+- After you cancel a password dialog, Netwend no longer asks again every few seconds. The reason stays on **Connection**, and **Put them back** asks again.
+- When you cancel the password dialog of `netwend stop`, the route is still shown as on, as it is.
+- A password dialog you cancel is no longer shown as an error.
+- The reason why connecting or disconnecting failed stays on **Connection** until the next try.
+- The window no longer freezes while Netwend stops the route before it quits.
+- **Tests** shows the address that websites see through Tor or Netwend Tunnel, and not only your own.
+- When nothing answers through a route, Netwend no longer blames your network, and suggests what to try.
+- With Tor, the connection check waits longer, so a slow answer no longer counts as none.
+- While Netwend is off, **Connection** says that your internet works as usual. "Not connected" sounded as if it didn't.
+- Chosen apps can reach programs on this computer, such as a local server, while they go through Netwend.
+- More error messages are in Turkish.
+
+### Security
+
+- On macOS, other devices on your local network can no longer send UDP traffic through your WireGuard connection. This comes with a newer version of wireproxy.
+
 ## [0.8.0] - 2027-01-02
 
 ### Added
@@ -208,7 +237,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - About: the maker, and whether a newer release is out on GitHub.
 - The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.
 
-[Unreleased]: https://github.com/tedem/netwend/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/tedem/netwend/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/tedem/netwend/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/tedem/netwend/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/tedem/netwend/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tedem/netwend/compare/v0.5.2...v0.6.0
