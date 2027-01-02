@@ -349,6 +349,11 @@ pub struct Launch {
     pub env: Vec<(String, String)>,
 }
 
+/// What an app reaches past the proxy: this computer itself, where another
+/// program of the user's may listen. The proxy's own flag leaves it out by
+/// itself.
+const THIS_COMPUTER: &str = "localhost,127.0.0.1,::1";
+
 /// The variables apps and their updaters read, on top of the flag.
 fn proxy_env(url: &str) -> Vec<(String, String)> {
     [
@@ -360,7 +365,9 @@ fn proxy_env(url: &str) -> Vec<(String, String)> {
         "all_proxy",
     ]
     .iter()
-    .map(|name| ((*name).to_owned(), url.to_owned()))
+    .map(|name| (*name, url))
+    .chain(["NO_PROXY", "no_proxy"].map(|name| (name, THIS_COMPUTER)))
+    .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .collect()
 }
 
@@ -1005,6 +1012,7 @@ mod tests {
         let all = format!("{} {:?}", launch.args.join(" "), launch.env);
         assert!(all.contains("--proxy-server=socks5://127.0.0.1:40000"));
         assert!(all.contains("ALL_PROXY"));
+        assert!(all.contains("localhost,127.0.0.1,::1"));
         if cfg!(target_os = "macos") {
             assert_eq!(launch.args[..2], ["-a", "/Applications/Discord.app"]);
             assert_eq!(
