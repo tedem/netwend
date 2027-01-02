@@ -25,6 +25,8 @@ export const backend: Record<string, string> = {
   "This app isn't one of the chosen apps": "Bu uygulama seçili uygulamalardan biri değil",
   "Not installed": "Kurulu değil",
   "it didn't quit": "Uygulama kapanmadı",
+  "macOS hasn't finished closing it. Try again in a moment":
+    "macOS uygulamayı kapatmayı henüz bitirmedi. Birazdan yeniden deneyin",
   "This network has no router with a page of its own": "Bu ağda kendi arayüzü olan bir modem yok",
   "The router doesn't answer with a page": "Modem bir arayüzle yanıt vermiyor",
   "This build of Netwend has no Netwend Tunnel": "Netwend'in bu sürümünde Netwend Tüneli yok",

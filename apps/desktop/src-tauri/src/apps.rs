@@ -971,11 +971,41 @@ fn quit_if(open: bool, app: &Path) -> Result<(), String> {
     if open { quit(app) } else { Ok(()) }
 }
 
+/// What `open` says when macOS still lists an app that has just ended, and so
+/// tries to bring it forward instead of starting it ("no such process").
+const STILL_LISTED: &str = "error -600";
+
+/// What is reported when macOS doesn't take such an app off its list.
+const NOT_CLOSED: &str = "macOS hasn't finished closing it. Try again in a moment";
+
+/// How long macOS gets for that. Most often, it takes a fraction of a second.
+const CLOSING_WAIT: Duration = Duration::from_secs(5);
+
+/// Starts `launch`, on macOS again while the app is still being closed there.
+fn spawn(launch: &Launch) -> Result<(), String> {
+    spawn_within(launch, CLOSING_WAIT)
+}
+
+fn spawn_within(launch: &Launch, wait: Duration) -> Result<(), String> {
+    let started = Instant::now();
+    loop {
+        match spawn_once(launch) {
+            Err(said) if cfg!(target_os = "macos") && said.contains(STILL_LISTED) => {
+                if started.elapsed() >= wait {
+                    return Err(NOT_CLOSED.into());
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+            ended => return ended,
+        }
+    }
+}
+
 /// Starts `launch`. On macOS that is `open`, which ends as soon as it has
 /// handed the app to the system: Its answer is waited for, so an app that
 /// couldn't be opened is reported, and no finished process is left behind.
 /// Elsewhere the program is the app itself, which keeps running.
-fn spawn(launch: &Launch) -> Result<(), String> {
+fn spawn_once(launch: &Launch) -> Result<(), String> {
     let mut command = Command::new(&launch.program);
     command
         .args(&launch.args)
@@ -1057,6 +1087,34 @@ mod tests {
     fn an_app_macos_cannot_open_is_an_error() {
         let error = spawn(&direct(Path::new("/nonexistent/Nowhere.app"))).unwrap_err();
         assert!(!error.is_empty());
+    }
+
+    /// Acts as `open` for an app that macOS still lists the first `times`.
+    #[cfg(target_os = "macos")]
+    fn still_listed(dir: &Path, times: u32) -> Launch {
+        let tries = dir.join("tries");
+        let script = format!(
+            "echo >> '{0}'; [ $(wc -l < '{0}') -gt {times} ] && exit 0; \
+             echo '_LSOpenURLsWithCompletionHandler() failed with error -600.' >&2; exit 1",
+            tries.display()
+        );
+        Launch {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script],
+            env: Vec::new(),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_that_has_just_quit_is_opened_once_macos_lets_go_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(spawn(&still_listed(dir.path(), 2)), Ok(()));
+
+        // One that macOS never lets go of is reported in plain words.
+        let dir = tempfile::tempdir().unwrap();
+        let stuck = spawn_within(&still_listed(dir.path(), 9), Duration::ZERO);
+        assert_eq!(stuck, Err(NOT_CLOSED.into()));
     }
 
     // The paths of macOS, which Windows would join with `\`.
