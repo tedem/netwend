@@ -13,7 +13,10 @@ use netwend_core::dns_settings::{self, DnsSettings, DnsState};
 use netwend_core::encrypted_dns::{self, EncryptedDns};
 use netwend_core::loaded;
 use netwend_core::netinfo;
-use netwend_core::store::{Paths, begin_start, live_state, load_state, save_state};
+use netwend_core::run_once::RunOnce;
+use netwend_core::store::{
+    Paths, begin_start, live_state, load_state, save_state, try_begin_start,
+};
 use netwend_core::strategy_test;
 use netwend_core::trace::{self, Hop, TraceOptions};
 use netwend_core::tunnel::{Exit, Provider};
@@ -57,6 +60,10 @@ enum Command {
     },
     /// Stop the engine and return to direct connections
     Stop,
+    /// Put back the proxy settings a shutdown left. Windows runs it at the
+    /// next login; it leaves a route that runs alone.
+    #[command(hide = true)]
+    PutBack,
     /// List, inspect, or select profiles
     Profile {
         #[command(subcommand)]
@@ -236,6 +243,29 @@ fn warn(warnings: Vec<String>) {
     }
 }
 
+/// What puts the proxy settings back at the next login, on Windows: It ends
+/// programs at a shutdown before they can. The app has an entry of its own.
+fn at_next_login(cli: &Cli) -> Option<RunOnce> {
+    let data_dir = cli.data_dir.as_deref().map(std::path::absolute);
+    let data_dir = data_dir.transpose().ok()?;
+    let data_dir = data_dir.map(|dir| dir.display().to_string());
+    let mut args = Vec::new();
+    if let Some(dir) = &data_dir {
+        args.extend(["--data-dir", dir]);
+    }
+    args.push("put-back");
+    RunOnce::for_this_program("NetwendCommandRestore", &args)
+}
+
+/// Takes the entry for the next login away once nothing is left for it.
+fn forget_next_login(cli: &Cli, data_dir: &std::path::Path) {
+    if !Warp::new(data_dir).tunnels_everything()
+        && let Some(entry) = at_next_login(cli)
+    {
+        let _ = entry.remove();
+    }
+}
+
 /// The caches `netwend flush` clears for its flags: the DNS cache unless
 /// only the other one is asked for.
 fn caches_to_flush(dns: bool, neighbors: bool, all: bool) -> Vec<Cache> {
@@ -323,6 +353,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 stopped?;
                 println!("Stopped. Connections are direct.");
                 return Ok(ExitCode::SUCCESS);
+            }
+            if Warp::new(data_dir).tunnels_everything()
+                && let Some(entry) = at_next_login(cli)
+                && entry.install().is_err()
+            {
+                warn(vec![
+                    "Windows took no login item: Run `netwend stop` before you shut down, or the proxy settings stay".into(),
+                ]);
             }
             let EngineState::Running {
                 profile,
@@ -460,12 +498,25 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 let stopped = engine.stop().map(drop);
                 warn(engine.adapter().take_warnings());
                 stopped?;
+                forget_next_login(cli, data_dir);
                 println!("Stopped. Connections are direct.");
             } else {
                 // Another profile took over: Close this proxy and leave
                 // whatever that profile set up, WARP included, alone.
                 drop(engine);
                 println!("Another profile started, so this proxy has closed.");
+            }
+        }
+        Command::PutBack => {
+            let warp = Warp::new(data_dir);
+            if live_state(&paths.state) == EngineState::Stopped
+                && warp.tunnels_everything()
+                && let Some(_cleaning) = try_begin_start(data_dir)?
+            {
+                let cleaned = warp.turn_off();
+                warn(warp.take_warnings());
+                cleaned.map_err(netwend_core::Error::Adapter)?;
+                save_state(&paths.state, &EngineState::Stopped)?;
             }
         }
         Command::Stop => {
@@ -493,6 +544,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     println!("Cloudflare WARP is back as it was before Netwend turned it on.");
                 }
             }
+            forget_next_login(cli, data_dir);
             println!("Stopped. Connections are direct.");
         }
         Command::Warp { command } => {

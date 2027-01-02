@@ -25,6 +25,7 @@ mod netservice;
 pub mod process;
 pub mod proxy;
 pub mod relay;
+pub mod run_once;
 pub mod store;
 pub mod strategy;
 pub mod strategy_test;

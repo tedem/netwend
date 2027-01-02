@@ -17,6 +17,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use netwend_core::run_once::RunOnce;
+
 /// Asks Netwend to put back what a stop left behind, and to quit.
 pub const RESTORE: &str = "--restore";
 
@@ -27,33 +29,22 @@ pub const UNDO: &str = "--undo";
 /// The login item's name for launchd.
 const LABEL: &str = "com.netwend.desktop.restore";
 
-/// Where Windows keeps what runs once at the current user's next login, and
-/// the name of Netwend's entry there.
-const RUN_ONCE: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce";
+/// The name of Netwend's `RunOnce` entry.
 const RUN_ONCE_NAME: &str = "NetwendRestore";
 
-enum Place {
-    /// The launchd agent, in `~/Library/LaunchAgents`.
-    Agent(PathBuf),
-    /// The `RunOnce` entry, written with this `reg.exe`.
-    RunOnce(PathBuf),
-}
-
-pub struct LoginItem {
-    place: Place,
-    /// The Netwend that runs at login.
-    program: PathBuf,
+pub enum LoginItem {
+    /// The launchd agent, in `~/Library/LaunchAgents`, and the Netwend it
+    /// opens.
+    Agent { file: PathBuf, program: PathBuf },
+    /// The entry Windows runs once.
+    RunOnce(RunOnce),
 }
 
 impl LoginItem {
     /// The login item of this copy of Netwend, on macOS and Windows.
     pub fn for_this_app() -> Option<Self> {
         if cfg!(windows) {
-            let system = std::env::var_os("SystemRoot")?;
-            return Some(LoginItem::run_once(
-                Path::new(&system).join("System32").join("reg.exe"),
-                std::env::current_exe().ok()?,
-            ));
+            return RunOnce::for_this_program(RUN_ONCE_NAME, &[RESTORE]).map(LoginItem::RunOnce);
         }
         if !cfg!(target_os = "macos") {
             return None;
@@ -69,15 +60,8 @@ impl LoginItem {
     }
 
     pub fn at(agents: &Path, program: PathBuf) -> Self {
-        LoginItem {
-            place: Place::Agent(agents.join(format!("{LABEL}.plist"))),
-            program,
-        }
-    }
-
-    fn run_once(reg: PathBuf, program: PathBuf) -> Self {
-        LoginItem {
-            place: Place::RunOnce(reg),
+        LoginItem::Agent {
+            file: agents.join(format!("{LABEL}.plist")),
             program,
         }
     }
@@ -87,14 +71,14 @@ impl LoginItem {
     /// stop can take it away. The macOS agent stays instead: macOS tells the user about a new
     /// login item each time one is added.
     pub fn runs_once(&self) -> bool {
-        matches!(self.place, Place::RunOnce(_))
+        matches!(self, LoginItem::RunOnce(_))
     }
 
     /// Where the login item is, for messages.
     pub fn place(&self) -> String {
-        match &self.place {
-            Place::Agent(file) => file.display().to_string(),
-            Place::RunOnce(_) => format!(r"{RUN_ONCE}\{RUN_ONCE_NAME}"),
+        match self {
+            LoginItem::Agent { file, .. } => file.display().to_string(),
+            LoginItem::RunOnce(entry) => entry.place(),
         }
     }
 
@@ -102,20 +86,11 @@ impl LoginItem {
     /// app has moved. One that is right already is left as it is, so macOS
     /// tells about a new login item only once.
     pub fn install(&self) -> io::Result<()> {
-        let file = match &self.place {
-            Place::Agent(file) => file,
-            Place::RunOnce(reg) => {
-                let command = format!("\"{}\" {RESTORE}", self.program.display());
-                let entry = ["add", RUN_ONCE, "/v", RUN_ONCE_NAME];
-                let value = ["/t", "REG_SZ", "/d", &command, "/f"];
-                return if run(reg, &[&entry[..], &value[..]].concat())? {
-                    Ok(())
-                } else {
-                    Err(io::Error::other("Windows refused the login item"))
-                };
-            }
+        let (file, program) = match self {
+            LoginItem::Agent { file, program } => (file, program),
+            LoginItem::RunOnce(entry) => return entry.install(),
         };
-        let text = self.contents()?;
+        let text = agent(program)?;
         if fs::read(file).is_ok_and(|found| found == text) {
             return Ok(());
         }
@@ -127,43 +102,33 @@ impl LoginItem {
 
     /// Takes the login item away; none there is no error.
     pub fn remove(&self) -> io::Result<()> {
-        match &self.place {
-            Place::Agent(file) => match fs::remove_file(file) {
+        match self {
+            LoginItem::Agent { file, .. } => match fs::remove_file(file) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
                 _ => Ok(()),
             },
-            // `reg` fails alike for no entry and for one it can't delete, so
-            // what counts is whether the entry is still there.
-            Place::RunOnce(reg) => {
-                run(reg, &["delete", RUN_ONCE, "/v", RUN_ONCE_NAME, "/f"])?;
-                if run(reg, &["query", RUN_ONCE, "/v", RUN_ONCE_NAME])? {
-                    return Err(io::Error::other("Windows kept the login item"));
-                }
-                Ok(())
-            }
+            LoginItem::RunOnce(entry) => entry.remove(),
         }
     }
+}
 
-    fn contents(&self) -> io::Result<Vec<u8>> {
-        let mut agent = plist::Dictionary::new();
-        agent.insert("Label".into(), LABEL.into());
-        agent.insert(
-            "ProgramArguments".into(),
-            plist::Value::Array(vec![
-                self.program.display().to_string().into(),
-                RESTORE.into(),
-            ]),
-        );
-        agent.insert("RunAtLoad".into(), true.into());
-        // Once at login; a Netwend that ends isn't opened again.
-        agent.insert("KeepAlive".into(), false.into());
-        agent.insert("ProcessType".into(), "Background".into());
-        let mut text = Vec::new();
-        plist::Value::Dictionary(agent)
-            .to_writer_xml(&mut text)
-            .map_err(io::Error::other)?;
-        Ok(text)
-    }
+/// What launchd reads: It opens `program` once at login.
+fn agent(program: &Path) -> io::Result<Vec<u8>> {
+    let mut agent = plist::Dictionary::new();
+    agent.insert("Label".into(), LABEL.into());
+    agent.insert(
+        "ProgramArguments".into(),
+        plist::Value::Array(vec![program.display().to_string().into(), RESTORE.into()]),
+    );
+    agent.insert("RunAtLoad".into(), true.into());
+    // Once at login; a Netwend that ends isn't opened again.
+    agent.insert("KeepAlive".into(), false.into());
+    agent.insert("ProcessType".into(), "Background".into());
+    let mut text = Vec::new();
+    plist::Value::Dictionary(agent)
+        .to_writer_xml(&mut text)
+        .map_err(io::Error::other)?;
+    Ok(text)
 }
 
 /// Whether macOS runs the app at `program` from a copy it made for this
@@ -174,12 +139,6 @@ fn translocated(program: &Path) -> bool {
     program
         .components()
         .any(|part| part.as_os_str() == "AppTranslocation")
-}
-
-/// Runs `reg` out of sight, and returns whether it succeeded.
-fn run(reg: &Path, args: &[&str]) -> io::Result<bool> {
-    let output = netwend_core::process::command(reg).args(args).output()?;
-    Ok(output.status.success())
 }
 
 #[cfg(test)]
@@ -205,7 +164,12 @@ mod tests {
         .unwrap();
         fs::set_permissions(&reg, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let item = LoginItem::run_once(reg, r"C:\Program Files\Netwend\netwend.exe".into());
+        let item = LoginItem::RunOnce(RunOnce::with(
+            reg,
+            RUN_ONCE_NAME,
+            Path::new(r"C:\Program Files\Netwend\netwend.exe"),
+            &[RESTORE],
+        ));
         assert!(item.runs_once());
         item.remove().unwrap();
         item.install().unwrap();

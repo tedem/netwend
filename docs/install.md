@@ -90,7 +90,8 @@ Netwend writes only to its own folders:
 - **Windows:** `%APPDATA%\Netwend\config` and `%LOCALAPPDATA%\Netwend\data`.
   Connecting the whole computer, other than with the WARP app, adds an entry
   named `NetwendRestore` to the current user's `RunOnce` registry key, which
-  Windows drops at the next login.
+  Windows drops at the next login. The `netwend` command names its own entry
+  `NetwendCommandRestore`.
 
 `netwend.lock` and `starting.lock` there keep the app and the CLI from changing
 the same setting at once. An undo record that can't be read is kept as

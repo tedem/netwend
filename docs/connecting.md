@@ -62,8 +62,9 @@ kept in `system-proxy-restore.json` and goes back when you disconnect, quit, or
 after a crash the next time Netwend opens. A shutdown can cut Netwend off
 before it's done, so connecting this way adds a login item that puts the
 settings back at the next login, without a window, and that does nothing when
-nothing is left. The `-setup.exe` version puts them back when it's uninstalled
-too; with the `.msi`, disconnect first.
+nothing is left. On Windows, `netwend start` adds one too. The `-setup.exe`
+version puts them back when it's uninstalled too; with the `.msi`, disconnect
+first.
 
 A network that uses an automatic proxy configuration (a PAC file or a setup
 script), or on macOS a proxy with a password, is refused with a reason: Netwend
