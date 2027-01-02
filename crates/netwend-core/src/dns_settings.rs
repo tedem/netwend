@@ -403,7 +403,7 @@ impl DnsSettings {
         // From reading the record to writing it nothing else may change
         // it: The CLI and the app share it.
         let _lock = self.lock()?;
-        let active = self.active()?;
+        let mut active = self.active()?;
         let wanted = wanted(servers, &active)?;
         // A record that can't be read says nothing about what was there.
         // It is kept aside, and the servers in place now are the ones this
@@ -416,6 +416,8 @@ impl DnsSettings {
         {
             warnings.extend(self.put_back(&saved)?);
             self.remove_saved()?;
+            // HTTPS holds for every connection, so it may be off here now.
+            active = self.active()?;
         }
         // This connection has Netwend's servers from before its adapter was
         // taken out: What it had before those is what Restore goes back to.
@@ -1185,6 +1187,18 @@ mod windows_tests {
         let restored = settings.restore().unwrap();
         assert_eq!(restored.warning, None);
         assert_eq!(fake.lock().unwrap().connections[0].https, before);
+    }
+
+    #[test]
+    fn https_comes_on_for_another_connection_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let both = vec![connection("Ethernet", 1, &[]), connection("Wi-Fi", 2, &[])];
+        let (settings, fake) = settings(dir.path(), both);
+        settings.set(&ips(&["1.1.1.1"])).unwrap();
+        fake.lock().unwrap().connections.swap(0, 1);
+        let changed = settings.set(&ips(&["1.1.1.1"])).unwrap();
+        assert_eq!(changed.service.as_deref(), Some("Wi-Fi"));
+        assert_eq!(changed.encryption, Some(DnsEncryption::On));
     }
 
     #[test]
