@@ -21,7 +21,7 @@ import { useChoice } from "./hooks/useChoice";
 import { useConnectionCheck } from "./hooks/useConnectionCheck";
 import { useRelease } from "./hooks/useRelease";
 import { useSnapshot } from "./hooks/useSnapshot";
-import { fromBackend, language, setLanguage, t, type Language } from "./i18n";
+import { fromBackend, language, setLanguage, t, wasDeclined, type Language } from "./i18n";
 import { forgetKept, keep as keepValue } from "./kept";
 import { monitor, useMonitorRunning } from "./monitor";
 import { EASE } from "./motion";
@@ -39,7 +39,12 @@ import { withIcons } from "./trayIcons";
 import type { AppRule, AppSettings, Backend, Snapshot } from "./types";
 import { needsWarpTerms } from "./warp";
 
-const failed = (title: string, error: unknown) => toast.error(title, { description: fromBackend(errorMessage(error)) });
+/** Says what didn't work. What the user called off themselves is no error. */
+function failed(title: string, error: unknown) {
+  const message = errorMessage(error);
+  if (wasDeclined(message)) toast.info(fromBackend(message));
+  else toast.error(title, { description: fromBackend(message) });
+}
 
 /** Until the settings are read, no site is checked. */
 const NO_SITES: string[] = [];

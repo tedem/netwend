@@ -1,12 +1,13 @@
 import clsx from "clsx";
 import { Check, Eraser } from "lucide-react";
 import { useState } from "react";
+import { Failure } from "../../components/Failure";
 import { errorMessage } from "../../api";
 import { Dialog, DialogButtons } from "../../components/Dialog";
 import { Rows } from "../../components/rows";
 import { Button, SectionLabel } from "../../components/ui";
 import { shortClock } from "../../format";
-import { fromBackend, plural, t } from "../../i18n";
+import { plural, t } from "../../i18n";
 import { useKept } from "../../kept";
 import { platform } from "../../platform";
 import type { Backend, NetworkCache } from "../../types";
@@ -138,9 +139,7 @@ export function ClearCaches({ backend }: { backend: Backend }) {
             {busy ? t("Clearing") : t("Clear caches")}
           </Button>
           {error && (
-            <p role="alert" className="selectable w-full text-[0.75rem] text-bad">
-              {fromBackend(error)}
-            </p>
+            <Failure message={error} className="w-full" />
           )}
         </div>
       </Rows>

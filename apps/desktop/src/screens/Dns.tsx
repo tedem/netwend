@@ -3,6 +3,7 @@ import { Check, Info, RotateCcw, RotateCw, TriangleAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
+import { Failure } from "../components/Failure";
 import { Notice } from "../components/Notice";
 import { Disclosure } from "../components/rows";
 import { Button, CopyButton, CopyReport, Mono, inputClass, Lead, Page, radioKeys, SectionLabel, Tooltip } from "../components/ui";
@@ -374,14 +375,13 @@ function Servers({
       )}
 
       {failure && (
-        <p role="alert" className="selectable mt-3 flex flex-wrap items-center gap-2 text-[0.75rem] text-bad">
-          {fromBackend(failure)}
+        <Failure message={failure} className="mt-3 flex flex-wrap items-center gap-2">
           {unread && (
             <Button size="sm" onClick={read}>
               {t("Try again")}
             </Button>
           )}
-        </p>
+        </Failure>
       )}
 
       <div className="mt-4 flex min-h-8 items-center gap-2 empty:hidden">

@@ -83,6 +83,9 @@ export function fromBackend(message: string): string {
   return sentence === undefined ? message : `${sentence}: ${fromBackend(message.slice(colon + 2))}`;
 }
 
+/** Whether the backend's message says that the user closed the system's password dialog. */
+export const wasDeclined = (message: string) => message.startsWith("Canceled; ");
+
 /** How a backend message goes on when it names the file an unreadable record was moved to. */
 const KEPT_AS = ". The record is kept as ";
 

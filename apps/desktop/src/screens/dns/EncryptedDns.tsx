@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { Lock, LockOpen, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Failure } from "../../components/Failure";
 import { errorMessage } from "../../api";
 import { Button, SectionLabel } from "../../components/ui";
 import { ms } from "../../format";
@@ -162,9 +163,7 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
       </ul>
 
       {failure && (
-        <p role="alert" className="selectable mt-2 text-[0.75rem] text-bad">
-          {fromBackend(failure)}
-        </p>
+        <Failure message={failure} className="mt-2" />
       )}
 
       <p className="mt-2 text-[0.75rem] leading-relaxed text-fg-3">
