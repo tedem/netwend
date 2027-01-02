@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-02
+
+### Added
+
+- When Netwend opens for the first time, it asks whether you want to change your DNS servers. Choose **Keep them**, and nothing changes. **Choose servers** takes you to **DNS**.
+- On Windows 11, **Turn off** on **DNS** stops the encryption that Netwend turned on and keeps the servers. `netwend dns set` takes `--no-encryption` for servers without it.
+
+### Changed
+
+- When you choose Cloudflare, Google, Quad9, or AdGuard on **DNS**, Netwend asks whether to use them normally or over HTTPS. Until now, it turned on HTTPS without asking. On macOS, **Normal** also removes an encrypted DNS profile that you installed from Netwend.
+
+### Fixed
+
+- On macOS, an app that Netwend restarts, such as Discord, opens again even when macOS needs a moment to finish closing it. Until now, it could stay closed with an error.
+- On Windows 11, choosing the same DNS servers again after you switch connections, such as from a cable to Wi-Fi, encrypts them there too. Until now, encryption stayed off.
+
 ## [0.9.0] - 2027-01-02
 
 ### Added
@@ -237,7 +253,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - About: the maker, and whether a newer release is out on GitHub.
 - The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.
 
-[Unreleased]: https://github.com/tedem/netwend/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/tedem/netwend/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/tedem/netwend/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/tedem/netwend/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/tedem/netwend/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/tedem/netwend/compare/v0.6.0...v0.7.0
