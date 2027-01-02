@@ -118,7 +118,7 @@ The shared rules decide. Here, "whoever uses the project" is a person who runs t
 
 `Cargo.toml` and `tauri.conf.json` hold the version, so `solo.config.js` counts them as files of the release. A `feat` or `fix` that changes `tauri.conf.json` (a window setting, the content security policy) also changes another file of the app, as almost every change does.
 
-Rust tests live next to the code (`#[cfg(test)] mod tests`), so a commit that changes only tests inside a source file counts as a change to the app: `refactor`, or the type of the change it tests. `test` fits files under `crates/*/tests/`.
+Rust tests live next to the code (`#[cfg(test)] mod tests`). A commit that changes only such tests is `test`, as it is for files under `crates/*/tests/`. Solo sees only the files, so it also accepts `test` for a change to the app's Rust code: Look at the lines to choose the type.
 
 ## Releases
 

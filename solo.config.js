@@ -26,7 +26,14 @@ export default defineConfig({
             // Window settings and the content security policy live here, next to the version.
             'apps/desktop/src-tauri/tauri.conf.json',
           ],
-          tests: ['crates/*/tests/**', 'apps/desktop/test/**', 'apps/desktop/vitest.config.ts'],
+          tests: [
+            // Rust tests live inside the source files, so these are app files and test files.
+            'crates/*/src/**/*.rs',
+            'apps/desktop/src-tauri/src/**/*.rs',
+            'crates/*/tests/**',
+            'apps/desktop/test/**',
+            'apps/desktop/vitest.config.ts',
+          ],
           build: [
             '.gitattributes',
             '.npmrc',
