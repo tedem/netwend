@@ -107,3 +107,8 @@ route first, which puts back what it changed, and turns off opening at login.
 It refuses while a DNS change is in place: Restore your DNS servers first. On
 Windows, a connection whose adapter is out counts too. When you no longer have
 the adapter, delete the folders by hand. The app itself isn't removed.
+
+On Windows, uninstalling the `-setup.exe` version puts your proxy settings and
+your DNS servers back. Windows asks for an administrator before the DNS servers
+change. Before you uninstall the `.msi`, disconnect, and choose **Restore** on
+the **DNS** screen.

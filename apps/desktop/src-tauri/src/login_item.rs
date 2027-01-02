@@ -26,6 +26,11 @@ pub const RESTORE: &str = "--restore";
 /// The Windows uninstaller passes it (`windows/hooks.nsh`).
 pub const UNDO: &str = "--undo";
 
+/// With [`UNDO`], puts the DNS servers back too, which Windows asks about.
+/// Left out when an update takes the old version away: The new one still
+/// knows what to restore.
+pub const UNDO_DNS: &str = "--dns";
+
 /// The login item's name for launchd.
 const LABEL: &str = "com.netwend.desktop.restore";
 

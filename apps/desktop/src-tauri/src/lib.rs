@@ -637,6 +637,10 @@ pub fn run() {
     // The Windows uninstaller: put everything back, and quit.
     if std::env::args().any(|arg| arg == login_item::UNDO) {
         backend.undo();
+        // The uninstaller says so when the DNS servers stay.
+        if std::env::args().any(|arg| arg == login_item::UNDO_DNS) && !backend.undo_dns() {
+            std::process::exit(1);
+        }
         return;
     }
     let preferences = SettingsStore::open(&backend.data_dir());

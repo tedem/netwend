@@ -471,14 +471,25 @@ impl Backend {
         Ok(())
     }
 
-    /// Puts back everything Netwend changed, whatever still runs: Netwend is
-    /// being uninstalled. An open Netwend sees the stop and follows it.
+    /// Puts back what the route changed, whatever still runs: Netwend is being
+    /// uninstalled. An open Netwend sees the stop and follows it.
     pub fn undo(&self) {
         let _ = self.warp().turn_off();
         let _ = save_state(&self.paths.state, &EngineState::Stopped);
         if let Some(item) = &self.login_item {
             let _ = item.remove();
         }
+    }
+
+    /// Puts the DNS servers back before an uninstall, after which nothing
+    /// could. Returns whether none of Netwend's are left.
+    pub fn undo_dns(&self) -> bool {
+        let settings = self.dns_settings();
+        // Looked at first: A restore moves such a record out of the way.
+        let unreadable = settings.unreadable();
+        let restored = !settings.restore_pending() || settings.restore().is_ok();
+        // An adapter that is out keeps them, and has them when it returns.
+        restored && !unreadable && settings.waits_for().is_none()
     }
 
     /// Called every few seconds: while this computer's proxy settings point
@@ -1135,6 +1146,24 @@ executable = "/nonexistent/Discord.app"
         let error = backend.remove_data().unwrap_err();
         assert!(error.message.starts_with("Dock isn't connected"));
         assert!(record.exists());
+    }
+
+    #[test]
+    fn an_uninstall_hears_of_dns_servers_that_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        assert!(backend.undo_dns());
+        let record = leave_an_adapter_out(dir.path());
+        assert!(!backend.undo_dns());
+        assert!(record.exists());
+
+        // Nor does a record that can't be read put anything back.
+        for name in ["dns-restore.json", "dns-waiting.json"] {
+            fs::write(dir.path().join(name), "{").unwrap();
+            assert!(!backend.undo_dns());
+            fs::remove_file(dir.path().join(name)).unwrap();
+        }
+        assert!(backend.undo_dns());
     }
 
     /// Whether another thread, as another process would, finds a start in

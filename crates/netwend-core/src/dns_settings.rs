@@ -258,6 +258,13 @@ impl DnsSettings {
         first.map(|saved| saved.service)
     }
 
+    /// Whether a record is there that can't be read, so that nobody knows
+    /// what to put back.
+    pub fn unreadable(&self) -> bool {
+        (self.restore_path.exists() && self.saved().is_none())
+            || (self.waiting_path.exists() && self.waiting().is_empty())
+    }
+
     /// Whether a change of Netwend's is in place that Restore can undo. A
     /// record that can't be read undoes nothing, so it doesn't count.
     pub fn restore_pending(&self) -> bool {
