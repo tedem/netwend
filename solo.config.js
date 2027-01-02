@@ -76,8 +76,9 @@ export default defineConfig({
   lockfile: true,
   author: true,
   branch: { words: 5 },
-  // One writing style in the lines a commit adds to Markdown and text files.
-  text: { style: 'strict' },
+  // One writing style in the lines a commit adds to Markdown and text files. The licenses of the
+  // bundled clients are the words of others and stay as they are.
+  text: { style: 'strict', ignore: ['apps/desktop/src-tauri/licenses/**'] },
   staged: {
     // Formats only the staged Rust files, in the workspace's edition.
     '*.rs': ['rustfmt --edition 2024'],
