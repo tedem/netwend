@@ -266,6 +266,14 @@ describe("words", () => {
     );
     expect(fromBackend("A profile named apps already exists")).not.toBe("A profile named apps already exists");
     expect(fromBackend("Operation not permitted (os error 1)")).toBe("Operation not permitted (os error 1)");
+    // The window's capital letter, and a reason after the sentence.
+    expect(fromBackend("The DNS servers of Wi-Fi didn't change")).toBe("DNS sunucuları değişmedi: Wi-Fi");
+    expect(fromBackend("Your WireGuard server didn't answer: no answer in time. wireproxy said: bad key")).toBe(
+      "WireGuard sunucunuz yanıt vermedi: zamanında yanıt gelmedi. wireproxy said: bad key",
+    );
+    expect(fromBackend("Tor didn't connect. Your network may block it: no answer in time")).toBe(
+      "Tor bağlanamadı. Ağınız onu engelliyor olabilir: zamanında yanıt gelmedi",
+    );
     expect(
       fromBackend(
         "Netwend's record of how WARP was set before couldn't be read. WARP is disconnected; its mode stays as it is, so check it in the WARP app. The record is kept as /data/warp-restore.json.unreadable",

@@ -136,7 +136,12 @@ impl From<netwend_core::Error> for CommandError {
     fn from(error: netwend_core::Error) -> Self {
         CommandError {
             code: error.exit_code(),
-            message: error.to_string(),
+            message: match &error {
+                // The reason alone: What the core calls the part that
+                // failed means nothing in the window.
+                netwend_core::Error::Adapter(reason) => sentence(reason),
+                _ => sentence(&error.to_string()),
+            },
         }
     }
 }
@@ -1355,7 +1360,7 @@ executable = "/nonexistent/Discord.app"
 
         let error = backend.start(Some("nope")).unwrap_err();
         assert_eq!(error.code, 5);
-        assert_eq!(error.message, "profile `nope` doesn't exist");
+        assert_eq!(error.message, "Profile `nope` doesn't exist");
 
         assert_eq!(backend.snapshot().unwrap().engine, EngineState::Stopped);
     }
