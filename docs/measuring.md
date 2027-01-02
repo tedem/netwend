@@ -89,7 +89,8 @@ can be copied as text with **Copy report**.
 
 The **DNS** screen, or `netwend dns`, sets the DNS servers of the network
 connection the default route uses (such as Wi-Fi), on macOS and Windows.
-Netwend changes them only when you ask.
+Netwend changes them only when you ask. When the app opens for the first time,
+it asks whether you want to. **Choose servers** then takes you to the screen.
 
 ```sh
 netwend dns                      # what is in use, and what Restore puts back

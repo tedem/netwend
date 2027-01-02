@@ -145,7 +145,7 @@ let mockEncrypted: EncryptedDnsState = { supported: true, installed: null, downl
 /** The outage log has something in it until it is deleted. */
 let mockLog = true;
 
-const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", onClose: "ask", openApp: "ask", checkUpdates: true, outageLog: false, sites: [] };
+const DEFAULT_SETTINGS: AppSettings = { language: "system", theme: "system", onClose: "ask", openApp: "ask", askDns: false, checkUpdates: true, outageLog: false, sites: [] };
 
 let updateProgress: ((percent: number | null) => void) | null = null;
 

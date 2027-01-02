@@ -507,6 +507,8 @@ export type AppSettings = {
   onClose: OnClose;
   /** Whether connecting a single chosen app opens it. */
   openApp: OpenApp;
+  /** Whether to ask, once after installing, if the DNS servers should change. */
+  askDns: boolean;
   /** Whether to ask GitHub now and then if a newer release is out. */
   checkUpdates: boolean;
   /** Whether Netwend looks at the connection all the time and keeps a log of its outages. */

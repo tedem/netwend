@@ -76,6 +76,9 @@ pub struct Settings {
     pub theme: Theme,
     pub on_close: OnClose,
     pub open_app: OpenApp,
+    /// Whether the window still has to ask if the DNS servers should change.
+    /// It asks once, when Netwend opens for the first time.
+    pub ask_dns: bool,
     /// Whether to ask GitHub now and then if a newer release is out.
     pub check_updates: bool,
     /// Whether to look at the connection all the time and keep a log of its
@@ -92,6 +95,7 @@ impl Default for Settings {
             theme: Theme::default(),
             on_close: OnClose::default(),
             open_app: OpenApp::default(),
+            ask_dns: false,
             check_updates: true,
             outage_log: false,
             sites: Vec::new(),
@@ -120,10 +124,15 @@ pub struct SettingsStore {
 impl SettingsStore {
     pub fn open(data_dir: &Path) -> Self {
         let path = data_dir.join("settings.json");
-        let current = std::fs::read_to_string(&path)
+        let mut current: Stored = std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        // Netwend writes the file the first time it opens, so without one it
+        // is new here.
+        if matches!(path.try_exists(), Ok(false)) {
+            current.settings.ask_dns = true;
+        }
         SettingsStore {
             path,
             current: Mutex::new(current),
@@ -201,6 +210,7 @@ mod tests {
                 theme: Theme::System,
                 on_close: OnClose::Ask,
                 open_app: OpenApp::Ask,
+                ask_dns: true,
                 check_updates: true,
                 outage_log: false,
                 sites: Vec::new(),
@@ -216,6 +226,7 @@ mod tests {
             theme: Theme::Light,
             on_close: OnClose::Quit,
             open_app: OpenApp::Never,
+            ask_dns: false,
             check_updates: false,
             outage_log: true,
             sites: vec!["example.com".into()],
@@ -239,6 +250,21 @@ mod tests {
             (Theme::Dark, OnClose::Ask)
         );
         assert!(partial.check_updates);
+    }
+
+    #[test]
+    fn only_a_new_install_is_asked_about_dns_and_until_it_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        // The file the first start writes doesn't count as an answer.
+        SettingsStore::open(dir.path()).set_discord_gathered();
+        let store = SettingsStore::open(dir.path());
+        assert!(store.get().ask_dns);
+        store.set(Settings::default()).unwrap();
+        assert!(!SettingsStore::open(dir.path()).get().ask_dns);
+
+        // One from before there was a question.
+        std::fs::write(dir.path().join("settings.json"), r#"{"theme":"dark"}"#).unwrap();
+        assert!(!SettingsStore::open(dir.path()).get().ask_dns);
     }
 
     #[test]

@@ -62,6 +62,15 @@ export const dns: Record<string, string> = {
   "Netwend changed the DNS servers of {service}. Restore puts back what was there before, even after a restart.":
     "Netwend, {service} bağlantısının DNS sunucularını değiştirdi. Geri yükle, yeniden başlatmadan sonra bile önceki ayarları geri getirir.",
 
+  // components/FirstDnsDialog.tsx
+  "Change your DNS servers?": "DNS sunucularınız değiştirilsin mi?",
+  "DNS servers turn the names of sites into addresses. Some networks filter names through their own.":
+    "DNS sunucuları, site adlarını adreslere çevirir. Bazı ağlar adları kendi sunucuları üzerinden filtreler.",
+  "You choose the servers on the DNS screen, normally or over HTTPS. Nothing changes before that, and you can go back there at any time.":
+    "Sunucuları DNS ekranında, normal ya da HTTPS üzerinden seçersiniz. Siz seçmeden hiçbir şey değişmez, istediğinizde oradan geri dönebilirsiniz.",
+  "Keep them": "Değiştirme",
+  "Choose servers": "Sunucu seç",
+
   // components/EncryptDnsDialog.tsx
   "Use these servers normally or over HTTPS?": "DNS normal mi, HTTPS üzerinden mi çalışsın?",
   "Over HTTPS, your network can't see which names this computer looks up, or change the answers.":

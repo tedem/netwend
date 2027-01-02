@@ -8,6 +8,7 @@ import { Backdrop } from "./components/Backdrop";
 import { CloseDialog } from "./components/CloseDialog";
 import { Commands, OPEN_COMMANDS, type Command } from "./components/Commands";
 import { dialogOpen } from "./components/Dialog";
+import { FirstDnsDialog } from "./components/FirstDnsDialog";
 import { OpenAppDialog } from "./components/OpenAppDialog";
 import { QuitDialog } from "./components/QuitDialog";
 import { screenName, screens, settingsItem, TopBar, type Place, type Screen } from "./components/TopBar";
@@ -335,6 +336,12 @@ export default function App() {
     void startChoice(askOpen.choice, askOpen.from, open);
   }
 
+  /** Whether a new user wants other DNS servers: The DNS screen has them. */
+  function answerDns(change: boolean) {
+    if (settings) changeSettings({ ...settings, askDns: false });
+    if (change) setScreen("DNS");
+  }
+
   /** The user agreed to Cloudflare's terms: register, then connect as they asked. */
   async function agreeToWarpTerms() {
     if (!backend || !warpTerms) return;
@@ -659,6 +666,7 @@ export default function App() {
           />
         )}
         {backend && <OpenAppDialog backend={backend} app={askOpen?.app ?? null} onAnswer={answerOpen} onCancel={() => setAskOpen(null)} />}
+        <FirstDnsDialog open={ready && snapshot.platform !== "linux" && settings?.askDns === true && !askClose && !askQuit} onAnswer={answerDns} />
         <WarpTermsDialog
           open={warpTerms !== null}
           apps={warpTerms?.scope === "apps"}
