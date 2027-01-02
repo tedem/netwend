@@ -21,7 +21,7 @@ import { useChoice } from "./hooks/useChoice";
 import { useConnectionCheck } from "./hooks/useConnectionCheck";
 import { useRelease } from "./hooks/useRelease";
 import { useSnapshot } from "./hooks/useSnapshot";
-import { fromBackend, language, setLanguage, t, wasDeclined, type Language } from "./i18n";
+import { fromBackend, language, setLanguage, t, wasDeclined, whereToTell, type Language } from "./i18n";
 import { forgetKept, keep as keepValue } from "./kept";
 import { monitor, useMonitorRunning } from "./monitor";
 import { EASE } from "./motion";
@@ -58,7 +58,11 @@ export default function App() {
   useEffect(() => {
     if (told) setWarnings(told.split("\n"));
   }, [told]);
+  /** Why the last start or stop didn't work; shown on Connection until the next one. */
+  const [failure, setFailure] = useState<string | null>(null);
   const [screen, setScreen] = useState<Screen>("Connection");
+  const onScreen = useRef(screen);
+  onScreen.current = screen;
   const lastPhase = useRef<Phase | null>(null);
   const [commanding, setCommanding] = useState(false);
   const measuring = useMonitorRunning();
@@ -256,12 +260,16 @@ export default function App() {
     if (!backend) return null;
     setPending(change);
     setWarnings([]);
+    setFailure(null);
     try {
       const next = await action(backend);
       setSnapshot(next);
       return next;
     } catch (error) {
-      failed(t("That didn't work"), error);
+      const message = errorMessage(error);
+      const { stays, passes } = whereToTell(message, onScreen.current === "Connection");
+      if (stays) setFailure(message);
+      if (passes) failed(t("That didn't work"), error);
       surface();
       return null;
     } finally {
@@ -562,6 +570,7 @@ export default function App() {
                     checking={checking}
                     status={current}
                     warnings={warnings}
+                    failure={failure}
                     sites={settings && sites}
                     pending={pending !== null}
                     onSnapshot={setSnapshot}

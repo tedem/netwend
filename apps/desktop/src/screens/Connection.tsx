@@ -44,6 +44,7 @@ export function Connection({
   checking,
   status,
   warnings,
+  failure,
   sites,
   pending,
   onSnapshot,
@@ -68,6 +69,8 @@ export function Connection({
   status: Status;
   /** What the last start or stop couldn't put back by itself. */
   warnings: string[];
+  /** Why the last start or stop didn't work. */
+  failure: string | null;
   /** Null until the settings are read, so adding one can't replace the kept list. */
   sites: string[] | null;
   pending: boolean;
@@ -238,6 +241,11 @@ export function Connection({
           {t("Why is my internet slow?")}
         </button>
 
+        {failure && !pending && (
+          <div className="mt-5 w-full max-w-[560px] text-left">
+            <Notice title={t("That didn't work")} messages={[failure]} />
+          </div>
+        )}
         {warnings.length > 0 && (
           <div className="mt-5 w-full max-w-[560px] text-left">
             <Notice messages={warnings} />

@@ -86,6 +86,16 @@ export function fromBackend(message: string): string {
 /** Whether the backend's message says that the user closed the system's password dialog. */
 export const wasDeclined = (message: string) => message.startsWith("Canceled; ");
 
+/**
+ * Where the window tells why a start or stop didn't work: Connection says it
+ * itself, for as long as it takes to read. A message that passes is for other
+ * screens, and for what the user called off.
+ */
+export function whereToTell(message: string, onConnection: boolean): { stays: boolean; passes: boolean } {
+  const declined = wasDeclined(message);
+  return { stays: !declined, passes: declined || !onConnection };
+}
+
 /** How a backend message goes on when it names the file an unreadable record was moved to. */
 const KEPT_AS = ". The record is kept as ";
 

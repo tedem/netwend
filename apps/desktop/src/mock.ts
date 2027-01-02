@@ -9,7 +9,8 @@
 //   localStorage["netwend-mock-release"] = "9.9.9"   a newer release is out
 //   localStorage["netwend-mock-on-route"] = "Discord,Slack"
 //   localStorage["netwend-mock-warnings"] = "1"      records that couldn't be read
-//   localStorage["netwend-mock-fail"] = "cancel"     a password dialog is canceled
+//   localStorage["netwend-mock-fail"] = "start" or "cancel"
+//                                                    what goes wrong
 //   localStorage["netwend-mock-trouble"] = "home", "line", or "blocked"
 //                                                    what Checkup finds
 //   localStorage["netwend-mock-outages"] = "none", "now", or "new"
@@ -156,6 +157,7 @@ export const mockBackend: Backend = {
     const profile = find(name);
     if (profile.route !== "direct") await pause(1200);
     const fail = localStorage.getItem("netwend-mock-fail");
+    if (fail === "start") refuse("Your WireGuard server didn't answer: no answer in time");
     if (fail === "cancel") refuse("Canceled; the proxy settings were not changed");
     const proxy =
       profile.route === "tunnel" || profile.route === "tor" || (profile.route === "warp" && profile.mode === "application" && !warpInstalled())
