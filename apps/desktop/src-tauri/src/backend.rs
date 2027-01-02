@@ -577,7 +577,12 @@ impl Backend {
     /// added.
     pub fn check_connection(&self, sites: &[String]) -> crate::check::ConnectionCheck {
         let proxy = self.running_proxy().ok().flatten();
-        crate::check::run(proxy.as_deref(), &self.warp(), sites)
+        crate::check::run(
+            proxy.as_deref(),
+            self.runs_through_tor(),
+            &self.warp(),
+            sites,
+        )
     }
 
     /// The address Cloudflare sees: of this computer's own connection or,

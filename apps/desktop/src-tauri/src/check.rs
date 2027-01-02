@@ -10,6 +10,9 @@ use serde::Serialize;
 /// reported as a failure while the user is still looking.
 const TIMEOUT: Duration = Duration::from_secs(8);
 
+/// For Tor, whose path through three servers is often slower than that.
+const TOR_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// The wider internet, always checked, under the name the window knows.
 const INTERNET: &str = "Internet";
 pub const INTERNET_URL: &str = "https://www.cloudflare.com/cdn-cgi/trace";
@@ -70,14 +73,21 @@ pub struct ConnectionCheck {
     pub checked_at: u64,
 }
 
+/// How long a site has to answer.
+fn patience(tor: bool) -> Duration {
+    if tor { TOR_TIMEOUT } else { TIMEOUT }
+}
+
 /// Checks the wider internet and `wanted`, the sites the user added, all at
-/// once. Nothing else is asked. `proxy` is the running proxy's URL, if any.
-pub fn run(proxy: Option<&str>, warp: &Warp, wanted: &[String]) -> ConnectionCheck {
+/// once. Nothing else is asked. `proxy` is the running proxy's URL, if any;
+/// `tor` says that it leads to Tor.
+pub fn run(proxy: Option<&str>, tor: bool, warp: &Warp, wanted: &[String]) -> ConnectionCheck {
     let path = if proxy.is_some() {
         Path::Proxy
     } else {
         Path::Direct
     };
+    let timeout = patience(tor);
     let targets = std::thread::scope(|scope| {
         let internet = (INTERNET.to_owned(), INTERNET_URL.to_owned());
         let sites = sites(wanted)
@@ -85,7 +95,7 @@ pub fn run(proxy: Option<&str>, warp: &Warp, wanted: &[String]) -> ConnectionChe
             .map(|site| (site.clone(), format!("https://{site}/")));
         let handles: Vec<_> = std::iter::once(internet)
             .chain(sites)
-            .map(|(name, url)| scope.spawn(move || fetch(name, url, proxy)))
+            .map(|(name, url)| scope.spawn(move || fetch(name, url, proxy, timeout)))
             .collect();
         handles
             .into_iter()
@@ -105,7 +115,7 @@ pub fn run(proxy: Option<&str>, warp: &Warp, wanted: &[String]) -> ConnectionChe
 
 /// Fetches `url`. Any HTTP answer counts: It proves the TLS connection to
 /// that host got through.
-fn fetch(name: String, url: String, proxy: Option<&str>) -> TargetCheck {
+fn fetch(name: String, url: String, proxy: Option<&str>, timeout: Duration) -> TargetCheck {
     let host = url
         .trim_start_matches("https://")
         .split('/')
@@ -113,7 +123,7 @@ fn fetch(name: String, url: String, proxy: Option<&str>) -> TargetCheck {
         .unwrap_or(&url)
         .to_owned();
     let started = Instant::now();
-    let result = agent(proxy, TIMEOUT).and_then(|agent| agent.get(&url).call());
+    let result = agent(proxy, timeout).and_then(|agent| agent.get(&url).call());
     let elapsed = started.elapsed().as_secs_f64() * 1000.0;
     match result {
         Ok(_) => TargetCheck {
@@ -193,6 +203,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let check = run(
             Some(&format!("http://{proxy}")),
+            false,
             &Warp::new(dir.path()),
             &["example.com".into()],
         );
@@ -210,11 +221,17 @@ mod tests {
     }
 
     #[test]
+    fn a_site_has_longer_to_answer_through_tor() {
+        assert!(patience(true) >= 2 * patience(false));
+    }
+
+    #[test]
     fn only_the_wider_internet_is_asked_without_sites() {
         let proxy = refusing_proxy();
         let dir = tempfile::tempdir().unwrap();
         let check = run(
             Some(&format!("http://{proxy}")),
+            false,
             &Warp::new(dir.path()),
             &[],
         );
@@ -263,7 +280,7 @@ mod live {
         let warp = netwend_core::warp::Warp::new(dir.path());
         let proxy = std::env::var("NETWEND_CHECK_PROXY").ok();
         let sites = ["discord.com".into(), "www.wikipedia.org".into()];
-        let check = super::run(proxy.as_deref(), &warp, &sites);
+        let check = super::run(proxy.as_deref(), false, &warp, &sites);
         println!("{}", serde_json::to_string_pretty(&check).unwrap());
     }
 }
