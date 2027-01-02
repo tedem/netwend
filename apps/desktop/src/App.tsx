@@ -349,6 +349,11 @@ export default function App() {
     }
   }
 
+  /** Puts back what an earlier route left; the system may ask for a password. */
+  async function putBack() {
+    await run({ stopping: true }, (api) => api.putBack());
+  }
+
   async function stop() {
     forget();
     const stopped = await run({ stopping: true }, (api) => api.stop());
@@ -571,6 +576,7 @@ export default function App() {
                     status={current}
                     warnings={warnings}
                     failure={failure}
+                    onPutBack={() => void putBack()}
                     sites={settings && sites}
                     pending={pending !== null}
                     onSnapshot={setSnapshot}

@@ -38,6 +38,7 @@ const tauriBackend: Backend = {
   snapshot: () => invoke<Snapshot>("snapshot"),
   start: (profile) => invoke<Snapshot>("start", { profile }),
   stop: () => invoke<Snapshot>("stop"),
+  putBack: () => invoke<Snapshot>("put_back"),
   storedData: () => invoke<StoredFolder[]>("stored_data"),
   removeData: () => invoke<Snapshot>("remove_data"),
   checkConnection: (sites) => invoke<ConnectionCheck>("check_connection", { sites }),

@@ -50,6 +50,8 @@ export interface Snapshot {
    * sentences for the user. An older backend leaves it out.
    */
   warnings?: string[];
+  /** Why settings an earlier route changed are still in place. Netwend tries again only when asked; see `putBack`. */
+  leftOver?: string;
   configPath: string;
   configExists: boolean;
   statePath: string;
@@ -283,6 +285,8 @@ export interface Backend {
   snapshot(): Promise<Snapshot>;
   start(profile: string): Promise<Snapshot>;
   stop(): Promise<Snapshot>;
+  /** Tries once more to put back what an earlier route left behind. */
+  putBack(): Promise<Snapshot>;
   /** Netwend's folders on this computer, with their sizes. */
   storedData(): Promise<StoredFolder[]>;
   /** Stops the engine and deletes every folder `storedData` lists. */

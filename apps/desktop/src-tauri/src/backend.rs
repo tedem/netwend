@@ -51,6 +51,10 @@ pub struct Backend {
     /// read. Kept until the next start or stop, so every snapshot until
     /// then carries it.
     warnings: Mutex<Vec<String>>,
+    /// Why what an earlier route left couldn't be put back, such as a
+    /// password dialog that was canceled. Snapshots come every few seconds,
+    /// so none tries again by itself: The user asks for it.
+    left_over: Mutex<Option<String>>,
 }
 
 /// Everything the window shows, in one message.
@@ -80,6 +84,10 @@ pub struct Snapshot {
     /// What went differently than asked while starting, stopping, or
     /// cleaning up; see [`Backend::warnings`]. Empty when nothing did.
     warnings: Vec<String>,
+    /// Why settings an earlier route changed are still in place; see
+    /// [`Backend::put_back`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    left_over: Option<String>,
 }
 
 /// Netwend Tunnel's way out, for Settings.
@@ -173,6 +181,7 @@ impl Backend {
             login_item: None,
             installed: Box::new(crate::apps::installed),
             warnings: Mutex::new(Vec::new()),
+            left_over: Mutex::new(None),
         }
     }
 
@@ -292,7 +301,10 @@ impl Backend {
         // makes its file, and with it a folder that was just removed.
         if on_disk == EngineState::Stopped && *engine.state() == EngineState::Stopped {
             let warp = self.warp();
-            if (warp.tunnels_everything() || warp.own().holds())
+            let left = warp.tunnels_everything() || warp.own().holds();
+            if !left {
+                *lock(&self.left_over) = None;
+            } else if lock(&self.left_over).is_none()
                 && let Some(_cleaning) = try_begin_start(&self.data_dir())?
             {
                 // A start may have finished just before the lock was taken.
@@ -300,7 +312,7 @@ impl Backend {
                 if on_disk == EngineState::Stopped {
                     let cleaned = warp.turn_off();
                     self.add_warnings(warp.take_warnings());
-                    cleaned.map_err(|message| CommandError::new(6, message))?;
+                    *lock(&self.left_over) = cleaned.err().map(|error| sentence(&error));
                 }
             }
         }
@@ -314,9 +326,12 @@ impl Backend {
         // The CLI can stop or replace what this app started; follow it.
         if *engine.state() != EngineState::Stopped && *engine.state() != on_disk {
             if on_disk == EngineState::Stopped {
-                let stopped = engine.stop().map(drop);
-                self.add_warnings(engine.adapter().take_warnings());
-                stopped?;
+                if lock(&self.left_over).is_none() {
+                    let stopped = engine.stop().map(drop);
+                    self.add_warnings(engine.adapter().take_warnings());
+                    *lock(&self.left_over) =
+                        stopped.err().map(|error| CommandError::from(error).message);
+                }
             } else {
                 // Another profile runs now. Close this app's proxy, but leave
                 // what that profile set up, such as WARP, to it.
@@ -339,6 +354,7 @@ impl Backend {
         let started = engine.start(&config, profile).cloned();
         *lock(&self.warnings) = engine.adapter().take_warnings();
         let state = started?;
+        *lock(&self.left_over) = None;
         save_state(&self.paths.state, &state)?;
         drop(starting);
         drop(engine);
@@ -371,6 +387,12 @@ impl Backend {
         drop(engine);
         self.forget_login_item(everything);
         *lock(&self.left_behind) = before;
+        self.put_back()
+    }
+
+    /// Tries once more to put back what an earlier route left behind.
+    pub fn put_back(&self) -> CommandResult {
+        *lock(&self.left_over) = None;
         self.snapshot()
     }
 
@@ -956,6 +978,7 @@ impl Backend {
             version: env!("CARGO_PKG_VERSION"),
             platform: std::env::consts::OS,
             warnings: lock(&self.warnings).clone(),
+            left_over: lock(&self.left_over).clone(),
         }
     }
 
@@ -1225,6 +1248,25 @@ executable = "/nonexistent/Discord.app"
         backend.remove_data().unwrap();
         backend.snapshot().unwrap();
         assert!(!dir.path().join("netwend").exists());
+    }
+
+    #[test]
+    fn what_could_not_be_put_back_is_tried_again_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        // A folder where the record belongs can't be removed as a file.
+        let record = dir.path().join("own-tunnel.json");
+        fs::create_dir(&record).unwrap();
+        let first = backend.snapshot().unwrap();
+        assert!(first.left_over.is_some());
+
+        // It could be put back now, but the next look doesn't try.
+        fs::remove_dir(&record).unwrap();
+        leave_a_tunnel_behind(dir.path());
+        assert!(backend.snapshot().unwrap().left_over.is_some());
+        assert!(record.exists());
+        assert!(backend.put_back().unwrap().left_over.is_none());
+        assert!(!record.exists());
     }
 
     #[test]

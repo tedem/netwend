@@ -9,6 +9,7 @@
 //   localStorage["netwend-mock-release"] = "9.9.9"   a newer release is out
 //   localStorage["netwend-mock-on-route"] = "Discord,Slack"
 //   localStorage["netwend-mock-warnings"] = "1"      records that couldn't be read
+//   localStorage["netwend-mock-left-over"] = "1"     settings couldn't be put back
 //   localStorage["netwend-mock-fail"] = "start" or "cancel"
 //                                                    what goes wrong
 //   localStorage["netwend-mock-trouble"] = "home", "line", or "blocked"
@@ -108,6 +109,7 @@ function snapshot(): Snapshot {
           "Netwend's record of this computer's proxy settings couldn't be read, so what they were before can't be put back. The proxies that pointed at Netwend Tunnel are off; check the rest in the system's proxy settings. The record is kept as ~/Library/Application Support/netwend/proxy-restore.json.unreadable",
         ]
       : [],
+    ...(localStorage.getItem("netwend-mock-left-over") ? { leftOver: "Canceled; the proxy settings were not changed" } : {}),
     engine,
     adapter: "proxy",
     profiles,
@@ -172,6 +174,11 @@ export const mockBackend: Backend = {
   },
   stop: async () => {
     engine = { state: "stopped" };
+    return snapshot();
+  },
+  putBack: async () => {
+    await pause(400);
+    localStorage.removeItem("netwend-mock-left-over");
     return snapshot();
   },
   storedData: async () =>

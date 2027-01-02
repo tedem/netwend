@@ -43,6 +43,11 @@ fn snapshot(backend: State<'_, Backend>) -> CommandResult {
 }
 
 #[tauri::command(async)]
+fn put_back(backend: State<'_, Backend>) -> CommandResult {
+    backend.put_back()
+}
+
+#[tauri::command(async)]
 fn start(backend: State<'_, Backend>, profile: Option<String>) -> CommandResult {
     let snapshot = backend.start(profile.as_deref())?;
     QUIT_STOP.failed.store(false, Ordering::SeqCst);
@@ -727,6 +732,7 @@ pub fn run() {
             snapshot,
             start,
             stop,
+            put_back,
             stored_data,
             remove_data,
             check_connection,

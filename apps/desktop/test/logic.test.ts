@@ -103,6 +103,11 @@ describe("status", () => {
     expect(trayText(off)).toBe("Netwend is off");
   });
 
+  it("doesn't say that all is well while an earlier route's settings are left", () => {
+    const left = status(snapshot({ leftOver: "Canceled; the proxy settings were not changed" }), check(true), null);
+    expect(left).toMatchObject({ phase: "error", title: "Netwend is off" });
+  });
+
   it("says what is connected, and how", () => {
     const on = status(running(noTunnel), check(true), null);
     expect(on).toMatchObject({ phase: "connected", title: "Connected", route: "No tunnel, whole computer" });

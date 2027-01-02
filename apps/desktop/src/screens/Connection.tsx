@@ -45,6 +45,7 @@ export function Connection({
   status,
   warnings,
   failure,
+  onPutBack,
   sites,
   pending,
   onSnapshot,
@@ -71,6 +72,8 @@ export function Connection({
   warnings: string[];
   /** Why the last start or stop didn't work. */
   failure: string | null;
+  /** Tries again to put back the settings of a route that is gone. */
+  onPutBack(): void;
   /** Null until the settings are read, so adding one can't replace the kept list. */
   sites: string[] | null;
   pending: boolean;
@@ -244,6 +247,15 @@ export function Connection({
         {failure && !pending && (
           <div className="mt-5 w-full max-w-[560px] text-left">
             <Notice title={t("That didn't work")} messages={[failure]} />
+          </div>
+        )}
+        {snapshot.leftOver && !pending && (
+          <div className="mt-5 w-full max-w-[560px] text-left">
+            <Notice title={t("The settings of the last route are still in place")} messages={[snapshot.leftOver]}>
+              <Button size="sm" onClick={onPutBack}>
+                {t("Put them back")}
+              </Button>
+            </Notice>
           </div>
         )}
         {warnings.length > 0 && (

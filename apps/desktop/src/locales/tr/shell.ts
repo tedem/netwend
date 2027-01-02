@@ -172,6 +172,8 @@ export const shell: Record<string, string> = {
   "Why is my internet slow?": "İnternetim neden yavaş?",
   "Not connected": "Bağlı değil",
   "Press the button to connect": "Bağlanmak için düğmeye basın",
+  "The settings of the last route are still in place": "Son rotanın ayarları hâlâ yerinde duruyor",
+  "Put them back": "Geri al",
   "Press the button to disconnect": "Bağlantıyı kesmek için düğmeye basın",
   "Your own connection": "Kendi bağlantınız",
   "Browsers and apps": "Tarayıcılar ve uygulamalar",
@@ -370,6 +372,8 @@ export const shell: Record<string, string> = {
   "The wider internet didn't answer. Check your network.": "İnternet yanıt vermedi. Ağınızı kontrol edin.",
   "Connected": "Bağlı",
   "Every app connects directly.": "Tüm uygulamalar doğrudan bağlanıyor.",
+  "Some of its settings are still in place, so browsers and apps may not connect.":
+    "Bazı ayarları hâlâ yerinde duruyor, bu yüzden tarayıcılar ve uygulamalar bağlanamayabilir.",
   "Netwend is off": "Netwend kapalı",
 
   // components/Commands.tsx and the commands in App.tsx

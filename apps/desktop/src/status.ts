@@ -88,9 +88,10 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
   if (!check.targets.find((target) => target.name === "Internet")?.ok) {
     return { route, phase: "error", title: t("No connection"), detail: t("The wider internet didn't answer. Check your network.") };
   }
-  return profile
-    ? { route, phase: "connected", title: t("Connected"), detail: meaning(profile) }
-    : { route, phase: "idle", title: t("Not connected"), detail: t("Every app connects directly.") };
+  if (profile) return { route, phase: "connected", title: t("Connected"), detail: meaning(profile) };
+  // The settings of a route that is gone: What follows them can't connect.
+  if (snapshot.leftOver) return { route, phase: "error", title: t("Netwend is off"), detail: t("Some of its settings are still in place, so browsers and apps may not connect.") };
+  return { route, phase: "idle", title: t("Not connected"), detail: t("Every app connects directly.") };
 }
 
 /** The status as the menu bar icon says it, after "Netwend: ". */
