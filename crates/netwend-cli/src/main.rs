@@ -520,7 +520,6 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
         }
         Command::Stop => {
-            save_state(&paths.state, &EngineState::Stopped)?;
             // A WARP profile has no process to stop; undo its change here.
             let warp = Warp::new(data_dir);
             if warp.has_pending_restore() {
@@ -544,6 +543,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     println!("Cloudflare WARP is back as it was before Netwend turned it on.");
                 }
             }
+            // Only now: After a password dialog that was canceled, the route
+            // is still on, and the state must not say otherwise.
+            save_state(&paths.state, &EngineState::Stopped)?;
             forget_next_login(cli, data_dir);
             println!("Stopped. Connections are direct.");
         }

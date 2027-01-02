@@ -492,6 +492,26 @@ fn registering_asks_for_the_terms_first_and_happens_once() {
     assert_eq!(log().lines().count(), 1, "{}", log());
 }
 
+// On Unix only, as the next one.
+#[cfg(unix)]
+#[test]
+fn a_stop_that_fails_leaves_the_route_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut running, proxy) = start_everything(dir.path());
+    // A folder where a record belongs can't be removed as a file, so putting
+    // the settings back fails, as after a canceled password dialog.
+    let record = dir.path().join("data").join("own-tunnel.json");
+    fs::create_dir(&record).unwrap();
+    assert!(!netwend(dir.path(), &["stop"]).status.success());
+    let status = stdout(&netwend(dir.path(), &["status"]));
+    assert!(!status.contains("Engine:  stopped"), "{status}");
+    assert!(proxy_answers(&proxy));
+
+    fs::remove_dir(&record).unwrap();
+    assert!(netwend(dir.path(), &["stop"]).status.success());
+    assert!(running.wait().unwrap().success());
+}
+
 // On Unix only: With no record of proxy settings, nothing there asks a
 // system tool for anything.
 #[cfg(unix)]
