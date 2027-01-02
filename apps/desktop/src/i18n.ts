@@ -83,6 +83,7 @@ export const NAMED = [
   "A profile named {name} already exists",
   "{name} isn't connected, so its DNS servers weren't put back. Connect it, then choose \"Restore\" again",
   "{name} isn't connected and still has the DNS servers that Netwend set. Connect it, then choose \"Restore\" on the \"DNS\" screen first",
+  "The DNS servers {name} were for one network only, so Netwend didn't set them for every network. If that network doesn't use them again, enter them in Windows Settings",
 ];
 
 // For checking coverage while developing: the English texts shown without a

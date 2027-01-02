@@ -55,5 +55,7 @@ export const backend: Record<string, string> = {
     "{name} bağlı olmadığı için DNS sunucuları geri yüklenemedi. Bağlayın, sonra yeniden \"Geri yükle\" düğmesine basın",
   "{name} isn't connected and still has the DNS servers that Netwend set. Connect it, then choose \"Restore\" on the \"DNS\" screen first":
     "{name} bağlı değil ve Netwend'in ayarladığı DNS sunucuları onda hâlâ duruyor. Önce bağlayın, sonra \"DNS\" ekranında \"Geri yükle\" düğmesine basın",
+  "The DNS servers {name} were for one network only, so Netwend didn't set them for every network. If that network doesn't use them again, enter them in Windows Settings":
+    "{name} DNS sunucuları yalnızca tek bir ağ içindi, bu yüzden Netwend onları bütün ağlar için ayarlamadı. O ağ bu sunucuları yeniden kullanmıyorsa onları Windows Ayarları'nda girin",
   "The record is kept as {path}": "Kayıt şu adla saklandı: {path}",
 };

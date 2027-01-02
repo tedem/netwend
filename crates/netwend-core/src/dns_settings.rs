@@ -102,6 +102,11 @@ pub struct SavedDns {
     pub interface: Option<String>,
     /// Empty means the servers came from the network (DHCP).
     pub servers: Vec<String>,
+    /// Those of `servers` that Windows kept for one network only. Netwend
+    /// can set servers for the whole connection alone, so these aren't
+    /// written back: They would then hold on every other network too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub per_network: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,6 +137,7 @@ struct Active {
     service: String,
     interface: Option<String>,
     servers: Vec<String>,
+    per_network: Vec<String>,
     network: Vec<String>,
     ipv4_only: bool,
 }
@@ -142,6 +148,7 @@ impl From<Connection> for Active {
             service: found.name,
             interface: Some(found.id),
             servers: found.servers,
+            per_network: found.per_network,
             network: found.network,
             ipv4_only: !found.ipv6,
         }
@@ -343,6 +350,7 @@ impl DnsSettings {
                 service: active.service.clone(),
                 interface: active.interface.clone(),
                 servers: active.servers.clone(),
+                per_network: active.per_network.clone(),
             };
             self.write_saved(&before)?;
         }
@@ -413,8 +421,7 @@ impl DnsSettings {
                     saved.service
                 )));
             }
-            self.apply((saved.service.as_str(), Some(id)), &saved.servers)?;
-            return Ok(None);
+            return put_back_on_windows(windows.as_ref(), saved);
         }
         if self.tools.has_service(&saved.service) {
             self.apply((saved.service.as_str(), None), &saved.servers)?;
@@ -450,7 +457,9 @@ impl DnsSettings {
     /// take, asks for an administrator and tries once more.
     fn apply(&self, (service, interface): (&str, Option<&str>), servers: &[String]) -> Result<()> {
         if let Some(windows) = &self.windows {
-            return apply_on_windows(windows.as_ref(), service, interface, servers);
+            return apply_on_windows(windows.as_ref(), service, interface, servers, |found| {
+                found.servers.clone()
+            });
         }
         let mut args = vec!["-setdnsservers".to_owned(), service.to_owned()];
         if servers.is_empty() {
@@ -506,6 +515,7 @@ impl DnsSettings {
             servers: self.servers_of(&service)?,
             service,
             interface: None,
+            per_network: Vec::new(),
             network: Vec::new(),
             ipv4_only: false,
         })
@@ -538,19 +548,50 @@ fn wanted(servers: &[IpAddr], active: &Active) -> Result<Vec<String>> {
     Ok(text(&sorted))
 }
 
-/// Sets `servers` on the connection `interface` and reads them back, for a
-/// moment again and again: Windows takes the change over in its own time.
+/// The servers set by hand for the connection itself, whatever network it's in.
+fn of_connection(found: &Connection) -> Vec<String> {
+    let for_network = |ip: &&String| found.per_network.contains(ip);
+    let own = found.servers.iter().filter(|ip| !for_network(ip));
+    own.cloned().collect()
+}
+
+/// Gives a Windows connection its servers back. Those it had for one network
+/// only aren't set for the whole connection: Windows may use them again by
+/// itself, and when it doesn't, the user hears which they were.
+fn put_back_on_windows(windows: &dyn Connections, saved: &SavedDns) -> Result<Option<String>> {
+    let for_network = |ip: &&String| saved.per_network.contains(ip);
+    let own = saved.servers.iter().filter(|ip| !for_network(ip));
+    let own: Vec<String> = own.cloned().collect();
+    let interface = saved.interface.as_deref();
+    apply_on_windows(windows, &saved.service, interface, &own, of_connection)?;
+    if saved.per_network.is_empty() {
+        return Ok(None);
+    }
+    let now = windows.read(interface).map_err(Error::Adapter)?;
+    let back = now.is_some_and(|now| saved.per_network.iter().all(|ip| now.servers.contains(ip)));
+    Ok((!back).then(|| {
+        format!(
+            "The DNS servers {} were for one network only, so Netwend didn't set them for every network. If that network doesn't use them again, enter them in Windows Settings",
+            saved.per_network.join(", ")
+        )
+    }))
+}
+
+/// Sets `servers` on the connection `interface` and reads them back with
+/// `set`, for a moment again and again: Windows takes the change over in its
+/// own time.
 fn apply_on_windows(
     windows: &dyn Connections,
     service: &str,
     interface: Option<&str>,
     servers: &[String],
+    set: fn(&Connection) -> Vec<String>,
 ) -> Result<()> {
     let read = || windows.read(interface).map_err(Error::Adapter);
     let found = read()?.ok_or_else(|| unchanged(service))?;
     // IPv4 alone also matches while the network's IPv6 servers are asked:
     // Nothing would change, so nobody is asked for permission either.
-    if found.servers == servers {
+    if set(&found) == servers {
         return Ok(());
     }
     let addresses: Vec<IpAddr> = servers.iter().filter_map(|ip| ip.parse().ok()).collect();
@@ -559,7 +600,7 @@ fn apply_on_windows(
         if look > 0 {
             windows.pause();
         }
-        if read()?.is_some_and(|now| now.servers == servers) {
+        if read()?.is_some_and(|now| set(&now) == servers) {
             return Ok(());
         }
     }
@@ -661,6 +702,7 @@ esac
                 service: "Wi-Fi".into(),
                 interface: None,
                 servers: vec!["192.168.1.1".into()],
+                per_network: Vec::new(),
             })
         );
 
@@ -696,6 +738,7 @@ esac
                 service: "Ethernet".into(),
                 interface: None,
                 servers: Vec::new(),
+                per_network: Vec::new(),
             })
         );
 
@@ -806,6 +849,9 @@ mod windows_tests {
         fails: Option<AdminError>,
         /// The change fails after the old servers were taken away.
         halfway: bool,
+        /// Servers that Windows uses again for the network in use once the
+        /// connection has none of its own.
+        of_network: Vec<String>,
         asked: usize,
     }
 
@@ -825,6 +871,7 @@ mod windows_tests {
             let mut fake = self.0.lock().unwrap();
             fake.asked += 1;
             let (fails, halfway) = (fake.fails.clone(), fake.halfway);
+            let of_network = fake.of_network.clone();
             let mut all = fake.connections.iter_mut();
             let found = all.find(|found| found.index == index).unwrap();
             if fails.is_none() || halfway {
@@ -834,6 +881,11 @@ mod windows_tests {
                 return Err(error);
             }
             found.servers = servers.iter().map(IpAddr::to_string).collect();
+            found.per_network.clear();
+            if servers.is_empty() {
+                found.servers.clone_from(&of_network);
+                found.per_network = of_network;
+            }
             Ok(())
         }
 
@@ -847,6 +899,7 @@ mod windows_tests {
             index,
             ipv6: true,
             servers: servers.iter().map(|&ip| ip.into()).collect(),
+            per_network: Vec::new(),
             network: Vec::new(),
         }
     }
@@ -973,6 +1026,31 @@ mod windows_tests {
         assert_eq!(changed.saved.unwrap().servers, ["192.168.1.1"]);
         assert!(!dir.path().join(WAITING_FILE).exists());
         assert_eq!(settings.restore().unwrap().servers, ["192.168.1.1"]);
+    }
+
+    #[test]
+    fn servers_of_one_network_are_not_set_for_all_of_them() {
+        // Whether Windows goes back to them by itself or not.
+        for of_network in [vec!["192.168.1.2".to_owned()], Vec::new()] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut wifi = connection("Wi-Fi", 3, &["192.168.1.2"]);
+            wifi.per_network = wifi.servers.clone();
+            let (settings, fake) = settings(dir.path(), vec![wifi]);
+            fake.lock().unwrap().of_network.clone_from(&of_network);
+            settings.set(&ips(&["9.9.9.9"])).unwrap();
+
+            let restored = settings.restore().unwrap();
+            assert_eq!(restored.servers, of_network);
+            assert!(of_connection(&fake.lock().unwrap().connections[0]).is_empty());
+            assert!(!settings.restore_pending());
+            match restored.warning {
+                None => assert!(!of_network.is_empty()),
+                Some(warning) => assert!(
+                    of_network.is_empty() && warning.contains("192.168.1.2"),
+                    "{warning}"
+                ),
+            }
+        }
     }
 
     #[test]

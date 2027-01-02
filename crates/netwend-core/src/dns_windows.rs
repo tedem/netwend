@@ -27,6 +27,9 @@ pub(crate) struct Connection {
     pub ipv6: bool,
     /// Set by hand: the IPv4 ones, then the IPv6 ones.
     pub servers: Vec<String>,
+    /// Those of `servers` that Windows keeps for the network in use only,
+    /// such as one Wi-Fi network, and not for the connection.
+    pub per_network: Vec<String>,
     /// Those of the network that are asked next to the ones set by hand.
     pub network: Vec<String>,
 }
@@ -95,10 +98,13 @@ if ($env:NETWEND_DNS_INTERFACE) {
 $physical = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | ForEach-Object { $_.InterfaceGuid })
 function Get-ByHand($id, $tree) {
   $k = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$tree\Parameters\Interfaces\$id" -ErrorAction SilentlyContinue
-  if ($k.NameServer) { [string]$k.NameServer } else { [string]$k.ProfileNameServer }
+  if ($k.NameServer) { @{ servers = [string]$k.NameServer; perNetwork = $false } }
+  else { @{ servers = [string]$k.ProfileNameServer; perNetwork = [bool]$k.ProfileNameServer } }
 }
 Out-Ascii @($found | ForEach-Object {
   $p = $_.GetIPProperties()
+  $four = Get-ByHand $_.Id 'Tcpip'
+  $six = Get-ByHand $_.Id 'Tcpip6'
   [pscustomobject]@{
     id = $_.Id
     name = $_.Name
@@ -106,8 +112,10 @@ Out-Ascii @($found | ForEach-Object {
     kind = [int]$_.NetworkInterfaceType
     physical = $physical -contains $_.Id
     ipv6 = $_.Supports('IPv6')
-    ipv4ByHand = [string](Get-ByHand $_.Id 'Tcpip')
-    ipv6ByHand = [string](Get-ByHand $_.Id 'Tcpip6')
+    ipv4ByHand = $four.servers
+    ipv6ByHand = $six.servers
+    ipv4PerNetwork = $four.perNetwork
+    ipv6PerNetwork = $six.perNetwork
     used = [string]($p.DnsAddresses -join ',')
   }
 })"#;
@@ -184,6 +192,9 @@ struct Printed {
     ipv6: bool,
     ipv4_by_hand: String,
     ipv6_by_hand: String,
+    /// Whether those set by hand are for the network in use only.
+    ipv4_per_network: bool,
+    ipv6_per_network: bool,
     used: String,
 }
 
@@ -215,8 +226,11 @@ fn parse(output: &str) -> Option<Option<Connection>> {
     let chosen = printed.into_iter().min_by_key(Printed::distance);
     Some(chosen.map(|found| {
         let used: Vec<IpAddr> = found.used.split(',').filter_map(address).collect();
-        let (mut servers, mut network) = (Vec::new(), Vec::new());
-        for (by_hand, v6) in [(&found.ipv4_by_hand, false), (&found.ipv6_by_hand, true)] {
+        let (mut servers, mut per_network, mut network) = (Vec::new(), Vec::new(), Vec::new());
+        for (by_hand, for_network, v6) in [
+            (&found.ipv4_by_hand, found.ipv4_per_network, false),
+            (&found.ipv6_by_hand, found.ipv6_per_network, true),
+        ] {
             let asked = used.iter().filter(|ip| ip.is_ipv6() == v6).copied();
             let set: Vec<IpAddr> = by_hand
                 .split([',', ' '])
@@ -229,7 +243,11 @@ fn parse(output: &str) -> Option<Option<Connection>> {
             }
             // What Windows asks counts. A connection that isn't up asks none.
             let asked: Vec<IpAddr> = asked.collect();
-            servers.extend(if asked.is_empty() { set } else { asked });
+            let set = if asked.is_empty() { set } else { asked };
+            if for_network {
+                per_network.extend(set.iter().copied());
+            }
+            servers.extend(set);
         }
         if servers.is_empty() {
             // All come from the network; there is nothing they are next to.
@@ -242,6 +260,7 @@ fn parse(output: &str) -> Option<Option<Connection>> {
             index: found.index,
             ipv6: found.ipv6,
             servers: text(servers),
+            per_network: text(per_network),
             network: text(network),
         }
     }))
@@ -268,7 +287,7 @@ mod tests {
 
     fn printed(four: &str, six: &str, used: &str) -> Connection {
         let text = format!(
-            r#"[{{"id":"{{A-1}}","name":"Kablosuz A\u011f","index":12,"kind":71,"physical":true,"ipv6":true,"ipv4ByHand":"{four}","ipv6ByHand":"{six}","used":"{used}"}}]"#
+            r#"[{{"id":"{{A-1}}","name":"Kablosuz A\u011f","index":12,"kind":71,"physical":true,"ipv6":true,"ipv4ByHand":"{four}","ipv6ByHand":"{six}","ipv4PerNetwork":false,"ipv6PerNetwork":false,"used":"{used}"}}]"#
         );
         parse(&format!("{text}\r\n")).unwrap().unwrap()
     }
@@ -300,6 +319,15 @@ mod tests {
     }
 
     #[test]
+    fn servers_set_for_one_network_are_told_apart() {
+        let text = r#"[{"id":"{A-1}","name":"Wi-Fi","index":12,"kind":71,"physical":true,"ipv6":true,"ipv4ByHand":"192.168.1.2","ipv6ByHand":"2620:fe::fe","ipv4PerNetwork":true,"ipv6PerNetwork":false,"used":"192.168.1.2,2620:fe::fe"}]"#;
+        let found = parse(text).unwrap().unwrap();
+        assert_eq!(found.servers, ["192.168.1.2", "2620:fe::fe"]);
+        assert_eq!(found.per_network, ["192.168.1.2"]);
+        assert!(printed("1.1.1.1", "", "1.1.1.1").per_network.is_empty());
+    }
+
+    #[test]
     fn servers_of_the_network_alone_are_automatic() {
         let found = printed("", "", "192.168.1.1,fe80::1%12");
         assert!(found.servers.is_empty() && found.network.is_empty());
@@ -315,7 +343,7 @@ mod tests {
                 .iter()
                 .map(|(name, kind, physical)| {
                     format!(
-                        r#"{{"id":"{name}","name":"{name}","index":1,"kind":{kind},"physical":{physical},"ipv6":true,"ipv4ByHand":"","ipv6ByHand":"","used":""}}"#
+                        r#"{{"id":"{name}","name":"{name}","index":1,"kind":{kind},"physical":{physical},"ipv6":true,"ipv4ByHand":"","ipv6ByHand":"","ipv4PerNetwork":false,"ipv6PerNetwork":false,"used":""}}"#
                     )
                 })
                 .collect();
