@@ -25,7 +25,7 @@ cd apps/desktop && npx tauri dev
 
 - **pre-commit:** looks for secrets, conflict markers, debug leftovers, whitespace errors, clashing file names, files over 5 MB, a lock file that doesn't fit, a made-up author's address, and a branch name of another form. It also checks the writing style of the lines a commit adds to Markdown and text files. Then it formats the staged Rust files with rustfmt, and checks the TypeScript when a UI file is staged.
 - **commit-msg:** checks the message.
-- **pre-push:** stops a push that rewrites `main`, looks for merges, unfinished or unsigned commits, and refused messages, checks a version tag, then runs the checks of what changed: `npm run check:ui` when the app or a crate changed, `npm run check:rust` when Rust code changed, and neither for documentation alone. What passed for a commit doesn't run again for it.
+- **pre-push:** stops a push that rewrites `main`, looks once more for secrets, conflict markers, and made-up authors' addresses, checks the names of new branches, looks for merges, unfinished or unsigned commits, and refused messages, checks a version tag, then runs the checks of what changed: `npm run check:ui` when the app or a crate changed, `npm run check:rust` when Rust code changed, and neither for documentation alone. What passed for a commit doesn't run again for it.
 
 `.solo/pre-commit` and `.solo/pre-push` add the Rust tools to the `PATH` first, for Git clients that don't have them there.
 
