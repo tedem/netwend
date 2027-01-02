@@ -26,7 +26,7 @@ export default defineConfig({
             // Window settings and the content security policy live here, next to the version.
             'apps/desktop/src-tauri/tauri.conf.json',
           ],
-          tests: ['crates/*/tests/**', 'apps/desktop/test/**'],
+          tests: ['crates/*/tests/**', 'apps/desktop/test/**', 'apps/desktop/vitest.config.ts'],
           build: [
             '.gitattributes',
             '.npmrc',
