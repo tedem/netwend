@@ -406,6 +406,10 @@ pub fn command(app: &Path, url: &str, hidden: bool) -> Launch {
 /// Prints each running process on Windows: its id, then its command line.
 const RUNNING: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }";
 
+/// Prints the id of each process on Windows that shows a window.
+const WITH_WINDOW: &str =
+    "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.Id }";
+
 /// A running process: its id, and its command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Process {
@@ -667,11 +671,19 @@ pub fn restart(
     })
 }
 
+/// What is reported when an app stays open.
+const NOT_QUIT: &str = "it didn't quit";
+
 /// How long an app gets to quit before it is reported as still open.
 const QUIT_WAIT: Duration = Duration::from_secs(15);
 
+/// How long an app on Windows gets before Netwend looks whether it may be
+/// ended without asking.
+const ASKED_WAIT: Duration = Duration::from_secs(5);
+
 /// Asks the app at `app` to quit, as its Quit command would, and waits
-/// until it has.
+/// until it has. On Windows, asking closes the window, and some apps, such
+/// as Discord, go on running without one: Those are then ended.
 fn quit(app: &Path) -> Result<(), String> {
     let status = if cfg!(target_os = "macos") {
         let name = app.file_stem().unwrap_or_default().to_string_lossy();
@@ -700,8 +712,65 @@ fn quit(app: &Path) -> Result<(), String> {
     status.map_err(|error| error.to_string())?;
     let started = Instant::now();
     while running(app) {
+        if cfg!(windows) && started.elapsed() > ASKED_WAIT && may_be_ended(app, shows_window(app)) {
+            return end(app);
+        }
         if started.elapsed() > QUIT_WAIT {
-            return Err("it didn't quit".into());
+            return Err(NOT_QUIT.into());
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    Ok(())
+}
+
+/// Whether the app at `app` on Windows still shows a window.
+fn shows_window(app: &Path) -> bool {
+    let listed = printed(&mut process::powershell(WITH_WINDOW));
+    any_listed(&listed, &processes(app))
+}
+
+/// Whether one of `processes` is among the ids `listed`, one on each line.
+/// An empty list is one that couldn't be read, since something always shows
+/// a window: It counts as a yes, so that no app is ended by mistake.
+fn any_listed(listed: &str, processes: &[Process]) -> bool {
+    let ids: Vec<&str> = listed.split_whitespace().collect();
+    ids.is_empty()
+        || processes
+            .iter()
+            .any(|process| ids.contains(&process.id.as_str()))
+}
+
+/// Whether the app at `app`, asked to quit and still running, may be ended
+/// without asking. An app that shows a window may be waiting for an answer
+/// about unsaved work, so it's left alone. Discord has no such work.
+fn may_be_ended(app: &Path, shows_window: bool) -> bool {
+    let discord = app
+        .file_stem()
+        .is_some_and(|name| name.to_string_lossy().to_lowercase().starts_with("discord"));
+    discord || !shows_window
+}
+
+/// How long an ended app gets to be gone.
+const END_WAIT: Duration = Duration::from_secs(5);
+
+/// Ends the app at `app` on Windows without asking it, and waits until it
+/// has gone.
+fn end(app: &Path) -> Result<(), String> {
+    let ids: Vec<String> = processes(app)
+        .into_iter()
+        .flat_map(|process| ["/PID".to_owned(), process.id])
+        .collect();
+    if !ids.is_empty() {
+        process::command(process::system_tool("taskkill.exe"))
+            .arg("/F")
+            .args(ids)
+            .status()
+            .map_err(|error| error.to_string())?;
+    }
+    let started = Instant::now();
+    while running(app) {
+        if started.elapsed() > END_WAIT {
+            return Err(NOT_QUIT.into());
         }
         thread::sleep(Duration::from_millis(250));
     }
@@ -777,9 +846,7 @@ fn follow_handover(app: PathBuf, url: String, hidden: bool) {
                 continue;
             };
             if !carry_flag(&own, &url) && listens(&url) {
-                let _ = quit(&copy)
-                    .or_else(|error| end(&copy).ok_or(error))
-                    .and_then(|()| spawn(&command(&copy, &url, hidden)));
+                let _ = quit(&copy).and_then(|()| spawn(&command(&copy, &url, hidden)));
             }
             return;
         }
@@ -798,27 +865,6 @@ fn handed_over(app: &Path) -> Option<(PathBuf, Vec<Process>)> {
     let inside = format!("{}/Contents/MacOS/", copy.display());
     let own = processes_where(|program| program.starts_with(&inside));
     Some((copy, own))
-}
-
-/// Ends the app at `app` on Windows without asking it, and says whether it
-/// has gone. Closing its window may only hide it, and until it has gone, it
-/// connects outside the route. Only for a copy that has just started by
-/// itself, with nothing in it to lose.
-fn end(app: &Path) -> Option<()> {
-    if !cfg!(windows) {
-        return None;
-    }
-    let ids: Vec<String> = processes(app)
-        .into_iter()
-        .flat_map(|process| ["/PID".to_owned(), process.id])
-        .collect();
-    if !ids.is_empty() {
-        let _ = process::command(process::system_tool("taskkill.exe"))
-            .arg("/F")
-            .args(ids)
-            .status();
-    }
-    (!running(app)).then_some(())
 }
 
 /// Whether the proxy at `url` still takes connections.
@@ -1314,6 +1360,33 @@ mod tests {
         // An app that Squirrel didn't install has no other versions.
         let tool = local.path().join("Tools/tool.exe");
         assert_eq!(other_version(&tool, &after), None);
+    }
+
+    #[test]
+    fn an_app_that_stays_without_a_window_may_be_ended() {
+        let discord = Path::new("/Apps/Discord/app-1.0.9275/Discord.exe");
+        let browser = Path::new("/Apps/Chrome/chrome.exe");
+        // Discord keeps running in the tray, and has nothing unsaved.
+        assert!(may_be_ended(discord, false));
+        assert!(may_be_ended(discord, true));
+        // Any other app may be asking about unsaved work in its window.
+        assert!(may_be_ended(browser, false));
+        assert!(!may_be_ended(browser, true));
+    }
+
+    #[test]
+    fn a_window_is_looked_for_by_the_ids_of_the_app() {
+        let app = |ids: &[&str]| -> Vec<Process> {
+            let process = |id: &&str| Process {
+                id: (*id).to_owned(),
+                command: String::new(),
+            };
+            ids.iter().map(process).collect()
+        };
+        assert!(any_listed("412\r\n16220\r\n", &app(&["9", "16220"])));
+        assert!(!any_listed("412\r\n162200\r\n", &app(&["9", "16220"])));
+        // A list that couldn't be read doesn't say that there is no window.
+        assert!(any_listed("", &app(&["16220"])));
     }
 
     #[test]
