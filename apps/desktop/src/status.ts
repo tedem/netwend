@@ -9,7 +9,7 @@ export type Phase = "connected" | "connecting" | "idle" | "error" | "checking";
 
 export interface Status {
   phase: Phase;
-  /** One or two words: "Connected", "Not connected". */
+  /** A few words: "Connected", "Netwend is off". */
   title: string;
   /** What connects and how, such as "No tunnel, whole computer"; null while nothing does. */
   route: string | null;
@@ -100,7 +100,7 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
   if (profile) return { route, phase: "connected", title: t("Connected"), detail: meaning(profile) };
   // The settings of a route that is gone: What follows them can't connect.
   if (snapshot.leftOver) return { route, phase: "error", title: t("Netwend is off"), detail: t("Some of its settings are still in place, so browsers and apps may not connect.") };
-  return { route, phase: "idle", title: t("Not connected"), detail: t("Every app connects directly.") };
+  return { route, phase: "idle", title: t("Netwend is off"), detail: t("Your internet works as usual.") };
 }
 
 /** The status as the menu bar icon says it, after "Netwend: ". */

@@ -207,7 +207,7 @@ export function Connection({
         <div className="mt-9 short:mt-6" role="status">
           <h2 className="text-[2.5rem] leading-[1.1] font-semibold tracking-[-0.01em]">{status.title}</h2>
           <p className="mx-auto mt-2 max-w-[56ch] text-[1.0625rem] leading-6 text-fg-3">
-            {status.phase === "idle" ? t("Press the button to connect") : status.phase === "connected" && live?.method !== "tor" ? t("Press the button to disconnect") : status.detail}
+            {status.phase === "idle" ? t("Your internet works as usual. Press the button to connect.") : status.phase === "connected" && live?.method !== "tor" ? t("Press the button to disconnect") : status.detail}
           </p>
         </div>
 

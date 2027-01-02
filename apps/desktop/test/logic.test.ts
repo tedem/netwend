@@ -100,7 +100,7 @@ describe("status", () => {
 
   it("is off with nothing running and the internet answering", () => {
     const off = status(snapshot(), check(true), null);
-    expect(off).toMatchObject({ phase: "idle", title: "Not connected", route: null });
+    expect(off).toMatchObject({ phase: "idle", title: "Netwend is off", route: null });
     expect(trayText(off)).toBe("Netwend is off");
   });
 
