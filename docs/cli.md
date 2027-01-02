@@ -16,7 +16,7 @@ netwend diagnose latency [HOST] [--port N] [-n COUNT] [--json]
 netwend diagnose lookup [HOST] [--json]
 netwend diagnose strategies HOST [-n COUNT] [--tls12] [--json]
 netwend diagnose resolvers | network | public | mtu | ports | route | load
-netwend dns                      # DNS servers and encrypted DNS, macOS only
+netwend dns                      # DNS servers; encrypted DNS on macOS only
 netwend flush                    # clears the DNS cache
 ```
 

@@ -515,7 +515,7 @@ fn open_cookie_page(backend: State<'_, Backend>, path: String) -> Result<(), Com
 
 #[tauri::command]
 fn dns_presets() -> Vec<netwend_core::dns_settings::Preset> {
-    netwend_core::dns_settings::PRESETS.to_vec()
+    netwend_core::dns_settings::presets()
 }
 
 /// Asks this computer's resolver and the public ones directly, in parallel.

@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 use netwend_core::cache::{Cache, Flusher};
 use netwend_core::diag::{self, DnsReport, LatencyOptions, LatencyReport};
 use netwend_core::dns::{self, ResolverReport};
-use netwend_core::dns_settings::{DnsSettings, DnsState, PRESETS};
+use netwend_core::dns_settings::{self, DnsSettings, DnsState};
 use netwend_core::encrypted_dns::{self, EncryptedDns};
 use netwend_core::loaded;
 use netwend_core::netinfo;
@@ -74,7 +74,7 @@ enum Command {
         #[arg(long, conflicts_with_all = ["dns", "neighbors"])]
         all: bool,
     },
-    /// Show, change or restore this computer's DNS servers (macOS)
+    /// Show, change, or restore this computer's DNS servers
     Dns {
         #[command(subcommand)]
         command: Option<DnsCommand>,
@@ -886,7 +886,10 @@ fn dns_targets(words: &[String]) -> Result<Vec<std::net::IpAddr>> {
         if word == "automatic" {
             return Ok(Vec::new());
         }
-        if let Some(preset) = PRESETS.iter().find(|preset| preset.id == word) {
+        if let Some(preset) = dns_settings::presets()
+            .into_iter()
+            .find(|preset| preset.id == word)
+        {
             return Ok(preset
                 .servers
                 .iter()
@@ -908,7 +911,7 @@ fn dns_targets(words: &[String]) -> Result<Vec<std::net::IpAddr>> {
 
 fn print_dns_state(state: &DnsState) {
     if !state.supported {
-        println!("Changing DNS servers is only supported on macOS so far.");
+        println!("Changing DNS servers is only supported on macOS and Windows so far.");
         return;
     }
     let service = state.service.as_deref().unwrap_or("unknown");
@@ -916,6 +919,12 @@ fn print_dns_state(state: &DnsState) {
         println!("{service}: DNS servers come from the network");
     } else {
         println!("{service}: {}", state.servers.join(", "));
+    }
+    if !state.network.is_empty() {
+        println!(
+            "Also asked, from the network: {}. To replace them too, set IPv6 servers as well as IPv4 ones",
+            state.network.join(", ")
+        );
     }
     if let Some(saved) = &state.saved {
         let before = if saved.servers.is_empty() {

@@ -231,7 +231,8 @@ export interface ResolverReport {
 export interface DnsPreset {
   id: string;
   name: string;
-  servers: [string, string];
+  /** On Windows the IPv6 ones too, after the IPv4 ones. */
+  servers: string[];
   note: string;
 }
 
@@ -261,6 +262,10 @@ export interface DnsState {
   service: string | null;
   /** Set by hand; empty when they come from the network. */
   servers: string[];
+  /** Servers of the network that Windows asks next to those set by hand: It keeps the IPv4 and IPv6 ones apart. */
+  network?: string[];
+  /** The connection has no IPv6, so it takes IPv4 servers only. */
+  ipv4Only?: boolean;
   /** What Restore puts back, while a change of Netwend's is in place. */
   saved: SavedDns | null;
   /** Set when the record of the servers from before couldn't be read, in a sentence for the user. */

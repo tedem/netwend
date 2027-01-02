@@ -2,7 +2,7 @@
 
 import { dateTime, ms } from "./format";
 import { fromBackend, t } from "./i18n";
-import type { DnsAnswer, DnsPreset, ResolverReport } from "./types";
+import type { DnsAnswer, DnsPreset, DnsState, ResolverReport } from "./types";
 
 /** WARP answers this computer's lookups from 127.0.2.2 and 127.0.2.3. */
 const isWarp = (address: string) => address.startsWith("127.0.2.");
@@ -35,6 +35,12 @@ export function publicMedian(reports: ResolverReport[] | null, address: string):
 }
 
 export const sameServers = (a: string[], b: string[]) => a.length === b.length && a.every((server, index) => server === b[index]);
+
+/** Whether `servers` are the ones set, apart from IPv6 ones on a connection that has no IPv6. */
+export function inUse(servers: string[], state: Pick<DnsState, "servers" | "ipv4Only">): boolean {
+  const possible = state.ipv4Only ? servers.filter((server) => !server.includes(":")) : servers;
+  return sameServers(possible, state.servers);
+}
 
 export type ServerChoice = { kind: "automatic" } | { kind: "preset"; preset: DnsPreset } | { kind: "custom"; text: string };
 

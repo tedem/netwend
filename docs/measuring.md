@@ -85,10 +85,11 @@ the DNS comparison are on **Monitor** and **DNS**, and the rest is on **Tests**.
 The results of the monitor, the route, the DNS comparison, and the load test
 can be copied as text with **Copy report**.
 
-## Changing DNS servers (macOS)
+## Changing DNS servers
 
-The **DNS** screen, or `netwend dns`, sets the DNS servers of the network service
-the default route uses (such as Wi-Fi). Netwend changes them only when you ask.
+The **DNS** screen, or `netwend dns`, sets the DNS servers of the network
+connection the default route uses (such as Wi-Fi), on macOS and Windows.
+Netwend changes them only when you ask.
 
 ```sh
 netwend dns                      # what is in use, and what Restore puts back
@@ -96,12 +97,18 @@ netwend dns set cloudflare       # or google, quad9, adguard, automatic, or addr
 netwend dns restore              # put back what was there before the first change
 ```
 
-Before its first change Netwend writes what the service had to
+Before its first change Netwend writes what the connection had to
 `dns-restore.json` in its data folder, so **Restore** works after a restart and
 from either the app or the CLI. macOS asks for an administrator password when
-needed. While WARP is connected, it answers DNS itself, so a change takes
-effect once WARP is off. A different DNS server only helps against filtering
-done through DNS.
+needed, and Windows asks for permission. While WARP is connected, it answers
+DNS itself, so a change takes effect once WARP is off. A different DNS server
+only helps against filtering done through DNS.
+
+Windows keeps the servers for IPv4 and IPv6 apart. When only the IPv4 ones are
+changed, it can still ask your router over IPv6, and a name filtered there stays
+filtered. Cloudflare, Google, Quad9, and AdGuard therefore replace both, and the
+screen says when a server of your network is still asked. Netwend doesn't turn
+on encryption for these servers: Use Windows's own settings for that.
 
 ## Clearing network caches
 

@@ -7,8 +7,10 @@
 //! restart or from the CLI. Changing them needs an administrator; when
 //! `networksetup` alone is refused, macOS's own password dialog asks.
 //!
-//! Only macOS is supported so far; on Windows the servers are changed in
-//! Settings.
+//! On Windows they belong to a network connection such as Ethernet, for IPv4
+//! and IPv6 apart, and Windows asks for an administrator ([`dns_windows`]).
+//!
+//! [`dns_windows`]: crate::dns_windows
 
 use std::fs;
 use std::net::IpAddr;
@@ -17,6 +19,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::admin::{self, AdminError};
+use crate::dns_windows::{self, Connection, Connections};
 use crate::files::{self, Lock};
 use crate::netservice::{self, Tools};
 use crate::{Error, Result};
@@ -25,48 +28,73 @@ pub use crate::netservice::service_for_device;
 
 const RESTORE_FILE: &str = "dns-restore.json";
 
-/// A public resolver with its two addresses, offered as a one-click choice.
-#[derive(Debug, Clone, Copy, Serialize)]
+/// A public resolver with its addresses, offered as a one-click choice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preset {
     pub id: &'static str,
     pub name: &'static str,
-    pub servers: [&'static str; 2],
+    /// On Windows the IPv6 ones too: It would otherwise go on asking the
+    /// network's own over IPv6.
+    pub servers: Vec<&'static str>,
     pub note: &'static str,
 }
 
-pub const PRESETS: [Preset; 4] = [
-    Preset {
-        id: "cloudflare",
-        name: "Cloudflare",
-        servers: ["1.1.1.1", "1.0.0.1"],
-        note: "Fast, logs kept for 24 hours",
-    },
-    Preset {
-        id: "google",
-        name: "Google",
-        servers: ["8.8.8.8", "8.8.4.4"],
-        note: "Widely used",
-    },
-    Preset {
-        id: "quad9",
-        name: "Quad9",
-        servers: ["9.9.9.9", "149.112.112.112"],
-        note: "Blocks known malicious domains",
-    },
-    Preset {
-        id: "adguard",
-        name: "AdGuard",
-        servers: ["94.140.14.14", "94.140.15.15"],
-        note: "Blocks ads and trackers",
-    },
-];
+/// The public resolvers to choose from on this system.
+pub fn presets() -> Vec<Preset> {
+    presets_with(cfg!(windows))
+}
+
+fn presets_with(ipv6: bool) -> Vec<Preset> {
+    let preset = |id, name, ipv4: [&'static str; 2], six: [&'static str; 2], note| Preset {
+        id,
+        name,
+        servers: ipv4
+            .into_iter()
+            .chain(six.into_iter().filter(|_| ipv6))
+            .collect(),
+        note,
+    };
+    vec![
+        preset(
+            "cloudflare",
+            "Cloudflare",
+            ["1.1.1.1", "1.0.0.1"],
+            ["2606:4700:4700::1111", "2606:4700:4700::1001"],
+            "Fast, logs kept for 24 hours",
+        ),
+        preset(
+            "google",
+            "Google",
+            ["8.8.8.8", "8.8.4.4"],
+            ["2001:4860:4860::8888", "2001:4860:4860::8844"],
+            "Widely used",
+        ),
+        preset(
+            "quad9",
+            "Quad9",
+            ["9.9.9.9", "149.112.112.112"],
+            ["2620:fe::fe", "2620:fe::9"],
+            "Blocks known malicious domains",
+        ),
+        preset(
+            "adguard",
+            "AdGuard",
+            ["94.140.14.14", "94.140.15.15"],
+            ["2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"],
+            "Blocks ads and trackers",
+        ),
+    ]
+}
 
 /// What a network service had before Netwend first changed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedDns {
     pub service: String,
+    /// On Windows, the connection's id, which stays when its name changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
     /// Empty means the servers came from the network (DHCP).
     pub servers: Vec<String>,
 }
@@ -79,6 +107,13 @@ pub struct DnsState {
     pub service: Option<String>,
     /// Servers set by hand on that service; empty when they come from the network.
     pub servers: Vec<String>,
+    /// Servers of the network that Windows asks next to those set by hand:
+    /// It keeps the IPv4 and IPv6 ones apart.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub network: Vec<String>,
+    /// The connection has no IPv6, so it takes IPv4 servers only.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ipv4_only: bool,
     /// What "Restore" puts back, while a change of Netwend's is in place.
     pub saved: Option<SavedDns>,
     /// What the user should hear about this call: that Netwend's record of
@@ -87,7 +122,33 @@ pub struct DnsState {
     pub warning: Option<String>,
 }
 
+/// A network service and its servers, whatever the system.
+struct Active {
+    service: String,
+    interface: Option<String>,
+    servers: Vec<String>,
+    network: Vec<String>,
+    ipv4_only: bool,
+}
+
+impl From<Connection> for Active {
+    fn from(found: Connection) -> Self {
+        Active {
+            service: found.name,
+            interface: Some(found.id),
+            servers: found.servers,
+            network: found.network,
+            ipv4_only: !found.ipv6,
+        }
+    }
+}
+
+/// How often a change on Windows is looked for before it counts as refused.
+const WINDOWS_LOOKS: usize = 4;
+
 pub struct DnsSettings {
+    /// Set on Windows, where it takes the place of `tools`.
+    windows: Option<Box<dyn Connections>>,
     tools: Tools,
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
@@ -99,6 +160,7 @@ pub struct DnsSettings {
 impl DnsSettings {
     pub fn new(data_dir: &Path) -> Self {
         DnsSettings {
+            windows: cfg!(windows).then(|| Box::new(dns_windows::System) as Box<dyn Connections>),
             tools: Tools::system(),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
             restore_path: data_dir.join(RESTORE_FILE),
@@ -109,6 +171,7 @@ impl DnsSettings {
     /// Uses other programs in place of the system's, for tests.
     pub fn with_tools(networksetup: PathBuf, route: PathBuf, data_dir: &Path) -> Self {
         DnsSettings {
+            windows: None,
             tools: Tools::stand_ins(networksetup, route),
             osascript: None,
             restore_path: data_dir.join(RESTORE_FILE),
@@ -117,7 +180,7 @@ impl DnsSettings {
     }
 
     pub fn supported() -> bool {
-        cfg!(target_os = "macos")
+        cfg!(any(target_os = "macos", windows))
     }
 
     pub fn saved(&self) -> Option<SavedDns> {
@@ -137,16 +200,19 @@ impl DnsSettings {
                 supported: false,
                 service: None,
                 servers: Vec::new(),
+                network: Vec::new(),
+                ipv4_only: false,
                 saved: None,
                 warning: None,
             });
         }
-        let service = self.active_service()?;
-        let servers = self.servers_of(&service)?;
+        let active = self.active()?;
         Ok(DnsState {
             supported: true,
-            service: Some(service),
-            servers,
+            service: Some(active.service),
+            servers: active.servers,
+            network: active.network,
+            ipv4_only: active.ipv4_only,
             saved: self.saved(),
             warning: None,
         })
@@ -186,7 +252,8 @@ impl DnsSettings {
         // From reading the record to writing it nothing else may change
         // it: The CLI and the app share it.
         let _lock = self.lock()?;
-        let service = self.active_service()?;
+        let active = self.active()?;
+        let wanted = wanted(servers, &active)?;
         // A record that can't be read says nothing about what was there.
         // It is kept aside, and the servers in place now are the ones this
         // change records.
@@ -194,7 +261,7 @@ impl DnsSettings {
         // A change made on another network is put back first: The record
         // holds one service, and the screen shows the active one.
         if let Some(saved) = self.saved()
-            && saved.service != service
+            && !is_for(&saved, &active)
         {
             self.put_back(&saved)?;
             self.remove_saved()?;
@@ -202,15 +269,17 @@ impl DnsSettings {
         let recorded_now = self.saved().is_none();
         if recorded_now {
             let before = SavedDns {
-                service: service.clone(),
-                servers: self.servers_of(&service)?,
+                service: active.service.clone(),
+                interface: active.interface.clone(),
+                servers: active.servers.clone(),
             };
             self.write_saved(&before)?;
         }
-        let wanted: Vec<String> = servers.iter().map(IpAddr::to_string).collect();
-        if let Err(error) = self.apply(&service, &wanted) {
-            // Nothing changed, so there is nothing to undo.
-            if recorded_now {
+        let target = (active.service.as_str(), active.interface.as_deref());
+        if let Err(error) = self.apply(target, &wanted) {
+            // Nothing changed, so there is nothing to undo. On Windows a
+            // change can fail halfway, and then the record is still needed.
+            if recorded_now && self.active().is_ok_and(|now| now.servers == active.servers) {
                 let _ = fs::remove_file(&self.restore_path);
             }
             return Err(error);
@@ -243,10 +312,19 @@ impl DnsSettings {
     /// Gives the recorded service its servers back. A service that is gone,
     /// such as an adapter taken out, has nothing left to put back.
     fn put_back(&self, saved: &SavedDns) -> Result<()> {
-        if !self.tools.has_service(&saved.service) {
+        let there = match &self.windows {
+            // A record without an id isn't one from Windows.
+            Some(windows) => match &saved.interface {
+                Some(id) => windows.read(Some(id)).map_err(Error::Adapter)?.is_some(),
+                None => false,
+            },
+            None => self.tools.has_service(&saved.service),
+        };
+        if !there {
             return Ok(());
         }
-        self.apply(&saved.service, &saved.servers)
+        let target = (saved.service.as_str(), saved.interface.as_deref());
+        self.apply(target, &saved.servers)
     }
 
     fn remove_saved(&self) -> Result<()> {
@@ -261,7 +339,7 @@ impl DnsSettings {
             Ok(())
         } else {
             Err(Error::Unsupported(
-                "changing DNS servers is only supported on macOS so far".into(),
+                "changing DNS servers is only supported on macOS and Windows so far".into(),
             ))
         }
     }
@@ -275,7 +353,10 @@ impl DnsSettings {
 
     /// Sets `servers` on `service` and reads them back. When that didn't
     /// take, asks for an administrator and tries once more.
-    fn apply(&self, service: &str, servers: &[String]) -> Result<()> {
+    fn apply(&self, (service, interface): (&str, Option<&str>), servers: &[String]) -> Result<()> {
+        if let Some(windows) = &self.windows {
+            return apply_on_windows(windows.as_ref(), service, interface, servers);
+        }
         let mut args = vec!["-setdnsservers".to_owned(), service.to_owned()];
         if servers.is_empty() {
             args.push("Empty".to_owned());
@@ -287,26 +368,17 @@ impl DnsSettings {
             return Ok(());
         }
         let Some(osascript) = &self.osascript else {
-            return Err(Error::Adapter(format!(
-                "the DNS servers of {service} didn't change"
-            )));
+            return Err(unchanged(service));
         };
         let line: Vec<String> = std::iter::once(self.tools.networksetup.display().to_string())
             .chain(args.iter().cloned())
             .collect();
         let prompt = format!("Netwend wants to change the DNS servers of {service}.");
-        admin::run_as_admin(osascript, &admin::shell_line(&[line]), &prompt).map_err(|error| {
-            Error::Adapter(match error {
-                AdminError::Canceled => "Canceled; nothing was changed".into(),
-                AdminError::Failed(why) => format!("changing DNS failed: {why}"),
-            })
-        })?;
+        admin::run_as_admin(osascript, &admin::shell_line(&[line]), &prompt).map_err(refused)?;
         if self.servers_of(service)? == servers {
             Ok(())
         } else {
-            Err(Error::Adapter(format!(
-                "the DNS servers of {service} didn't change"
-            )))
+            Err(unchanged(service))
         }
     }
 
@@ -325,9 +397,89 @@ impl DnsSettings {
     }
 
     /// The service this computer reaches the internet through.
-    fn active_service(&self) -> Result<String> {
-        self.tools.active_service().map_err(Error::Adapter)
+    fn active(&self) -> Result<Active> {
+        if let Some(windows) = &self.windows {
+            return match windows.read(None).map_err(Error::Adapter)? {
+                Some(found) => Ok(found.into()),
+                None => Err(Error::Adapter(
+                    "no network connection reaches the internet".into(),
+                )),
+            };
+        }
+        let service = self.tools.active_service().map_err(Error::Adapter)?;
+        Ok(Active {
+            servers: self.servers_of(&service)?,
+            service,
+            interface: None,
+            network: Vec::new(),
+            ipv4_only: false,
+        })
     }
+}
+
+/// Whether the record is about this service.
+fn is_for(saved: &SavedDns, active: &Active) -> bool {
+    match &active.interface {
+        Some(_) => saved.interface == active.interface,
+        None => saved.service == active.service,
+    }
+}
+
+/// The servers to set, as they read back afterward: on Windows the IPv4
+/// ones first, and without the IPv6 ones where the connection has no IPv6.
+fn wanted(servers: &[IpAddr], active: &Active) -> Result<Vec<String>> {
+    let text = |list: &[IpAddr]| list.iter().map(IpAddr::to_string).collect();
+    if active.interface.is_none() {
+        return Ok(text(servers));
+    }
+    let (mut sorted, six): (Vec<IpAddr>, Vec<IpAddr>) = servers.iter().partition(|ip| ip.is_ipv4());
+    if !active.ipv4_only {
+        sorted.extend(six);
+    } else if sorted.is_empty() && !six.is_empty() {
+        return Err(Error::InvalidConfig(
+            "this connection has no IPv6, so it needs an IPv4 address".into(),
+        ));
+    }
+    Ok(text(&sorted))
+}
+
+/// Sets `servers` on the connection `interface` and reads them back, for a
+/// moment again and again: Windows takes the change over in its own time.
+fn apply_on_windows(
+    windows: &dyn Connections,
+    service: &str,
+    interface: Option<&str>,
+    servers: &[String],
+) -> Result<()> {
+    let read = || windows.read(interface).map_err(Error::Adapter);
+    let found = read()?.ok_or_else(|| unchanged(service))?;
+    // IPv4 alone also matches while the network's IPv6 servers are asked:
+    // Nothing would change, so nobody is asked for permission either.
+    if found.servers == servers {
+        return Ok(());
+    }
+    let addresses: Vec<IpAddr> = servers.iter().filter_map(|ip| ip.parse().ok()).collect();
+    windows.write(found.index, &addresses).map_err(refused)?;
+    for look in 0..WINDOWS_LOOKS {
+        if look > 0 {
+            windows.pause();
+        }
+        if read()?.is_some_and(|now| now.servers == servers) {
+            return Ok(());
+        }
+    }
+    Err(unchanged(service))
+}
+
+fn unchanged(service: &str) -> Error {
+    Error::Adapter(format!("the DNS servers of {service} didn't change"))
+}
+
+fn refused(error: AdminError) -> Error {
+    Error::Adapter(match error {
+        AdminError::Canceled => "Canceled; nothing was changed".into(),
+        AdminError::Failed(why) => format!("changing DNS failed: {why}"),
+    })
 }
 
 fn run(program: &Path, args: &[String]) -> Result<String> {
@@ -412,6 +564,7 @@ esac
             changed.saved,
             Some(SavedDns {
                 service: "Wi-Fi".into(),
+                interface: None,
                 servers: vec!["192.168.1.1".into()],
             })
         );
@@ -446,6 +599,7 @@ esac
             changed.saved,
             Some(SavedDns {
                 service: "Ethernet".into(),
+                interface: None,
                 servers: Vec::new(),
             })
         );
@@ -539,6 +693,170 @@ esac
     fn restore_without_a_change_does_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", false);
+        assert_eq!(settings.restore().unwrap().servers, ["192.168.1.1"]);
+    }
+}
+
+#[cfg(test)]
+mod windows_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// Stand-in for the connections of a Windows computer. The first one
+    /// carries the default route.
+    #[derive(Default)]
+    struct Fake {
+        connections: Vec<Connection>,
+        /// How a change goes: as asked when `None`.
+        fails: Option<AdminError>,
+        /// The change fails after the old servers were taken away.
+        halfway: bool,
+        asked: usize,
+    }
+
+    struct Shared(Arc<Mutex<Fake>>);
+
+    impl Connections for Shared {
+        fn read(&self, id: Option<&str>) -> std::result::Result<Option<Connection>, String> {
+            let fake = self.0.lock().unwrap();
+            let mut all = fake.connections.iter();
+            Ok(match id {
+                Some(id) => all.find(|found| found.id == id).cloned(),
+                None => all.next().cloned(),
+            })
+        }
+
+        fn write(&self, index: u32, servers: &[IpAddr]) -> std::result::Result<(), AdminError> {
+            let mut fake = self.0.lock().unwrap();
+            fake.asked += 1;
+            let (fails, halfway) = (fake.fails.clone(), fake.halfway);
+            let mut all = fake.connections.iter_mut();
+            let found = all.find(|found| found.index == index).unwrap();
+            if fails.is_none() || halfway {
+                found.servers.clear();
+            }
+            if let Some(error) = fails {
+                return Err(error);
+            }
+            found.servers = servers.iter().map(IpAddr::to_string).collect();
+            Ok(())
+        }
+
+        fn pause(&self) {}
+    }
+
+    fn connection(name: &str, index: u32, servers: &[&str]) -> Connection {
+        Connection {
+            id: format!("{{{name}}}"),
+            name: name.into(),
+            index,
+            ipv6: true,
+            servers: servers.iter().map(|&ip| ip.into()).collect(),
+            network: Vec::new(),
+        }
+    }
+
+    fn settings(dir: &Path, connections: Vec<Connection>) -> (DnsSettings, Arc<Mutex<Fake>>) {
+        let fake = Arc::new(Mutex::new(Fake {
+            connections,
+            ..Fake::default()
+        }));
+        let settings = DnsSettings {
+            windows: Some(Box::new(Shared(fake.clone()))),
+            ..DnsSettings::with_tools(PathBuf::new(), PathBuf::new(), dir)
+        };
+        (settings, fake)
+    }
+
+    fn ips(list: &[&str]) -> Vec<IpAddr> {
+        list.iter().map(|ip| ip.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn a_choice_on_windows_replaces_ipv6_servers_too() {
+        for preset in presets_with(true) {
+            let servers = ips(&preset.servers);
+            assert_eq!(servers.iter().filter(|ip| ip.is_ipv4()).count(), 2);
+            assert_eq!(servers.iter().filter(|ip| ip.is_ipv6()).count(), 2);
+        }
+        assert!(presets_with(false).iter().all(|p| p.servers.len() == 2));
+    }
+
+    #[test]
+    fn a_change_on_windows_is_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (settings, fake) = settings(dir.path(), vec![connection("Ethernet", 12, &[])]);
+        // The IPv4 ones come first, as they read back.
+        let changed = settings.set(&ips(&["2620:fe::fe", "9.9.9.9"])).unwrap();
+        assert_eq!(changed.servers, ["9.9.9.9", "2620:fe::fe"]);
+        assert_eq!(
+            changed.saved.unwrap().interface.as_deref(),
+            Some("{Ethernet}")
+        );
+        // After a restart it has another number, and a new name.
+        {
+            let mut fake = fake.lock().unwrap();
+            fake.connections[0].index = 7;
+            fake.connections[0].name = "Cable".into();
+        }
+        let restored = settings.restore().unwrap();
+        assert!(restored.servers.is_empty());
+        assert!(!settings.restore_pending());
+    }
+
+    #[test]
+    fn a_connection_without_ipv6_takes_ipv4_servers_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut only = connection("Ethernet", 12, &[]);
+        only.ipv6 = false;
+        let (settings, _) = settings(dir.path(), vec![only]);
+        let changed = settings.set(&ips(&["9.9.9.9", "2620:fe::fe"])).unwrap();
+        assert!(changed.ipv4_only);
+        assert_eq!(changed.servers, ["9.9.9.9"]);
+        assert!(settings.set(&ips(&["2620:fe::fe"])).is_err());
+    }
+
+    #[test]
+    fn a_change_on_another_connection_puts_the_first_one_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let both = vec![
+            connection("Wi-Fi", 3, &["192.168.1.1"]),
+            connection("Ethernet", 12, &[]),
+        ];
+        let (settings, fake) = settings(dir.path(), both);
+        settings.set(&ips(&["9.9.9.9"])).unwrap();
+        fake.lock().unwrap().connections.reverse();
+        let changed = settings.set(&ips(&["8.8.8.8"])).unwrap();
+        assert_eq!(changed.service.as_deref(), Some("Ethernet"));
+        assert_eq!(changed.saved.unwrap().service, "Ethernet");
+        assert_eq!(fake.lock().unwrap().connections[1].servers, ["192.168.1.1"]);
+
+        // The cable adapter is taken out: Nothing is left to put back.
+        fake.lock().unwrap().connections.remove(0);
+        let asked = fake.lock().unwrap().asked;
+        settings.restore().unwrap();
+        assert!(!settings.restore_pending());
+        assert_eq!(fake.lock().unwrap().asked, asked);
+    }
+
+    #[test]
+    fn a_canceled_change_leaves_no_record_and_a_halfway_one_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let ethernet = connection("Ethernet", 12, &["192.168.1.1"]);
+        let (settings, fake) = settings(dir.path(), vec![ethernet]);
+        fake.lock().unwrap().fails = Some(AdminError::Canceled);
+        let error = settings.set(&ips(&["9.9.9.9"])).unwrap_err().to_string();
+        assert!(error.contains("nothing was changed"), "{error}");
+        assert!(!settings.restore_pending());
+
+        {
+            let mut fake = fake.lock().unwrap();
+            fake.fails = Some(AdminError::Failed("no".into()));
+            fake.halfway = true;
+        }
+        assert!(settings.set(&ips(&["9.9.9.9"])).is_err());
+        assert!(settings.restore_pending());
+        fake.lock().unwrap().fails = None;
         assert_eq!(settings.restore().unwrap().servers, ["192.168.1.1"]);
     }
 }

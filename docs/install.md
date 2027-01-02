@@ -66,7 +66,7 @@ A version before 0.5.0 can't do this: Download 0.5.0 or later once by hand.
 | Opening the page where a browser deletes its cookies | Yes | Not yet |
 | Connecting the whole computer: no tunnel, Netwend Tunnel, Tor, or WARP | Yes | Yes |
 | Connecting only chosen apps | Yes | Yes |
-| Changing DNS servers | Yes | Not yet |
+| Changing DNS servers | Yes | Yes |
 | Installing encrypted DNS | Yes, as a profile | Use **Settings -> Network & internet** |
 | Menu bar or notification area icon, open at login | Yes | Yes |
 

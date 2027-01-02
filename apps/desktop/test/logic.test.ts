@@ -14,7 +14,7 @@ import {
   type Choice,
 } from "../src/connection";
 import { nameList } from "../src/describe";
-import { divergent, publicMedian, resolverKey, sameServers, serversOf } from "../src/dns";
+import { divergent, inUse, publicMedian, resolverKey, sameServers, serversOf } from "../src/dns";
 import { bytes, list, ms, num, percent } from "../src/format";
 import { fromBackend, plural, setLanguage, t } from "../src/i18n";
 import { cleanHost, defaultHosts, hostProblem, quality, summarize, type Sample } from "../src/monitor";
@@ -419,6 +419,14 @@ describe("dns", () => {
     expect(sameServers(["1.1.1.1"], ["1.1.1.1"])).toBe(true);
     expect(sameServers(["1.1.1.1"], ["1.0.0.1"])).toBe(false);
     expect(sameServers(["1.1.1.1"], [])).toBe(false);
+  });
+
+  it("leaves IPv6 servers out only where the connection has no IPv6", () => {
+    const both = ["1.1.1.1", "2606:4700:4700::1111"];
+    expect(inUse(both, { servers: ["1.1.1.1"], ipv4Only: true })).toBe(true);
+    // The network's own are still asked over IPv6, so this isn't done yet.
+    expect(inUse(both, { servers: ["1.1.1.1"] })).toBe(false);
+    expect(inUse(both, { servers: both })).toBe(true);
   });
 });
 

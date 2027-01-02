@@ -28,8 +28,8 @@ export const dns: Record<string, string> = {
   "none": "yok",
   "Copy addresses": "Adresleri kopyala",
   "from your network": "ağdan otomatik",
-  "Changing DNS servers is only supported on macOS so far. The comparison below works everywhere.":
-    "DNS sunucularını değiştirmek şimdilik yalnızca macOS'ta destekleniyor. Aşağıdaki karşılaştırma her yerde çalışır.",
+  "Changing DNS servers is only supported on macOS and Windows so far. The comparison below works everywhere.":
+    "DNS sunucularını değiştirmek şimdilik yalnızca macOS ve Windows'ta destekleniyor. Aşağıdaki karşılaştırma her yerde çalışır.",
   "Automatic": "Otomatik",
   "Network's own": "Ağın kendi sunucuları",
   "Custom": "Özel",
@@ -43,7 +43,9 @@ export const dns: Record<string, string> = {
     "WARP açık ve DNS'i kendisi yanıtlıyor; bu sunucular WARP kapatılınca geçerli olur.",
   "Use automatic": "Otomatiği kullan",
   "Use these servers": "Bu sunucuları kullan",
-  "The system may ask for your password.": "Sistem parolanızı isteyebilir.",
+  "Windows keeps IPv4 and IPv6 servers apart, so it also asks {servers} from your network. To replace that too, choose a service above, or enter both IPv4 and IPv6 addresses.":
+    "Windows, IPv4 ve IPv6 sunucularını ayrı tutar, bu yüzden ağınızın verdiği {servers} sunucusuna da soruyor. Onu da değiştirmek için yukarıdan bir hizmet seçin ya da hem IPv4 hem IPv6 adresi girin.",
+  "The system may ask for your permission or password.": "Sistem onayınızı ya da parolanızı isteyebilir.",
   "DNS cache cleared": "DNS önbelleği temizlendi",
   "Names this computer already looked up stay cached.": "Bu bilgisayarın daha önce sorguladığı adlar önbellekte kalır.",
   "Clearing...": "Temizleniyor...",

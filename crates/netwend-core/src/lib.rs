@@ -12,6 +12,7 @@ mod desktop_proxy;
 pub mod diag;
 pub mod dns;
 pub mod dns_settings;
+mod dns_windows;
 pub mod encrypted_dns;
 pub mod engine;
 pub mod error;

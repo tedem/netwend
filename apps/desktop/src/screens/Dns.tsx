@@ -6,7 +6,7 @@ import { errorMessage } from "../api";
 import { Notice } from "../components/Notice";
 import { Disclosure } from "../components/rows";
 import { Button, CopyButton, CopyReport, Mono, inputClass, Lead, Page, radioKeys, SectionLabel, Tooltip } from "../components/ui";
-import { answerText, divergent, dnsText, publicMedian, resolverKey, resolverLabel, sameServers, serversOf, type ServerChoice } from "../dns";
+import { answerText, divergent, dnsText, inUse, publicMedian, resolverKey, resolverLabel, serversOf, type ServerChoice } from "../dns";
 import { clock, ms } from "../format";
 import { fromBackend, t } from "../i18n";
 import { useKept } from "../kept";
@@ -247,7 +247,7 @@ function Servers({
   if (state && !state.supported) {
     return (
       <p className="rounded-lg bg-bg-1 px-3 py-2.5 text-[0.8125rem] text-fg-3">
-        {t("Changing DNS servers is only supported on macOS so far. The comparison below works everywhere.")}
+        {t("Changing DNS servers is only supported on macOS and Windows so far. The comparison below works everywhere.")}
       </p>
     );
   }
@@ -258,12 +258,12 @@ function Servers({
     : current.length === 0
       ? { kind: "automatic" }
       : (() => {
-          const preset = presets.find((candidate) => sameServers([...candidate.servers], current));
+          const preset = presets.find((candidate) => inUse(candidate.servers, state));
           return preset ? { kind: "preset", preset } : { kind: "custom", text: current.join(", ") };
         })();
   const shown = choice ?? currentChoice;
   const wanted = shown ? serversOf(shown) : null;
-  const changed = wanted !== null && !sameServers(wanted, current);
+  const changed = state !== null && wanted !== null && !inUse(wanted, state);
   const key = (item: Choice | null) =>
     item === null ? "" : item.kind === "preset" ? item.preset.id : item.kind;
 
@@ -354,6 +354,18 @@ function Servers({
         />
       )}
 
+      {state?.network && state.network.length > 0 && (
+        <p role="status" className="selectable mt-3 flex gap-2 text-[0.75rem] text-warn">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>
+            {t(
+              "Windows keeps IPv4 and IPv6 servers apart, so it also asks {servers} from your network. To replace that too, choose a service above, or enter both IPv4 and IPv6 addresses.",
+              { servers: state.network.join(", ") },
+            )}
+          </span>
+        </p>
+      )}
+
       {warpOn && (
         <p className="mt-3 flex gap-2 text-[0.75rem] text-fg-3">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -386,7 +398,7 @@ function Servers({
         {(changed || flushed) && (
           <span className="min-w-0 flex-1 text-[0.75rem] text-fg-3">
             {changed ? (
-              t("The system may ask for your password.")
+              t("The system may ask for your permission or password.")
             ) : flushed === "done" ? (
               <span className="text-ok" role="status">{t("DNS cache cleared")}</span>
             ) : flushed ? (

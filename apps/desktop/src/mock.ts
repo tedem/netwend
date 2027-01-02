@@ -277,13 +277,18 @@ export const mockBackend: Backend = {
     }
     return { host, elapsedMs: 18.6, addresses: ["203.0.113.7", "2001:db8::7"], error: null };
   },
-  dnsPresets: async () => [
-    { id: "cloudflare", name: "Cloudflare", servers: ["1.1.1.1", "1.0.0.1"], note: "Fast, logs kept for 24 hours" },
-    { id: "google", name: "Google", servers: ["8.8.8.8", "8.8.4.4"], note: "Widely used" },
-    { id: "quad9", name: "Quad9", servers: ["9.9.9.9", "149.112.112.112"], note: "Blocks known malicious domains" },
-    { id: "adguard", name: "AdGuard", servers: ["94.140.14.14", "94.140.15.15"], note: "Blocks ads and trackers" },
-  ],
-  dnsSettings: async () => ({ ...mockDns }),
+  dnsPresets: async () =>
+    [
+      { id: "cloudflare", name: "Cloudflare", servers: ["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"], note: "Fast, logs kept for 24 hours" },
+      { id: "google", name: "Google", servers: ["8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"], note: "Widely used" },
+      { id: "quad9", name: "Quad9", servers: ["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"], note: "Blocks known malicious domains" },
+      { id: "adguard", name: "AdGuard", servers: ["94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"], note: "Blocks ads and trackers" },
+    ].map((preset) => (localStorage.getItem("netwend-mock-windows-dns") ? preset : { ...preset, servers: preset.servers.slice(0, 2) })),
+  // As on a Windows computer whose IPv4 servers alone were changed.
+  dnsSettings: async () =>
+    localStorage.getItem("netwend-mock-windows-dns")
+      ? { ...mockDns, service: "Ethernet", servers: ["1.1.1.1", "1.0.0.1"], network: ["fe80::1"] }
+      : { ...mockDns },
   setDns: async (servers) => {
     await pause(700);
     mockDns.saved ??= { service: mockDns.service!, servers: [...mockDns.servers] };
