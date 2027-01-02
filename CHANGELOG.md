@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-02
+
+### Added
+
+- On Windows, **DNS** and `netwend dns` now change your DNS servers and put the old ones back, as they do on macOS. Cloudflare, Google, Quad9, and AdGuard replace both the IPv4 and the IPv6 servers. When Windows still asks a server of your network, Netwend says so.
+
+### Fixed
+
+- On Windows, Discord stays connected through Netwend after it updates itself. Until now, the new version started without the connection.
+- On Windows, Netwend can restart Discord when it keeps running in the notification area. Until now, it said that Discord didn't quit. Other apps that stay open without a window are ended in the same way.
+- The message that an app didn't quit is now in Turkish too.
+
 ## [0.7.0] - 2026-12-29
 
 ### Breaking changes
@@ -196,7 +208,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - About: the maker, and whether a newer release is out on GitHub.
 - The `netwend` command line: status, profiles, DNS and encrypted DNS, and network diagnostics.
 
-[Unreleased]: https://github.com/tedem/netwend/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/tedem/netwend/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/tedem/netwend/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/tedem/netwend/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tedem/netwend/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/tedem/netwend/compare/v0.5.1...v0.5.2
