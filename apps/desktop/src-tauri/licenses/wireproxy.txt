@@ -1,5 +1,5 @@
 Netwend connects to WireGuard with wireproxy, https://github.com/windtf/wireproxy,
-built unchanged from release v1.1.3 (commit 31a9a34) by scripts/build-wireproxy.sh.
+built unchanged from commit a4c5269, after release v1.1.3, by scripts/build-wireproxy.sh.
 
 Copyright (c) 2026 Tsz Fung Wong <im@windtfw.com>
 

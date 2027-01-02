@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds wireproxy, which Netwend runs to reach the user's own WireGuard server,
-# from a pinned release, and puts it where Tauri bundles it next to the app:
+# from a pinned commit, and puts it where Tauri bundles it next to the app:
 # apps/desktop/src-tauri/binaries/wireproxy-<target triple>. Only the macOS
 # app carries it so far.
 #
@@ -11,7 +11,9 @@
 set -euo pipefail
 
 REPO=https://github.com/windtf/wireproxy
-COMMIT=31a9a34498267d7fb8aeff05aba79d929b15eb39  # v1.1.3, 2026-07-16
+# After v1.1.3, the latest release, whose SOCKS5 server lets everyone on the
+# local network send UDP through the tunnel.
+COMMIT=a4c5269015608fd202b61c746429ce9c278ae69e  # 2026-09-17
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/apps/desktop/src-tauri/binaries"
