@@ -335,8 +335,8 @@ export interface Backend {
   ping(host: string): Promise<PingReport>;
   /** Opens the page where the router is set up in the default browser. */
   openRouterPage(): Promise<void>;
-  /** The address websites see, as Cloudflare reports it. */
-  publicInfo(): Promise<PublicInfo>;
+  /** The address Cloudflare sees: of this computer's own connection or, with `through`, of what goes through the running route's proxy. */
+  publicInfo(through: boolean): Promise<PublicInfo>;
   /** The largest packet that reaches `host` without being split. */
   pathMtu(host: string): Promise<MtuReport>;
   /** Tries a TCP connection to each port of `host`. */

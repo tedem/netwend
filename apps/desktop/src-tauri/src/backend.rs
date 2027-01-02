@@ -580,6 +580,26 @@ impl Backend {
         crate::check::run(proxy.as_deref(), &self.warp(), sites)
     }
 
+    /// The address Cloudflare sees: of this computer's own connection or,
+    /// with `through`, of whatever goes through the running route's proxy.
+    pub fn public_info(
+        &self,
+        through: bool,
+    ) -> Result<netwend_core::netinfo::PublicInfo, CommandError> {
+        let proxy = if through {
+            let proxy = self.running_proxy()?;
+            Some(proxy.ok_or_else(|| CommandError::new(6, "Start a profile first"))?)
+        } else {
+            None
+        };
+        // Tor builds its path through three servers first.
+        let seconds = if proxy.is_some() { 20 } else { 5 };
+        Ok(netwend_core::netinfo::public_info(
+            proxy.as_deref(),
+            std::time::Duration::from_secs(seconds),
+        ))
+    }
+
     /// One beat of the connection's pulse: directly, and the way the running
     /// profile carries traffic.
     pub fn pulse(&self, pulse: &crate::pulse::Pulse) -> crate::pulse::Beats {

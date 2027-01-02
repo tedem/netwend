@@ -870,7 +870,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Diagnose {
             test: Some(DiagnoseCommand::Public),
         } => {
-            let info = netinfo::public_info(Duration::from_secs(4));
+            let info = netinfo::public_info(None, Duration::from_secs(4));
             if let Some(error) = &info.error {
                 println!("{error}");
                 return Ok(ExitCode::from(UNREACHABLE));

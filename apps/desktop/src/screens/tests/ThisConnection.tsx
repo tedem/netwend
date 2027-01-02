@@ -3,7 +3,7 @@ import { RotateCw } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Button, CopyButton, Lead, Mono, SectionLabel } from "../../components/ui";
 import { ms, num } from "../../format";
-import { useNetwork } from "../../hooks/useNetwork";
+import { useNetwork, type Through } from "../../hooks/useNetwork";
 import { fromBackend, language, t } from "../../i18n";
 import { platform } from "../../platform";
 import { rich } from "../../rich";
@@ -15,13 +15,16 @@ export function kindName(kind: string): string {
 }
 
 /** What this computer's connection is made of, and how it looks from outside. */
-export function ThisConnection({ backend }: { backend: Backend }) {
-  const { report, publicInfo, loading, failure, read } = useNetwork(backend);
+export function ThisConnection({ backend, through }: { backend: Backend; through: Through }) {
+  const { report, publicInfo, routed, loading, asking, failure, read, ask } = useNetwork(backend, through);
 
-  // The first time only: What was read stays while the app is open.
+  // The first time only: What was read stays while the app is open. Another
+  // route is another address, and a route that is off leaves the own one.
   useEffect(() => {
-    if (!report && !loading) void read();
-  }, []);
+    if (loading) return;
+    if (!report || (!through && !publicInfo)) void read();
+    else if (through === "tunnel" && !routed && !asking) void ask();
+  }, [through]);
 
   return (
     <div className="flex flex-col gap-7">
@@ -31,7 +34,11 @@ export function ThisConnection({ backend }: { backend: Backend }) {
         </p>
       )}
       {(report || !failure) && <Connection report={report} info={publicInfo} loading={loading} onRead={() => void read()} />}
-      {(publicInfo || !failure) && <SeenFromOutside info={publicInfo} />}
+      {through ? (
+        <SeenThroughRoute through={through} info={routed} own={publicInfo} asking={asking} onAsk={() => void ask()} />
+      ) : (
+        (publicInfo || !failure) && <SeenFromOutside info={publicInfo} />
+      )}
     </div>
   );
 }
@@ -224,6 +231,43 @@ function RouterPing({ router }: { router: NetworkReport["router"] }) {
         sent: router.sent,
       })}
     </span>
+  );
+}
+
+/** With a route on, websites see its address, and what goes past it shows the user's own. */
+function SeenThroughRoute({ through, info, own, asking, onAsk }: { through: "tor" | "tunnel"; info: PublicInfo | null; own: PublicInfo | null; asking: boolean; onAsk(): void }) {
+  const address = (seen: PublicInfo) => (
+    <>
+      <Mono className="!text-[0.875rem]">{seen.ip}</Mono>
+      {seen.country && <span className="text-[0.75rem] text-fg-3">{countryName(seen.country)}</span>}
+    </>
+  );
+  return (
+    <section>
+      <SectionLabel
+        aside={
+          <Button size="sm" onClick={onAsk} busy={asking}>
+            {asking ? t("Asking") : info ? t("Ask again") : t("Ask")}
+          </Button>
+        }
+      >
+        {t("Seen from the internet")}
+      </SectionLabel>
+      <Facts>
+        <Fact label={through === "tor" ? t("Through Tor") : t("Through Netwend Tunnel")} copy={info?.ip ?? undefined}>
+          {info?.ip ? address(info) : info?.error ? <span role="alert">{fromBackend(info.error)}</span> : asking ? "..." : t("Not asked yet")}
+        </Fact>
+        {own?.ip && (
+          <Fact label={t("Your own connection")} copy={own.ip}>
+            {address(own)}
+          </Fact>
+        )}
+      </Facts>
+      <p className="mt-2 text-[0.75rem] leading-relaxed text-fg-3">
+        {t("Websites in your browser see the address of the route. Voice, and apps that ignore the system's proxy, still show your own.")}{" "}
+        {through === "tor" ? t("Asking sends one request to Cloudflare through Tor.") : t("Asked of Cloudflare at 1.1.1.1, which sees only the request itself.")}
+      </p>
+    </section>
   );
 }
 

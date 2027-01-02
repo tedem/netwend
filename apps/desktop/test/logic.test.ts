@@ -8,6 +8,7 @@ import {
   methodsOf,
   obstacle,
   readChoice,
+  seenThrough,
   settle,
   usesTunnel,
   wholeProfile,
@@ -134,6 +135,16 @@ describe("status", () => {
 });
 
 describe("the connection", () => {
+  it("knows when websites see another address than the user's own", () => {
+    expect(seenThrough(undefined)).toBeNull();
+    expect(seenThrough(noTunnel)).toBeNull();
+    expect(seenThrough(warp)).toBeNull();
+    expect(seenThrough(tunnel)).toBe("tunnel");
+    expect(seenThrough({ ...tunnel, route: "tor" })).toBe("tor");
+    // Browsers aren't among the chosen apps' connections.
+    expect(seenThrough({ ...apps, route: "tunnel" })).toBeNull();
+  });
+
   const all = (method: Choice["method"]): Choice => ({ scope: "all", method });
   const some = (method: Choice["method"]): Choice => ({ scope: "apps", method });
 

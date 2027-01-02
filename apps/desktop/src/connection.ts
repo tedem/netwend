@@ -162,3 +162,9 @@ export function advise(snapshot: Snapshot, check: ConnectionCheck | null, runnin
   if (live?.method === "tor") return { text: t("No answer from {sites} through Tor. Some sites refuse connections from it.", { sites }), tunnel: false };
   return { text: t("No answer from {sites} this way either. The site itself may be down.", { sites }), tunnel: false };
 }
+
+/** What stands between websites and this computer while `profile` runs: They see its address in place of the user's. Null when they see the connection Netwend itself has. */
+export function seenThrough(profile: Profile | undefined): "tor" | "tunnel" | null {
+  if (profile?.mode !== "global") return null;
+  return profile.route === "tor" || profile.route === "tunnel" ? profile.route : null;
+}

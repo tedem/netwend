@@ -1,6 +1,7 @@
 import { Segmented } from "../components/controls";
 import { Page } from "../components/ui";
 import { t } from "../i18n";
+import type { Through } from "../hooks/useNetwork";
 import { useKept } from "../kept";
 import type { Backend } from "../types";
 import { LoadTest } from "./tests/LoadTest";
@@ -10,7 +11,7 @@ import { ThisConnection } from "./tests/ThisConnection";
 type Tab = "connection" | "site" | "load";
 
 /** Everything Netwend can measure on demand. None of it changes a setting. */
-export function Tests({ backend, route, sites }: { backend: Backend; route: string; sites: string[] }) {
+export function Tests({ backend, route, through, sites }: { backend: Backend; route: string; /** What stands between websites and this computer. */ through: Through; sites: string[] }) {
   const [tab, setTab] = useKept<Tab>("tests.tab", "connection");
   return (
     <Page title={t("Tests")}>
@@ -27,7 +28,7 @@ export function Tests({ backend, route, sites }: { backend: Backend; route: stri
         />
       </div>
       {tab === "connection" ? (
-        <ThisConnection backend={backend} />
+        <ThisConnection backend={backend} through={through} />
       ) : tab === "site" ? (
         <OneSite backend={backend} route={route} sites={sites} />
       ) : (

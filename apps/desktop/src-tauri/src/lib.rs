@@ -628,8 +628,11 @@ fn open_router_page() -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn public_info() -> netinfo::PublicInfo {
-    netinfo::public_info(std::time::Duration::from_secs(5))
+fn public_info(
+    backend: State<'_, Backend>,
+    through: bool,
+) -> Result<netinfo::PublicInfo, CommandError> {
+    backend.public_info(through)
 }
 
 #[tauri::command(async)]

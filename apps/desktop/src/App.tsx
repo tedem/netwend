@@ -14,11 +14,12 @@ import { screenName, screens, settingsItem, TopBar, type Place, type Screen } fr
 import { Button } from "./components/ui";
 import { UpdateDialog } from "./components/UpdateDialog";
 import { WarpTermsDialog } from "./components/WarpTermsDialog";
-import { appsProfile, appsRoute, CHOICE_KEY, choiceOf, obstacle, OLD_CHOICE_KEY, sameChoice, wholeProfile, type Choice } from "./connection";
+import { appsProfile, appsRoute, CHOICE_KEY, choiceOf, obstacle, OLD_CHOICE_KEY, sameChoice, seenThrough, wholeProfile, type Choice } from "./connection";
 import { activeProfile, enabledApps } from "./describe";
 import { useAppLauncher } from "./hooks/useAppLauncher";
 import { useChoice } from "./hooks/useChoice";
 import { useConnectionCheck } from "./hooks/useConnectionCheck";
+import { forgetRouted } from "./hooks/useNetwork";
 import { useRelease } from "./hooks/useRelease";
 import { useSnapshot } from "./hooks/useSnapshot";
 import { fromBackend, language, setLanguage, t, wasDeclined, whereToTell, type Language } from "./i18n";
@@ -273,6 +274,7 @@ export default function App() {
       surface();
       return null;
     } finally {
+      forgetRouted();
       // The old check is about the route from before: Stay "connecting"
       // until the new one is in, so it isn't read against what runs now.
       await runCheck();
@@ -635,7 +637,7 @@ export default function App() {
                     </section>
                   )
                 ) : screen === "Tests" ? (
-                  <Tests backend={backend} route={measuredRoute} sites={sites} />
+                  <Tests backend={backend} route={measuredRoute} through={seenThrough(running)} sites={sites} />
                 ) : (
                   <Dns backend={backend} warpOn={check?.warp?.connected ?? false} />
                 )}

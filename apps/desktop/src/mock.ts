@@ -547,8 +547,9 @@ export const mockBackend: Backend = {
   openRouterPage: async () => {
     await pause(300);
   },
-  publicInfo: async () => {
+  publicInfo: async (through) => {
     await pause(700);
+    if (through) return { ip: "198.51.100.24", country: "DE", colo: "FRA", warp: true, error: null };
     return { ip: "203.0.113.9", country: "TR", colo: "IST", warp: true, error: null };
   },
   pathMtu: async (host) => {

@@ -600,11 +600,16 @@ pub struct PublicInfo {
 
 /// Asks Cloudflare's trace page which address and data center it sees. One
 /// request to 1.1.1.1 over HTTPS with the system's curl, which macOS and
-/// Windows 10 and later both have; nothing about this computer is sent.
-pub fn public_info(timeout: Duration) -> PublicInfo {
+/// Windows 10 and later both have; nothing about this computer is sent. With
+/// `proxy`, a URL, the request goes through it, as a browser's would.
+pub fn public_info(proxy: Option<&str>, timeout: Duration) -> PublicInfo {
     let seconds = timeout.as_secs().max(1).to_string();
     let mut command = process::curl();
-    command.args(["-s", "-m", &seconds, "https://1.1.1.1/cdn-cgi/trace"]);
+    command.args(["-s", "-m", &seconds]);
+    if let Some(proxy) = proxy {
+        command.args(["-x", proxy]);
+    }
+    command.arg("https://1.1.1.1/cdn-cgi/trace");
     // curl ends itself after `seconds`; this is for one that doesn't.
     let result = process::run(&mut command, timeout + Duration::from_secs(5));
     match result {
