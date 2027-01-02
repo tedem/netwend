@@ -1331,9 +1331,11 @@ mod tests {
     fn a_squirrel_app_that_updated_itself_is_found_without_the_proxy() {
         let local = tempfile::tempdir().unwrap();
         squirrel(local.path(), "Discord", &["1.0.9175", "1.0.9176"]);
+        // Joined part by part, for the separator of the system, as in the
+        // path of a running program.
         let copy = |version: &str| {
             let folder = local.path().join("Discord");
-            folder.join(format!("app-{version}/Discord.exe"))
+            folder.join(format!("app-{version}")).join("Discord.exe")
         };
         let (started, updated) = (copy("1.0.9175"), copy("1.0.9176"));
         let url = "http://127.0.0.1:9";
