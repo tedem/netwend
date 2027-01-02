@@ -209,6 +209,9 @@ enum DnsCommand {
     Set {
         #[arg(required = true, num_args = 1..=4)]
         servers: Vec<String>,
+        /// On Windows 11, don't turn on DNS over HTTPS for them
+        #[arg(long)]
+        no_encryption: bool,
     },
     /// Put back the DNS servers from before Netwend's first change
     Restore,
@@ -646,9 +649,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     println!("{}", to_json(&settings.state()?));
                     return Ok(ExitCode::SUCCESS);
                 }
-                Some(DnsCommand::Set { servers }) => {
+                Some(DnsCommand::Set {
+                    servers,
+                    no_encryption,
+                }) => {
                     let addresses = dns_targets(servers)?;
-                    settings.set(&addresses)?
+                    settings.set(&addresses, !no_encryption)?
                 }
                 Some(DnsCommand::Restore) => settings.restore()?,
                 Some(DnsCommand::Encrypted { action }) => {

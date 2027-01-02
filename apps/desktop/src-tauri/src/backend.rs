@@ -895,8 +895,9 @@ impl Backend {
     }
 
     /// Sets this computer's DNS servers; an empty list goes back to the
-    /// network's own. The first change records what to restore.
-    pub fn set_dns(&self, servers: &[String]) -> Result<DnsState, CommandError> {
+    /// network's own. The first change records what to restore. On Windows,
+    /// `encrypt` says whether they are asked over HTTPS.
+    pub fn set_dns(&self, servers: &[String], encrypt: bool) -> Result<DnsState, CommandError> {
         let parsed = servers
             .iter()
             .map(|server| {
@@ -906,7 +907,7 @@ impl Backend {
                     .map_err(|_| CommandError::new(4, format!("`{server}` isn't an IP address")))
             })
             .collect::<Result<Vec<std::net::IpAddr>, _>>()?;
-        Ok(self.dns_settings().set(&parsed)?)
+        Ok(self.dns_settings().set(&parsed, encrypt)?)
     }
 
     pub fn restore_dns(&self) -> Result<DnsState, CommandError> {

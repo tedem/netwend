@@ -270,6 +270,8 @@ export interface DnsState {
   ipv4Only?: boolean;
   /** Whether the servers are asked over HTTPS; Windows only, and missing when nothing is known of them. */
   encryption?: "on" | "off" | "unavailable";
+  /** Windows only: the known servers for which `setDns` can turn HTTPS on or off. */
+  encryptable?: string[];
   /** What Restore puts back, while a change of Netwend's is in place. */
   saved: SavedDns | null;
   /** What couldn't be put back, and why: a sentence for the user on each line. */
@@ -319,8 +321,8 @@ export interface Backend {
   traceRoute(host: string, onHop: (hop: Hop) => void): Promise<TraceReport>;
   dnsPresets(): Promise<DnsPreset[]>;
   dnsSettings(): Promise<DnsState>;
-  /** Sets this computer's DNS servers; an empty list means the network's own. */
-  setDns(servers: string[]): Promise<DnsState>;
+  /** Sets this computer's DNS servers; an empty list means the network's own. On Windows, `encrypt` says whether they are asked over HTTPS. */
+  setDns(servers: string[], encrypt: boolean): Promise<DnsState>;
   restoreDns(): Promise<DnsState>;
   /** Clears network caches; returns the ones cleared. The system may ask for a password. */
   flushCaches(caches: NetworkCache[]): Promise<NetworkCache[]>;

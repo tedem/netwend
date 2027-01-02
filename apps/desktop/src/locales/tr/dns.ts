@@ -49,8 +49,6 @@ export const dns: Record<string, string> = {
     "Şifreli değil; ağınız yanıtları okuyabilir ve değiştirebilir. Şifrelemeyi açmak için Windows 11 gerekir ve bir ilkenin bunu engellememesi gerekir.",
   "Encrypted DNS is on through {provider} and answers instead of these servers. Turn it off below to use them.":
     "Şifreli DNS {provider} ile açık ve bu sunucuların yerine yanıt veriyor. Bu sunucuları kullanmak için onu aşağıdan kapatın.",
-  "Then System Settings opens, where you install the profile that encrypts your lookups.":
-    "Ardından Sistem Ayarları açılır, sorgularınızı şifreleyen profili orada yüklersiniz.",
   "Use automatic": "Otomatiği kullan",
   "Use these servers": "Bu sunucuları kullan",
   "Windows keeps IPv4 and IPv6 servers apart, so it also asks {servers} from your network. To replace that too, choose a service above, or enter both IPv4 and IPv6 addresses.":
@@ -63,6 +61,17 @@ export const dns: Record<string, string> = {
   "Restore {servers}": "Geri yükle: {servers}",
   "Netwend changed the DNS servers of {service}. Restore puts back what was there before, even after a restart.":
     "Netwend, {service} bağlantısının DNS sunucularını değiştirdi. Geri yükle, yeniden başlatmadan sonra bile önceki ayarları geri getirir.",
+
+  // components/EncryptDnsDialog.tsx
+  "Use these servers normally or over HTTPS?": "DNS normal mi, HTTPS üzerinden mi çalışsın?",
+  "Over HTTPS, your network can't see which names this computer looks up, or change the answers.":
+    "HTTPS üzerinden çalışırsa ağınız, bu bilgisayarın hangi adları sorguladığını göremez ve yanıtları değiştiremez.",
+  "For HTTPS, System Settings opens, and you install a profile there.":
+    "HTTPS için Sistem Ayarları açılır ve orada bir profil yüklersiniz.",
+  "If HTTPS is blocked on your network, Windows goes back to asking without encryption.":
+    "HTTPS ağınızda engelliyse Windows yeniden şifrelemeden sorar.",
+  "Normal": "Normal",
+  "Over HTTPS": "HTTPS üzerinden",
 
   // screens/dns/ClearCaches.tsx
   "DNS cache": "DNS önbelleği",

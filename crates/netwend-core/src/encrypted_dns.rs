@@ -88,6 +88,12 @@ pub fn provider(id: &str) -> Option<&'static DohProvider> {
     PROVIDERS.iter().find(|provider| provider.id == id)
 }
 
+/// Every DNS server of the providers above.
+pub(crate) fn servers() -> impl Iterator<Item = IpAddr> {
+    let all = PROVIDERS.iter().flat_map(|provider| provider.servers);
+    all.filter_map(|ip| ip.parse().ok())
+}
+
 /// Where the DNS server `ip` is asked over HTTPS, when it's one of a
 /// provider's above.
 pub(crate) fn url_of(ip: &IpAddr) -> Option<&'static str> {

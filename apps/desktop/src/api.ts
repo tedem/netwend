@@ -68,7 +68,7 @@ const tauriBackend: Backend = {
   },
   dnsPresets: () => invoke<DnsPreset[]>("dns_presets"),
   dnsSettings: () => invoke<DnsState>("dns_settings"),
-  setDns: (servers) => invoke<DnsState>("set_dns", { servers }),
+  setDns: (servers, encrypt) => invoke<DnsState>("set_dns", { servers, encrypt }),
   restoreDns: () => invoke<DnsState>("restore_dns"),
   flushCaches: (caches) => invoke<NetworkCache[]>("flush_caches", { caches }),
   cookieBrowsers: () => invoke<CookieBrowser[]>("cookie_browsers"),

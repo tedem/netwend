@@ -67,7 +67,7 @@ A version before 0.5.0 can't do this: Download 0.5.0 or later once by hand.
 | Connecting the whole computer: no tunnel, Netwend Tunnel, Tor, or WARP | Yes | Yes |
 | Connecting only chosen apps | Yes | Yes |
 | Changing DNS servers | Yes | Yes |
-| Encrypting DNS | Yes, with a profile you install | Windows 11, together with the servers |
+| Encrypting DNS, when you choose it | Yes, with a profile you install | Windows 11, together with the servers |
 | Menu bar or notification area icon, open at login | Yes | Yes |
 
 The icon shows whether a route is on: On Windows, it gets a green dot. Only one

@@ -157,6 +157,8 @@ const mockDns: DnsState = { supported: true, service: "Wi-Fi", servers: [], save
 
 const mockEncryption = () => (localStorage.getItem("netwend-mock-encryption") ?? undefined) as DnsState["encryption"];
 
+const MOCK_ENCRYPTABLE = ["1.1.1.1", "8.8.8.8", "9.9.9.9", "94.140.14.14"];
+
 export const mockBackend: Backend = {
   snapshot: async () => snapshot(),
   start: async (name) => {
@@ -307,13 +309,15 @@ export const mockBackend: Backend = {
     localStorage.getItem("netwend-mock-windows-dns")
       ? { ...mockDns, service: "Ethernet", servers: ["1.1.1.1", "1.0.0.1"], network: ["fe80::1"] }
       : mockEncryption()
-        ? { ...mockDns, service: "Ethernet", servers: ["1.1.1.1", "1.0.0.1"], encryption: mockEncryption() }
+        ? { ...mockDns, service: "Ethernet", servers: ["1.1.1.1", "1.0.0.1"], encryption: mockEncryption(), encryptable: MOCK_ENCRYPTABLE }
         : { ...mockDns },
-  setDns: async (servers) => {
+  setDns: async (servers, encrypt) => {
     await pause(700);
     mockDns.saved ??= { service: mockDns.service!, servers: [...mockDns.servers] };
     mockDns.servers = [...servers];
-    return mockEncryption() === "off" ? { ...mockDns, service: "Ethernet", encryption: "on" } : { ...mockDns };
+    return mockEncryption() === "on" || mockEncryption() === "off"
+      ? { ...mockDns, service: "Ethernet", encryption: encrypt ? "on" : "off", encryptable: MOCK_ENCRYPTABLE }
+      : { ...mockDns };
   },
   setTrayState: async () => undefined,
   setMenus: async () => undefined,

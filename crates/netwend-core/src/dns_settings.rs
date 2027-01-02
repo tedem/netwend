@@ -155,6 +155,10 @@ pub struct DnsState {
     /// come from the network, or aren't those of a known provider.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub encryption: Option<DnsEncryption>,
+    /// Windows only: the known servers for which [`DnsSettings::set`] can
+    /// turn HTTPS on or off. One the person turned it on for isn't among them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub encryptable: Vec<String>,
     /// What "Restore" puts back, while a change of Netwend's is in place.
     pub saved: Option<SavedDns>,
     /// What the user should hear about this call, one thing a line: that
@@ -191,6 +195,25 @@ impl Active {
             .filter(|ip| !self.is_encrypted(ip))
             .filter_map(|ip| Some(HttpsChange::On(ip, encrypted_dns::url_of(&ip)?)))
             .collect()
+    }
+
+    /// What takes HTTPS off those of `servers` that Netwend turned it on
+    /// for, as `saved` says. One the person turned it on for keeps it.
+    fn to_decrypt(&self, servers: &[String], saved: Option<&SavedDns>) -> Vec<HttpsChange> {
+        let servers = addresses(servers);
+        let listed = self.https.as_deref().unwrap_or_default();
+        let back = saved.map_or_else(Vec::new, |saved| https_back(listed, saved));
+        back.into_iter()
+            .filter(|change| servers.contains(change.server()))
+            .collect()
+    }
+
+    fn encryptable(&self, saved: Option<&SavedDns>) -> Vec<String> {
+        let all: Vec<String> = encrypted_dns::servers().map(|ip| ip.to_string()).collect();
+        let on = self.to_encrypt(&all);
+        let off = self.to_decrypt(&all, saved);
+        let changes = on.iter().chain(&off);
+        changes.map(|change| change.server().to_string()).collect()
     }
 
     fn encryption(&self) -> Option<DnsEncryption> {
@@ -352,6 +375,7 @@ impl DnsSettings {
                 network: Vec::new(),
                 ipv4_only: false,
                 encryption: None,
+                encryptable: Vec::new(),
                 saved: None,
                 warning: None,
             });
@@ -360,6 +384,7 @@ impl DnsSettings {
         Ok(DnsState {
             supported: true,
             encryption: active.encryption(),
+            encryptable: active.encryptable(self.saved().as_ref()),
             service: Some(active.service),
             servers: active.servers,
             network: active.network,
@@ -394,8 +419,11 @@ impl DnsSettings {
     }
 
     /// Sets the active service's DNS servers; an empty list goes back to the
-    /// network's own. The first change records what was there.
-    pub fn set(&self, servers: &[IpAddr]) -> Result<DnsState> {
+    /// network's own. The first change records what was there. On Windows,
+    /// `encrypt` says whether the servers are asked over HTTPS: With `false`,
+    /// what Netwend turned on for them goes off again. macOS needs a profile
+    /// for that, see [`encrypted_dns`].
+    pub fn set(&self, servers: &[IpAddr], encrypt: bool) -> Result<DnsState> {
         self.ensure_supported()?;
         if servers.len() > 4 {
             return Err(Error::InvalidConfig("at most four DNS servers".into()));
@@ -438,7 +466,11 @@ impl DnsSettings {
             };
             self.write_saved(&before)?;
         }
-        let https = active.to_encrypt(&wanted);
+        let https = if encrypt {
+            active.to_encrypt(&wanted)
+        } else {
+            active.to_decrypt(&wanted, self.saved().as_ref())
+        };
         self.record_https(&active, &https)?;
         let target = (active.service.as_str(), active.interface.as_deref());
         if let Err(error) = self.apply(target, &wanted, &https) {
@@ -451,7 +483,7 @@ impl DnsSettings {
             return Err(error);
         }
         let mut state = self.state_with(warnings)?;
-        if !https.is_empty() && state.encryption == Some(DnsEncryption::Off) {
+        if encrypt && !https.is_empty() && state.encryption == Some(DnsEncryption::Off) {
             let told = "Windows set the DNS servers but didn't turn on HTTPS for them, so your network can still read and change the answers";
             state.warning = Some(match state.warning {
                 Some(before) => format!("{before}\n{told}"),
@@ -708,7 +740,8 @@ fn put_back_on_windows(windows: &dyn Connections, saved: &SavedDns) -> Result<Op
     let own: Vec<String> = own.cloned().collect();
     let interface = saved.interface.as_deref();
     let found = windows.read(interface).map_err(Error::Adapter)?;
-    let https = found.map_or_else(Vec::new, |found| https_back(&found, saved));
+    let left = |now: Connection| https_back(now.https.as_deref().unwrap_or_default(), saved);
+    let https = found.map_or_else(Vec::new, left);
     let target = (saved.service.as_str(), interface);
     apply_on_windows(windows, target, &own, &https, of_connection)?;
     if saved.per_network.is_empty() && https.is_empty() {
@@ -723,7 +756,7 @@ fn put_back_on_windows(windows: &dyn Connections, saved: &SavedDns) -> Result<Op
             saved.per_network.join(", ")
         ));
     }
-    if now.is_some_and(|now| !https_back(&now, saved).is_empty()) {
+    if now.is_some_and(|now| !left(now).is_empty()) {
         warnings.push(
             "Windows put the DNS servers back but still asks the ones Netwend set over HTTPS wherever they're used".to_owned(),
         );
@@ -731,9 +764,9 @@ fn put_back_on_windows(windows: &dyn Connections, saved: &SavedDns) -> Result<Op
     Ok((!warnings.is_empty()).then(|| warnings.join("\n")))
 }
 
-/// What is left to do until Windows asks the recorded servers as before.
-fn https_back(found: &Connection, saved: &SavedDns) -> Vec<HttpsChange> {
-    let list = found.https.as_deref().unwrap_or_default();
+/// What is left to do until Windows, whose list is `list`, asks the recorded
+/// servers as before.
+fn https_back(list: &[HttpsServer], saved: &SavedDns) -> Vec<HttpsChange> {
     let back = |before: &SavedHttps| {
         let now = list.iter().find(|one| one.server == before.server)?;
         if !before.listed {
@@ -868,7 +901,7 @@ esac
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", false);
 
-        let changed = settings.set(&ips(&["1.1.1.1", "1.0.0.1"])).unwrap();
+        let changed = settings.set(&ips(&["1.1.1.1", "1.0.0.1"]), true).unwrap();
         assert_eq!(changed.servers, ["1.1.1.1", "1.0.0.1"]);
         assert_eq!(
             changed.saved,
@@ -882,7 +915,7 @@ esac
         );
 
         // A second change keeps the first record: Restore goes to the original.
-        settings.set(&ips(&["9.9.9.9"])).unwrap();
+        settings.set(&ips(&["9.9.9.9"]), true).unwrap();
         assert_eq!(settings.saved().unwrap().servers, ["192.168.1.1"]);
 
         let restored = settings.restore().unwrap();
@@ -895,11 +928,11 @@ esac
     fn a_change_on_another_network_goes_to_that_network() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", false);
-        settings.set(&ips(&["1.1.1.1"])).unwrap();
+        settings.set(&ips(&["1.1.1.1"]), true).unwrap();
 
         // The computer moves to the cable.
         fs::write(dir.path().join("device"), "en0").unwrap();
-        let changed = settings.set(&ips(&["9.9.9.9"])).unwrap();
+        let changed = settings.set(&ips(&["9.9.9.9"]), true).unwrap();
         assert_eq!(changed.service.as_deref(), Some("Ethernet"));
         assert_eq!(changed.servers, ["9.9.9.9"]);
         // Wi-Fi has its own servers again, and Restore is for the cable.
@@ -926,7 +959,7 @@ esac
     fn automatic_servers_come_back_as_automatic() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "", false);
-        settings.set(&ips(&["8.8.8.8"])).unwrap();
+        settings.set(&ips(&["8.8.8.8"]), true).unwrap();
         let restored = settings.restore().unwrap();
         assert!(restored.servers.is_empty());
     }
@@ -935,7 +968,7 @@ esac
     fn a_refused_change_is_an_error_and_restore_changes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", true);
-        assert!(settings.set(&ips(&["1.1.1.1"])).is_err());
+        assert!(settings.set(&ips(&["1.1.1.1"]), true).is_err());
         assert_eq!(
             fs::read_to_string(dir.path().join("servers")).unwrap(),
             "192.168.1.1\n"
@@ -965,7 +998,7 @@ esac
 
         // A change after it records what is there now, and says so too.
         fs::write(dir.path().join(RESTORE_FILE), "{ not a record").unwrap();
-        let changed = settings.set(&ips(&["9.9.9.9"])).unwrap();
+        let changed = settings.set(&ips(&["9.9.9.9"]), true).unwrap();
         assert!(changed.warning.is_some());
         assert_eq!(settings.saved().unwrap().servers, ["1.1.1.1"]);
     }
@@ -974,7 +1007,7 @@ esac
     fn a_service_that_is_gone_does_not_block_restoring() {
         let dir = tempfile::tempdir().unwrap();
         let settings = tools(dir.path(), "192.168.1.1\n", false);
-        settings.set(&ips(&["1.1.1.1"])).unwrap();
+        settings.set(&ips(&["1.1.1.1"]), true).unwrap();
 
         // The Wi-Fi adapter is taken out; the cable carries the route.
         fs::write(
@@ -994,7 +1027,7 @@ esac
 
         // With a list that can't be read the service counts as there, and
         // gets its servers back.
-        settings.set(&ips(&["9.9.9.9"])).unwrap();
+        settings.set(&ips(&["9.9.9.9"]), true).unwrap();
         fs::write(dir.path().join("order"), "").unwrap();
         let _ = settings.restore();
         assert_eq!(
@@ -1151,7 +1184,9 @@ mod windows_tests {
         let dir = tempfile::tempdir().unwrap();
         let (settings, fake) = settings(dir.path(), vec![connection("Ethernet", 12, &[])]);
         // The IPv4 ones come first, as they read back.
-        let changed = settings.set(&ips(&["2620:fe::fe", "9.9.9.9"])).unwrap();
+        let changed = settings
+            .set(&ips(&["2620:fe::fe", "9.9.9.9"]), true)
+            .unwrap();
         assert_eq!(changed.servers, ["9.9.9.9", "2620:fe::fe"]);
         assert_eq!(
             changed.saved.unwrap().interface.as_deref(),
@@ -1176,17 +1211,52 @@ mod windows_tests {
         let (settings, fake) = settings(dir.path(), vec![wifi]);
         assert_eq!(settings.state().unwrap().encryption, None);
         // Both in one step, so Windows asks the person once.
-        let changed = settings.set(&ips(&["1.1.1.1", "94.140.14.14"])).unwrap();
+        let changed = settings
+            .set(&ips(&["1.1.1.1", "94.140.14.14"]), true)
+            .unwrap();
         assert_eq!(changed.encryption, Some(DnsEncryption::On));
         assert_eq!(changed.warning, None);
         assert_eq!(fake.lock().unwrap().asked, 1);
         // A second choice doesn't take the first one's HTTPS for the
         // computer's own.
-        settings.set(&ips(&["8.8.8.8"])).unwrap();
-        settings.set(&ips(&["1.1.1.1"])).unwrap();
+        settings.set(&ips(&["8.8.8.8"]), true).unwrap();
+        settings.set(&ips(&["1.1.1.1"]), true).unwrap();
         let restored = settings.restore().unwrap();
         assert_eq!(restored.warning, None);
         assert_eq!(fake.lock().unwrap().connections[0].https, before);
+    }
+
+    #[test]
+    fn https_stays_off_when_it_is_not_wanted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (settings, fake) = settings(dir.path(), vec![connection("Wi-Fi", 3, &[])]);
+        let offered = |ip: &str| {
+            let state = settings.state().unwrap();
+            state.encryptable.iter().any(|one| one == ip)
+        };
+        assert!(offered("1.1.1.1"));
+        let plain = settings.set(&ips(&["1.1.1.1"]), false).unwrap();
+        assert_eq!(plain.encryption, Some(DnsEncryption::Off));
+        assert_eq!(plain.warning, None);
+
+        // What Netwend turned on earlier goes off again, listed or not.
+        let both = ips(&["1.1.1.1", "94.140.14.14"]);
+        let before = fake.lock().unwrap().connections[0].https.clone();
+        settings.set(&both, true).unwrap();
+        assert!(offered("1.1.1.1"));
+        let plain = settings.set(&both, false).unwrap();
+        assert_eq!(plain.encryption, Some(DnsEncryption::Off));
+        assert_eq!(fake.lock().unwrap().connections[0].https, before);
+
+        // What the person turned on doesn't, and there is nothing to choose.
+        fake.lock().unwrap().connections[0].https_by_hand = both.clone();
+        let own = settings.set(&both, false).unwrap();
+        assert_eq!(own.encryption, Some(DnsEncryption::On));
+        assert!(!offered("1.1.1.1") && offered("8.8.8.8"));
+
+        // Nor is there on Windows 10.
+        fake.lock().unwrap().connections[0].https = None;
+        assert!(settings.state().unwrap().encryptable.is_empty());
     }
 
     #[test]
@@ -1194,9 +1264,9 @@ mod windows_tests {
         let dir = tempfile::tempdir().unwrap();
         let both = vec![connection("Ethernet", 1, &[]), connection("Wi-Fi", 2, &[])];
         let (settings, fake) = settings(dir.path(), both);
-        settings.set(&ips(&["1.1.1.1"])).unwrap();
+        settings.set(&ips(&["1.1.1.1"]), true).unwrap();
         fake.lock().unwrap().connections.swap(0, 1);
-        let changed = settings.set(&ips(&["1.1.1.1"])).unwrap();
+        let changed = settings.set(&ips(&["1.1.1.1"]), true).unwrap();
         assert_eq!(changed.service.as_deref(), Some("Wi-Fi"));
         assert_eq!(changed.encryption, Some(DnsEncryption::On));
     }
@@ -1213,7 +1283,7 @@ mod windows_tests {
             settings.state().unwrap().encryption,
             Some(DnsEncryption::Off)
         );
-        let changed = settings.set(&ips(&["1.1.1.1"])).unwrap();
+        let changed = settings.set(&ips(&["1.1.1.1"]), true).unwrap();
         assert_eq!(changed.encryption, Some(DnsEncryption::On));
         let restored = settings.restore().unwrap();
         assert!(restored.servers.is_empty());
@@ -1228,7 +1298,7 @@ mod windows_tests {
         wifi.https.as_mut().unwrap()[0].on = true;
         wifi.https_by_hand = ips(&["8.8.8.8"]);
         let (settings, fake) = settings(dir.path(), vec![wifi]);
-        let changed = settings.set(&ips(&["1.1.1.1", "8.8.8.8"])).unwrap();
+        let changed = settings.set(&ips(&["1.1.1.1", "8.8.8.8"]), true).unwrap();
         assert_eq!(changed.encryption, Some(DnsEncryption::On));
         assert_eq!(fake.lock().unwrap().asked, 0);
         // A server of the network next to them is asked in the open.
@@ -1241,18 +1311,18 @@ mod windows_tests {
         let dir = tempfile::tempdir().unwrap();
         let (settings, fake) = settings(dir.path(), vec![connection("Wi-Fi", 3, &[])]);
         fake.lock().unwrap().refuses_https = true;
-        let changed = settings.set(&ips(&["1.1.1.1"])).unwrap();
+        let changed = settings.set(&ips(&["1.1.1.1"]), true).unwrap();
         assert_eq!(changed.servers, ["1.1.1.1"]);
         assert_eq!(changed.encryption, Some(DnsEncryption::Off));
         assert!(changed.warning.unwrap().contains("HTTPS"));
 
         // Windows 10: The servers change, and nothing more is tried.
         fake.lock().unwrap().connections[0].https = None;
-        let changed = settings.set(&ips(&["8.8.8.8"])).unwrap();
+        let changed = settings.set(&ips(&["8.8.8.8"]), true).unwrap();
         assert_eq!(changed.encryption, Some(DnsEncryption::Unavailable));
         assert_eq!(changed.warning, None);
         // Servers of nobody Netwend knows.
-        let other = settings.set(&ips(&["192.0.2.1"])).unwrap();
+        let other = settings.set(&ips(&["192.0.2.1"]), true).unwrap();
         assert_eq!(other.encryption, None);
     }
 
@@ -1262,7 +1332,7 @@ mod windows_tests {
         let wifi = connection("Wi-Fi", 3, &["1.1.1.1"]);
         let (settings, fake) = settings(dir.path(), vec![wifi]);
         fake.lock().unwrap().fails = Some(AdminError::Canceled);
-        assert!(settings.set(&ips(&["1.1.1.1"])).is_err());
+        assert!(settings.set(&ips(&["1.1.1.1"]), true).is_err());
         assert!(!settings.restore_pending());
     }
 
@@ -1272,10 +1342,12 @@ mod windows_tests {
         let mut only = connection("Ethernet", 12, &[]);
         only.ipv6 = false;
         let (settings, _) = settings(dir.path(), vec![only]);
-        let changed = settings.set(&ips(&["9.9.9.9", "2620:fe::fe"])).unwrap();
+        let changed = settings
+            .set(&ips(&["9.9.9.9", "2620:fe::fe"]), true)
+            .unwrap();
         assert!(changed.ipv4_only);
         assert_eq!(changed.servers, ["9.9.9.9"]);
-        assert!(settings.set(&ips(&["2620:fe::fe"])).is_err());
+        assert!(settings.set(&ips(&["2620:fe::fe"]), true).is_err());
     }
 
     #[test]
@@ -1286,9 +1358,9 @@ mod windows_tests {
             connection("Ethernet", 12, &[]),
         ];
         let (settings, fake) = settings(dir.path(), both);
-        settings.set(&ips(&["9.9.9.9"])).unwrap();
+        settings.set(&ips(&["9.9.9.9"]), true).unwrap();
         fake.lock().unwrap().connections.reverse();
-        let changed = settings.set(&ips(&["8.8.8.8"])).unwrap();
+        let changed = settings.set(&ips(&["8.8.8.8"]), true).unwrap();
         assert_eq!(changed.service.as_deref(), Some("Ethernet"));
         assert_eq!(changed.saved.unwrap().service, "Ethernet");
         assert_eq!(fake.lock().unwrap().connections[1].servers, ["192.168.1.1"]);
@@ -1300,7 +1372,7 @@ mod windows_tests {
         let wifi = connection("Wi-Fi", 3, &[]);
         let cable = connection("Ethernet", 12, &["192.168.1.1"]);
         let (settings, fake) = settings(dir.path(), vec![cable, wifi]);
-        settings.set(&ips(&["8.8.8.8"])).unwrap();
+        settings.set(&ips(&["8.8.8.8"]), true).unwrap();
 
         // The cable adapter is taken out.
         let out = fake.lock().unwrap().connections.remove(0);
@@ -1330,13 +1402,19 @@ mod windows_tests {
         let wifi = connection("Wi-Fi", 3, &[]);
         let cable = connection("Ethernet", 12, &["192.168.1.1"]);
         let (settings, fake) = settings(dir.path(), vec![cable, wifi]);
-        settings.set(&ips(&["8.8.8.8"])).unwrap();
+        settings.set(&ips(&["8.8.8.8"]), true).unwrap();
         let out = fake.lock().unwrap().connections.remove(0);
         // A change on Wi-Fi while the cable adapter is out.
-        assert!(settings.set(&ips(&["1.1.1.1"])).unwrap().warning.is_some());
+        assert!(
+            settings
+                .set(&ips(&["1.1.1.1"]), true)
+                .unwrap()
+                .warning
+                .is_some()
+        );
 
         fake.lock().unwrap().connections.insert(0, out);
-        let changed = settings.set(&ips(&["9.9.9.9"])).unwrap();
+        let changed = settings.set(&ips(&["9.9.9.9"]), true).unwrap();
         assert_eq!(changed.saved.unwrap().servers, ["192.168.1.1"]);
         assert!(!dir.path().join(WAITING_FILE).exists());
         assert_eq!(settings.restore().unwrap().servers, ["192.168.1.1"]);
@@ -1351,7 +1429,7 @@ mod windows_tests {
             wifi.per_network = wifi.servers.clone();
             let (settings, fake) = settings(dir.path(), vec![wifi]);
             fake.lock().unwrap().of_network.clone_from(&of_network);
-            settings.set(&ips(&["9.9.9.9"])).unwrap();
+            settings.set(&ips(&["9.9.9.9"]), true).unwrap();
 
             let restored = settings.restore().unwrap();
             assert_eq!(restored.servers, of_network);
@@ -1373,7 +1451,10 @@ mod windows_tests {
         let ethernet = connection("Ethernet", 12, &["192.168.1.1"]);
         let (settings, fake) = settings(dir.path(), vec![ethernet]);
         fake.lock().unwrap().fails = Some(AdminError::Canceled);
-        let error = settings.set(&ips(&["9.9.9.9"])).unwrap_err().to_string();
+        let error = settings
+            .set(&ips(&["9.9.9.9"]), true)
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("nothing was changed"), "{error}");
         assert!(!settings.restore_pending());
 
@@ -1382,7 +1463,7 @@ mod windows_tests {
             fake.fails = Some(AdminError::Failed("no".into()));
             fake.halfway = true;
         }
-        assert!(settings.set(&ips(&["9.9.9.9"])).is_err());
+        assert!(settings.set(&ips(&["9.9.9.9"]), true).is_err());
         assert!(settings.restore_pending());
         fake.lock().unwrap().fails = None;
         assert_eq!(settings.restore().unwrap().servers, ["192.168.1.1"]);

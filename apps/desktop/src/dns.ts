@@ -2,7 +2,7 @@
 
 import { dateTime, ms } from "./format";
 import { fromBackend, t } from "./i18n";
-import type { DnsAnswer, DnsPreset, DnsState, ResolverReport } from "./types";
+import type { DnsAnswer, DnsPreset, DnsState, EncryptedDnsState, Platform, ResolverReport } from "./types";
 
 /** WARP answers this computer's lookups from 127.0.2.2 and 127.0.2.3. */
 const isWarp = (address: string) => address.startsWith("127.0.2.");
@@ -54,6 +54,33 @@ export function serversOf(choice: ServerChoice): string[] | null {
     .filter(Boolean);
   const valid = list.length > 0 && list.length <= 4 && list.every((part) => /^[0-9a-f:.]+$/i.test(part));
   return valid ? list : null;
+}
+
+/**
+ * Whether choosing `choice` leaves encryption open, so that the user is asked.
+ * On Windows, HTTPS comes with the servers, `servers`. On macOS it takes the
+ * profile of the chosen provider, and without it, an installed one has to go.
+ * `unreachable` providers don't answer over HTTPS. While `profile` is still
+ * being read, the user is asked too, rather than decided for.
+ */
+export function asksEncryption(
+  system: Platform,
+  choice: ServerChoice,
+  servers: string[],
+  state: Pick<DnsState, "encryptable">,
+  profile: Pick<EncryptedDnsState, "supported" | "installed"> | null,
+  unreachable: (provider: string) => boolean,
+): boolean {
+  if (system === "windows") return servers.some((server) => state.encryptable?.includes(server.toLowerCase()));
+  if (system !== "macos" || choice.kind !== "preset") return false;
+  if (!profile) return true;
+  if (!profile.supported) return false;
+  return profile.installed !== null || !unreachable(choice.preset.id);
+}
+
+/** Whether the servers in use are asked over HTTPS because Netwend turned it on, so that it can turn it off again. */
+export function canDecrypt(state: Pick<DnsState, "servers" | "encryption" | "encryptable">): boolean {
+  return state.encryption === "on" && state.servers.some((server) => state.encryptable?.includes(server.toLowerCase()));
 }
 
 /** What a resolver said about one name, in a few words. */

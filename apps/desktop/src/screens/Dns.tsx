@@ -3,20 +3,21 @@ import { Check, Info, Lock, LockOpen, RotateCcw, RotateCw, TriangleAlert } from 
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
+import { EncryptDnsDialog } from "../components/EncryptDnsDialog";
 import { Failure } from "../components/Failure";
 import { Notice } from "../components/Notice";
 import { Disclosure } from "../components/rows";
 import { Button, CopyButton, CopyReport, Mono, inputClass, Lead, Page, radioKeys, SectionLabel, Tooltip } from "../components/ui";
-import { answerText, divergent, dnsText, inUse, publicMedian, resolverKey, resolverLabel, serversOf, type ServerChoice } from "../dns";
+import { answerText, asksEncryption, canDecrypt, divergent, dnsText, inUse, publicMedian, resolverKey, resolverLabel, serversOf, type ServerChoice } from "../dns";
 import { clock, ms } from "../format";
 import { fromBackend, t } from "../i18n";
 import { useKept } from "../kept";
 import { platform } from "../platform";
 import { rich } from "../rich";
-import type { Backend, DnsPreset, DnsState, EncryptedDnsState, ResolverReport } from "../types";
+import type { Backend, DnsPreset, DnsState, DohResult, EncryptedDnsState, ResolverReport } from "../types";
 import { BrowserCookies } from "./dns/BrowserCookies";
 import { ClearCaches } from "./dns/ClearCaches";
-import { EncryptedDns } from "./dns/EncryptedDns";
+import { EncryptedDns, type Chosen } from "./dns/EncryptedDns";
 
 type Choice = ServerChoice;
 
@@ -27,7 +28,7 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
   const [checkedAt, setCheckedAt] = useKept<number | null>("dns.checkedAt", null);
   const [profile, setProfile] = useState<EncryptedDnsState | null>(null);
   // The provider just chosen above. Its profile, on macOS, is the other half.
-  const [chosen, setChosen] = useState<{ id: string } | null>(null);
+  const [chosen, setChosen] = useState<Chosen | null>(null);
 
   async function compare() {
     setRunning(true);
@@ -63,9 +64,9 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
         warpOn={warpOn}
         reports={reports}
         profile={profile}
-        onChanged={(preset) => {
+        onChanged={(next) => {
           void compare();
-          setChosen(preset ? { id: preset } : null);
+          setChosen(next);
         }}
       />
 
@@ -219,13 +220,15 @@ function Servers({
   warpOn: boolean;
   reports: ResolverReport[] | null;
   profile: EncryptedDnsState | null;
-  /** With the id of the preset that was set, if it was one. */
-  onChanged(preset: string | null): void;
+  /** With the preset that was set, if it was one. */
+  onChanged(chosen: Chosen | null): void;
 }) {
   const [state, setState] = useState<DnsState | null>(null);
   const [presets, setPresets] = useState<DnsPreset[]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [busy, setBusy] = useState<"apply" | "encrypt" | "restore" | null>(null);
+  const [busy, setBusy] = useState<"apply" | "encrypt" | "decrypt" | "restore" | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [doh] = useKept<Record<string, DohResult> | null>("doh.results", null);
   const [failure, setFailure] = useState<string | null>(null);
   const [flushed, setFlushed] = useState<"offer" | "busy" | "done" | null>(null);
 
@@ -286,27 +289,37 @@ function Servers({
     profile?.installed && !(currentChoice?.kind === "preset" && currentChoice.preset.id === profile.installed)
       ? (presets.find((preset) => preset.id === profile.installed)?.name ?? t("the chosen provider"))
       : null;
-  const needsProfile =
-    platform() === "macos" && choice?.kind === "preset" && profile?.installed !== choice.preset.id;
   const key = (item: Choice | null) =>
     item === null ? "" : item.kind === "preset" ? item.preset.id : item.kind;
 
-  async function act(kind: "apply" | "encrypt" | "restore") {
-    const preset = kind === "apply" && shown?.kind === "preset" ? shown.preset.id : null;
+  function apply() {
+    const open =
+      state !== null &&
+      shown !== null &&
+      wanted !== null &&
+      asksEncryption(platform(), shown, wanted, state, profile, (id) => doh?.[id]?.ms === null);
+    if (open) setAsking(true);
+    // Without a question, a provider that can't be reached over HTTPS is still told of.
+    else void act("apply", platform() === "macos");
+  }
+
+  async function act(kind: "apply" | "encrypt" | "decrypt" | "restore", encrypt = true) {
+    const chosen = kind === "apply" && shown?.kind === "preset" ? { id: shown.preset.id, encrypt } : null;
+    setAsking(false);
     setBusy(kind);
     setFailure(null);
     try {
       const next =
         kind === "apply" && wanted
-          ? await backend.setDns(wanted)
-          : kind === "encrypt"
-            ? await backend.setDns(current)
+          ? await backend.setDns(wanted, encrypt)
+          : kind === "encrypt" || kind === "decrypt"
+            ? await backend.setDns(current, kind === "encrypt")
             : await backend.restoreDns();
       setState(next);
       setWarning(next.warning ?? null);
       setChoice(null);
       setFlushed("offer");
-      onChanged(preset);
+      onChanged(chosen);
     } catch (error) {
       setFailure(errorMessage(error));
     } finally {
@@ -385,9 +398,14 @@ function Servers({
       )}
 
       {state?.encryption === "on" && (
-        <p className="mt-3 flex gap-2 text-[0.75rem] text-fg-2">
-          <Lock className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden />
-          {t("Encrypted over HTTPS")}
+        <p className="mt-3 flex items-center gap-2 text-[0.75rem] text-fg-2">
+          <Lock className="size-3.5 shrink-0 text-accent" aria-hidden />
+          <span className="min-w-0 flex-1">{t("Encrypted over HTTPS")}</span>
+          {canDecrypt(state) && (
+            <Button size="sm" busy={busy === "decrypt"} disabled={busy !== null} onClick={() => void act("decrypt")}>
+              {t("Turn off")}
+            </Button>
+          )}
         </p>
       )}
       {state?.encryption === "off" && (
@@ -445,7 +463,7 @@ function Servers({
 
       <div className="mt-4 flex min-h-8 items-center gap-2 empty:hidden">
         {choice && (
-          <Button variant="primary" disabled={!changed || busy !== null} busy={busy === "apply"} onClick={() => void act("apply")}>
+          <Button variant="primary" disabled={!changed || busy !== null} busy={busy === "apply"} onClick={apply}>
             {wanted && wanted.length === 0 ? t("Use automatic") : t("Use these servers")}
           </Button>
         )}
@@ -457,10 +475,7 @@ function Servers({
         {(changed || flushed) && (
           <span className="min-w-0 flex-1 text-[0.75rem] text-fg-3">
             {changed ? (
-              <>
-                {t("The system may ask for your permission or password.")}
-                {needsProfile && ` ${t("Then System Settings opens, where you install the profile that encrypts your lookups.")}`}
-              </>
+              t("The system may ask for your permission or password.")
             ) : flushed === "done" ? (
               <span className="text-ok" role="status">{t("DNS cache cleared")}</span>
             ) : flushed ? (
@@ -487,6 +502,7 @@ function Servers({
           </Button>
         )}
       </div>
+      <EncryptDnsDialog open={asking} onAnswer={(encrypt) => void act("apply", encrypt)} onCancel={() => setAsking(false)} />
       {warning && (
         <div className="mt-3">
           <Notice messages={warning.split("\n")} />

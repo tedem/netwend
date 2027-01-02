@@ -167,8 +167,9 @@ fn dns_settings(
 fn set_dns(
     backend: State<'_, Backend>,
     servers: Vec<String>,
+    encrypt: bool,
 ) -> Result<netwend_core::dns_settings::DnsState, CommandError> {
-    backend.set_dns(&servers)
+    backend.set_dns(&servers, encrypt)
 }
 
 #[tauri::command(async)]

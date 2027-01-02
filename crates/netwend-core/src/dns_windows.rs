@@ -66,6 +66,15 @@ pub(crate) enum HttpsChange {
     Remove(IpAddr),
 }
 
+impl HttpsChange {
+    pub(crate) fn server(&self) -> &IpAddr {
+        match self {
+            HttpsChange::On(ip, _) | HttpsChange::Remove(ip) => ip,
+            HttpsChange::Back(was) => &was.server,
+        }
+    }
+}
+
 /// Where the connections are read and changed; tests have their own.
 pub(crate) trait Connections: Send + Sync {
     /// The connection with this id, or the one this computer reaches the

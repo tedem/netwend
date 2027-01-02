@@ -13,12 +13,19 @@ import type { Backend, DohProvider, DohResult, EncryptedDnsState } from "../../t
 /** The name every provider is asked for: a large, neutral site. */
 const TEST_NAME = "www.wikipedia.org";
 
+/** A provider whose servers were just set, and whether over HTTPS; a new object each time. */
+export interface Chosen {
+  id: string;
+  encrypt: boolean;
+}
+
 /**
  * DNS over HTTPS for the whole computer. Netwend writes a configuration profile
  * and opens it; macOS asks the user to install it in System Settings, so the
  * change is always the user's to make, and to undo. Choosing a provider's
- * servers above opens its profile too. Windows 11 needs none: There, HTTPS
- * comes with the servers.
+ * servers above over HTTPS opens its profile too, and choosing them without
+ * removes an installed one, which would answer in their place. Windows 11
+ * needs none: There, HTTPS comes with the servers.
  */
 export function EncryptedDns({
   backend,
@@ -31,8 +38,7 @@ export function EncryptedDns({
   warpOn: boolean;
   state: EncryptedDnsState | null;
   setState(state: EncryptedDnsState): void;
-  /** The provider whose servers were just set; a new object each time. */
-  chosen: { id: string } | null;
+  chosen: Chosen | null;
 }) {
   const [providers, setProviders] = useState<DohProvider[]>([]);
   const [results, setResults] = useKept<Record<string, DohResult> | null>("doh.results", null);
@@ -61,6 +67,11 @@ export function EncryptedDns({
 
   useEffect(() => {
     if (!chosen || platform() !== "macos") return;
+    if (!chosen.encrypt) {
+      // One that isn't read yet may be installed, and one that waits is no longer asked for.
+      if (!state || state.installed || state.downloaded) void act("remove", () => backend.removeEncryptedDns());
+      return;
+    }
     if (results?.[chosen.id]?.ms === null) {
       // A profile of theirs would leave this network without any answers.
       const provider = providers.find((one) => one.id === chosen.id)?.name ?? chosen.id;

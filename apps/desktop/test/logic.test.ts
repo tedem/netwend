@@ -15,7 +15,7 @@ import {
   type Choice,
 } from "../src/connection";
 import { nameList } from "../src/describe";
-import { divergent, inUse, publicMedian, resolverKey, sameServers, serversOf } from "../src/dns";
+import { asksEncryption, canDecrypt, divergent, inUse, publicMedian, resolverKey, sameServers, serversOf } from "../src/dns";
 import { bytes, list, ms, num, percent } from "../src/format";
 import { fromBackend, plural, setLanguage, t } from "../src/i18n";
 import { cleanHost, defaultHosts, hostProblem, quality, summarize, type Sample } from "../src/monitor";
@@ -521,5 +521,39 @@ describe("the icon's menu", () => {
     expect(router?.kind === "action" && trayAction(router.id)).toEqual({ do: "router" });
     expect(trayAction("open")).toBeNull();
     expect(trayAction("{}")).toBeNull();
+  });
+});
+
+describe("normal DNS or DNS over HTTPS", () => {
+  const preset = { kind: "preset" as const, preset: { id: "cloudflare", name: "Cloudflare", servers: ["1.1.1.1"], note: "" } };
+  const reached = (_provider: string) => false;
+
+  it("is asked on macOS for a provider, unless it can't be reached over HTTPS", () => {
+    const asks = (installed: string | null, unreachable = reached) => asksEncryption("macos", preset, ["1.1.1.1"], {}, { supported: true, installed }, unreachable);
+    expect(asks(null)).toBe(true);
+    expect(asks("cloudflare")).toBe(true);
+    expect(asks(null, (id) => id === "cloudflare")).toBe(false);
+    // A profile that is installed answers in place of the servers, and may have to go.
+    expect(asks("google", (id) => id === "cloudflare")).toBe(true);
+    // Before the profile is read, nothing is decided for the user.
+    expect(asksEncryption("macos", preset, ["1.1.1.1"], {}, null, reached)).toBe(true);
+    expect(asksEncryption("macos", preset, ["1.1.1.1"], {}, { supported: false, installed: null }, reached)).toBe(false);
+    expect(asksEncryption("macos", { kind: "custom", text: "1.1.1.1" }, ["1.1.1.1"], {}, { supported: true, installed: null }, reached)).toBe(false);
+  });
+
+  it("is asked on Windows for the servers it can encrypt", () => {
+    const asks = (servers: string[], encryptable?: string[]) => asksEncryption("windows", preset, servers, { encryptable }, null, reached);
+    expect(asks(["1.1.1.1"], ["1.1.1.1"])).toBe(true);
+    expect(asks(["192.0.2.1"], ["1.1.1.1"])).toBe(false);
+    expect(asks([], ["1.1.1.1"])).toBe(false);
+    expect(asks(["1.1.1.1"])).toBe(false);
+  });
+
+  it("can be turned off on Windows where Netwend turned it on", () => {
+    const servers = ["1.1.1.1"];
+    expect(canDecrypt({ servers, encryption: "on", encryptable: ["1.1.1.1"] })).toBe(true);
+    // Turned on in Windows Settings, or off anyway.
+    expect(canDecrypt({ servers, encryption: "on", encryptable: ["8.8.8.8"] })).toBe(false);
+    expect(canDecrypt({ servers, encryption: "off", encryptable: ["1.1.1.1"] })).toBe(false);
   });
 });
