@@ -4,10 +4,10 @@
 //! System Settings, and the user can remove it there or through Netwend. No
 //! network setting is changed behind the user's back.
 //!
-//! Windows 11 encrypts DNS itself for the servers it knows (Cloudflare,
-//! Google, Quad9) once they are set and "Encrypted only" is chosen in
-//! Settings, so on Windows Netwend only tests the servers.
+//! Windows 11 needs no profile: It encrypts DNS itself, and Netwend turns that
+//! on together with the servers (see [`crate::dns_settings`]).
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -88,6 +88,13 @@ pub fn provider(id: &str) -> Option<&'static DohProvider> {
     PROVIDERS.iter().find(|provider| provider.id == id)
 }
 
+/// Where the DNS server `ip` is asked over HTTPS, when it's one of a
+/// provider's above.
+pub(crate) fn url_of(ip: &IpAddr) -> Option<&'static str> {
+    let has = |provider: &&DohProvider| provider.servers.iter().any(|own| own.parse() == Ok(*ip));
+    PROVIDERS.iter().find(has).map(|provider| provider.url)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EncryptedDnsState {
@@ -165,7 +172,7 @@ impl EncryptedDns {
     pub fn download(&self, provider: &DohProvider) -> Result<EncryptedDnsState> {
         if !Self::supported() && self.osascript.is_some() {
             return Err(Error::Unsupported(
-                "Encrypted DNS profiles are for macOS; on Windows 11, choose DNS encryption in Settings, Network & internet".into(),
+                "Encrypted DNS profiles are for macOS; on Windows 11, `netwend dns set` turns encryption on".into(),
             ));
         }
         std::fs::create_dir_all(&self.data_dir).map_err(|source| Error::Io {

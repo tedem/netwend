@@ -41,6 +41,16 @@ export const dns: Record<string, string> = {
   "Custom DNS servers": "Özel DNS sunucuları",
   "WARP is on and answers DNS itself, so these servers take effect once WARP is off.":
     "WARP açık ve DNS'i kendisi yanıtlıyor; bu sunucular WARP kapatılınca geçerli olur.",
+  "Encrypted over HTTPS": "HTTPS üzerinden şifreli",
+  "Not encrypted, so your network can read and change the answers.":
+    "Şifreli değil; ağınız yanıtları okuyabilir ve değiştirebilir.",
+  "Turn on encryption": "Şifrelemeyi aç",
+  "Not encrypted, so your network can read and change the answers. Turning that on needs Windows 11 and no policy against it.":
+    "Şifreli değil; ağınız yanıtları okuyabilir ve değiştirebilir. Şifrelemeyi açmak için Windows 11 gerekir ve bir ilkenin bunu engellememesi gerekir.",
+  "Encrypted DNS is on through {provider} and answers instead of these servers. Turn it off below to use them.":
+    "Şifreli DNS {provider} ile açık ve bu sunucuların yerine yanıt veriyor. Bu sunucuları kullanmak için onu aşağıdan kapatın.",
+  "Then System Settings opens, where you install the profile that encrypts your lookups.":
+    "Ardından Sistem Ayarları açılır, sorgularınızı şifreleyen profili orada yüklersiniz.",
   "Use automatic": "Otomatiği kullan",
   "Use these servers": "Bu sunucuları kullan",
   "Windows keeps IPv4 and IPv6 servers apart, so it also asks {servers} from your network. To replace that too, choose a service above, or enter both IPv4 and IPv6 addresses.":
@@ -123,8 +133,8 @@ export const dns: Record<string, string> = {
   "On. This computer's lookups go to {provider} over HTTPS, where the network can't read or change them.":
     "Açık. Bu bilgisayarın sorguları HTTPS üzerinden {provider} ile çözülüyor; ağ bunları okuyamaz ya da değiştiremez.",
   "the chosen provider": "seçilen sağlayıcı",
-  "Netwend can't turn this on here. On Windows 11, choose DNS over HTTPS in Settings, Network & internet, your connection, DNS server assignment.":
-    "Netwend bunu burada açamaz. Windows 11'de Ayarlar > Ağ ve internet > bağlantınız > DNS sunucusu ataması bölümünde HTTPS üzerinden DNS'i seçin.",
+  "{provider} doesn't answer over HTTPS on this network, so encryption wasn't turned on.":
+    "{provider} bu ağda HTTPS üzerinden yanıt vermiyor, bu yüzden şifreleme açılmadı.",
   "Netwend can't turn this on here. The times below still show which providers this network lets through.":
     "Netwend bunu burada açamaz. Aşağıdaki süreler yine de bu ağın hangi sağlayıcılara izin verdiğini gösterir.",
   "Off. Lookups travel unencrypted, so the network can read them and answer for them.":

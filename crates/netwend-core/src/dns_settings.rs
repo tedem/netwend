@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::admin::{self, AdminError};
-use crate::dns_windows::{self, Connection, Connections};
+use crate::dns_windows::{self, Connection, Connections, HttpsChange, HttpsServer};
+use crate::encrypted_dns;
 use crate::files::{self, Lock};
 use crate::netservice::{self, Tools};
 use crate::{Error, Result};
@@ -107,6 +108,32 @@ pub struct SavedDns {
     /// written back: They would then hold on every other network too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub per_network: Vec<String>,
+    /// How Windows asked the servers before that Netwend turned HTTPS on for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub https: Vec<SavedHttps>,
+}
+
+/// How Windows asked a server before Netwend turned HTTPS on for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedHttps {
+    pub server: IpAddr,
+    /// Whether Windows had it on its list of servers it can ask over HTTPS.
+    pub listed: bool,
+    pub on: bool,
+    pub fallback: bool,
+}
+
+/// Whether the servers in use are asked over HTTPS, where the network can't
+/// read or change the answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DnsEncryption {
+    On,
+    /// At least one isn't, and choosing the servers again turns it on.
+    Off,
+    /// This Windows can't, or a policy forbids it.
+    Unavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -124,6 +151,10 @@ pub struct DnsState {
     /// The connection has no IPv6, so it takes IPv4 servers only.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ipv4_only: bool,
+    /// Windows only, and `None` when nothing is known of the servers: They
+    /// come from the network, or aren't those of a known provider.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<DnsEncryption>,
     /// What "Restore" puts back, while a change of Netwend's is in place.
     pub saved: Option<SavedDns>,
     /// What the user should hear about this call, one thing a line: that
@@ -140,6 +171,45 @@ struct Active {
     per_network: Vec<String>,
     network: Vec<String>,
     ipv4_only: bool,
+    https: Option<Vec<HttpsServer>>,
+    https_by_hand: Vec<IpAddr>,
+}
+
+impl Active {
+    fn is_encrypted(&self, ip: &IpAddr) -> bool {
+        let list = self.https.iter().flatten();
+        self.https_by_hand.contains(ip) || list.into_iter().any(|one| one.server == *ip && one.on)
+    }
+
+    /// Those of `servers` that can be asked over HTTPS and aren't yet.
+    fn to_encrypt(&self, servers: &[String]) -> Vec<HttpsChange> {
+        if self.https.is_none() {
+            return Vec::new();
+        }
+        addresses(servers)
+            .into_iter()
+            .filter(|ip| !self.is_encrypted(ip))
+            .filter_map(|ip| Some(HttpsChange::On(ip, encrypted_dns::url_of(&ip)?)))
+            .collect()
+    }
+
+    fn encryption(&self) -> Option<DnsEncryption> {
+        self.interface.as_ref()?;
+        let servers = addresses(&self.servers);
+        if servers.iter().all(|ip| self.is_encrypted(ip)) {
+            // One of the network's next to them is still asked in the open.
+            let on = !servers.is_empty() && self.network.is_empty();
+            return on.then_some(DnsEncryption::On);
+        }
+        let known = servers
+            .iter()
+            .any(|ip| !self.is_encrypted(ip) && encrypted_dns::url_of(ip).is_some());
+        known.then_some(if self.https.is_some() {
+            DnsEncryption::Off
+        } else {
+            DnsEncryption::Unavailable
+        })
+    }
 }
 
 impl From<Connection> for Active {
@@ -151,6 +221,8 @@ impl From<Connection> for Active {
             per_network: found.per_network,
             network: found.network,
             ipv4_only: !found.ipv6,
+            https: found.https,
+            https_by_hand: found.https_by_hand,
         }
     }
 }
@@ -279,6 +351,7 @@ impl DnsSettings {
                 servers: Vec::new(),
                 network: Vec::new(),
                 ipv4_only: false,
+                encryption: None,
                 saved: None,
                 warning: None,
             });
@@ -286,6 +359,7 @@ impl DnsSettings {
         let active = self.active()?;
         Ok(DnsState {
             supported: true,
+            encryption: active.encryption(),
             service: Some(active.service),
             servers: active.servers,
             network: active.network,
@@ -358,19 +432,66 @@ impl DnsSettings {
                 interface: active.interface.clone(),
                 servers: active.servers.clone(),
                 per_network: active.per_network.clone(),
+                https: Vec::new(),
             };
             self.write_saved(&before)?;
         }
+        let https = active.to_encrypt(&wanted);
+        self.record_https(&active, &https)?;
         let target = (active.service.as_str(), active.interface.as_deref());
-        if let Err(error) = self.apply(target, &wanted) {
+        if let Err(error) = self.apply(target, &wanted, &https) {
             // Nothing changed, so there is nothing to undo. On Windows a
             // change can fail halfway, and then the record is still needed.
-            if recorded_now && self.active().is_ok_and(|now| now.servers == active.servers) {
+            let same = |now: Active| now.servers == active.servers && now.https == active.https;
+            if recorded_now && self.active().is_ok_and(same) {
                 let _ = fs::remove_file(&self.restore_path);
             }
             return Err(error);
         }
-        self.state_with(warnings)
+        let mut state = self.state_with(warnings)?;
+        if !https.is_empty() && state.encryption == Some(DnsEncryption::Off) {
+            let told = "Windows set the DNS servers but didn't turn on HTTPS for them, so your network can still read and change the answers";
+            state.warning = Some(match state.warning {
+                Some(before) => format!("{before}\n{told}"),
+                None => told.to_owned(),
+            });
+        }
+        Ok(state)
+    }
+
+    /// Adds to the record how Windows asks the servers that HTTPS is about to
+    /// be turned on for. One that a record already has keeps what it says:
+    /// Windows's list holds for every connection, so what is there now may be
+    /// Netwend's own.
+    fn record_https(&self, active: &Active, changes: &[HttpsChange]) -> Result<()> {
+        let Some(mut saved) = self.saved().filter(|_| !changes.is_empty()) else {
+            return Ok(());
+        };
+        let waiting = self.waiting();
+        for change in changes {
+            let HttpsChange::On(ip, _) = change else {
+                continue;
+            };
+            if saved.https.iter().any(|known| known.server == *ip) {
+                continue;
+            }
+            let earlier = waiting.iter().flat_map(|other| &other.https);
+            let mut list = active.https.iter().flatten();
+            let now = list.find(|one| one.server == *ip);
+            saved.https.push(
+                earlier
+                    .into_iter()
+                    .find(|known| known.server == *ip)
+                    .cloned()
+                    .unwrap_or(SavedHttps {
+                        server: *ip,
+                        listed: now.is_some(),
+                        on: now.is_some_and(|one| one.on),
+                        fallback: now.is_some_and(|one| one.fallback),
+                    }),
+            );
+        }
+        self.write_saved(&saved)
     }
 
     /// Puts back what the service had before Netwend's first change, and
@@ -431,7 +552,7 @@ impl DnsSettings {
             return put_back_on_windows(windows.as_ref(), saved);
         }
         if self.tools.has_service(&saved.service) {
-            self.apply((saved.service.as_str(), None), &saved.servers)?;
+            self.apply((saved.service.as_str(), None), &saved.servers, &[])?;
         }
         Ok(None)
     }
@@ -461,10 +582,17 @@ impl DnsSettings {
     }
 
     /// Sets `servers` on `service` and reads them back. When that didn't
-    /// take, asks for an administrator and tries once more.
-    fn apply(&self, (service, interface): (&str, Option<&str>), servers: &[String]) -> Result<()> {
+    /// take, asks for an administrator and tries once more. `https` is for
+    /// Windows only.
+    fn apply(
+        &self,
+        (service, interface): (&str, Option<&str>),
+        servers: &[String],
+        https: &[HttpsChange],
+    ) -> Result<()> {
         if let Some(windows) = &self.windows {
-            return apply_on_windows(windows.as_ref(), service, interface, servers, |found| {
+            let target = (service, interface);
+            return apply_on_windows(windows.as_ref(), target, servers, https, |found| {
                 found.servers.clone()
             });
         }
@@ -525,8 +653,14 @@ impl DnsSettings {
             per_network: Vec::new(),
             network: Vec::new(),
             ipv4_only: false,
+            https: None,
+            https_by_hand: Vec::new(),
         })
     }
+}
+
+fn addresses(servers: &[String]) -> Vec<IpAddr> {
+    servers.iter().filter_map(|ip| ip.parse().ok()).collect()
 }
 
 /// Whether the record is about this service.
@@ -564,45 +698,76 @@ fn of_connection(found: &Connection) -> Vec<String> {
 
 /// Gives a Windows connection its servers back. Those it had for one network
 /// only aren't set for the whole connection: Windows may use them again by
-/// itself, and when it doesn't, the user hears which they were.
+/// itself, and when it doesn't, the user hears which they were. HTTPS goes
+/// back to how it was too.
 fn put_back_on_windows(windows: &dyn Connections, saved: &SavedDns) -> Result<Option<String>> {
     let for_network = |ip: &&String| saved.per_network.contains(ip);
     let own = saved.servers.iter().filter(|ip| !for_network(ip));
     let own: Vec<String> = own.cloned().collect();
     let interface = saved.interface.as_deref();
-    apply_on_windows(windows, &saved.service, interface, &own, of_connection)?;
-    if saved.per_network.is_empty() {
+    let found = windows.read(interface).map_err(Error::Adapter)?;
+    let https = found.map_or_else(Vec::new, |found| https_back(&found, saved));
+    let target = (saved.service.as_str(), interface);
+    apply_on_windows(windows, target, &own, &https, of_connection)?;
+    if saved.per_network.is_empty() && https.is_empty() {
         return Ok(None);
     }
     let now = windows.read(interface).map_err(Error::Adapter)?;
-    let back = now.is_some_and(|now| saved.per_network.iter().all(|ip| now.servers.contains(ip)));
-    Ok((!back).then(|| {
-        format!(
+    let mut warnings = Vec::new();
+    let in_use = |now: &Connection| saved.per_network.iter().all(|ip| now.servers.contains(ip));
+    if !saved.per_network.is_empty() && !now.as_ref().is_some_and(in_use) {
+        warnings.push(format!(
             "The DNS servers {} were for one network only, so Netwend didn't set them for every network. If that network doesn't use them again, enter them in Windows Settings",
             saved.per_network.join(", ")
-        )
-    }))
+        ));
+    }
+    if now.is_some_and(|now| !https_back(&now, saved).is_empty()) {
+        warnings.push(
+            "Windows put the DNS servers back but still asks the ones Netwend set over HTTPS wherever they're used".to_owned(),
+        );
+    }
+    Ok((!warnings.is_empty()).then(|| warnings.join("\n")))
 }
 
-/// Sets `servers` on the connection `interface` and reads them back with
-/// `set`, for a moment again and again: Windows takes the change over in its
-/// own time.
+/// What is left to do until Windows asks the recorded servers as before.
+fn https_back(found: &Connection, saved: &SavedDns) -> Vec<HttpsChange> {
+    let list = found.https.as_deref().unwrap_or_default();
+    let back = |before: &SavedHttps| {
+        let now = list.iter().find(|one| one.server == before.server)?;
+        if !before.listed {
+            return Some(HttpsChange::Remove(before.server));
+        }
+        let was = HttpsServer {
+            server: before.server,
+            on: before.on,
+            fallback: before.fallback,
+        };
+        (*now != was).then_some(HttpsChange::Back(was))
+    };
+    saved.https.iter().filter_map(back).collect()
+}
+
+/// Sets `servers` on the connection `interface`, makes the changes to HTTPS
+/// in the same step, and reads the servers back with `set`, for a moment
+/// again and again: Windows takes the change over in its own time.
 fn apply_on_windows(
     windows: &dyn Connections,
-    service: &str,
-    interface: Option<&str>,
+    (service, interface): (&str, Option<&str>),
     servers: &[String],
+    https: &[HttpsChange],
     set: fn(&Connection) -> Vec<String>,
 ) -> Result<()> {
     let read = || windows.read(interface).map_err(Error::Adapter);
     let found = read()?.ok_or_else(|| unchanged(service))?;
     // IPv4 alone also matches while the network's IPv6 servers are asked:
     // Nothing would change, so nobody is asked for permission either.
-    if set(&found) == servers {
+    let there = set(&found) == servers;
+    if there && https.is_empty() {
         return Ok(());
     }
-    let addresses: Vec<IpAddr> = servers.iter().filter_map(|ip| ip.parse().ok()).collect();
-    windows.write(found.index, &addresses).map_err(refused)?;
+    let wanted = addresses(servers);
+    let wanted = (!there).then_some(wanted.as_slice());
+    windows.write(found.index, wanted, https).map_err(refused)?;
     for look in 0..WINDOWS_LOOKS {
         if look > 0 {
             windows.pause();
@@ -710,6 +875,7 @@ esac
                 interface: None,
                 servers: vec!["192.168.1.1".into()],
                 per_network: Vec::new(),
+                https: Vec::new(),
             })
         );
 
@@ -746,6 +912,7 @@ esac
                 interface: None,
                 servers: Vec::new(),
                 per_network: Vec::new(),
+                https: Vec::new(),
             })
         );
 
@@ -859,7 +1026,24 @@ mod windows_tests {
         /// Servers that Windows uses again for the network in use once the
         /// connection has none of its own.
         of_network: Vec<String>,
+        refuses_https: bool,
         asked: usize,
+    }
+
+    fn change_https(list: &mut Vec<HttpsServer>, changes: &[HttpsChange]) {
+        for change in changes {
+            let (ip, new) = match change {
+                HttpsChange::On(ip, _) => (ip, Some((true, true))),
+                HttpsChange::Back(was) => (&was.server, Some((was.on, was.fallback))),
+                HttpsChange::Remove(ip) => (ip, None),
+            };
+            list.retain(|one| one.server != *ip);
+            list.extend(new.map(|(on, fallback)| HttpsServer {
+                server: *ip,
+                on,
+                fallback,
+            }));
+        }
     }
 
     struct Shared(Arc<Mutex<Fake>>);
@@ -874,19 +1058,35 @@ mod windows_tests {
             })
         }
 
-        fn write(&self, index: u32, servers: &[IpAddr]) -> std::result::Result<(), AdminError> {
+        fn write(
+            &self,
+            index: u32,
+            servers: Option<&[IpAddr]>,
+            https: &[HttpsChange],
+        ) -> std::result::Result<(), AdminError> {
             let mut fake = self.0.lock().unwrap();
             fake.asked += 1;
             let (fails, halfway) = (fake.fails.clone(), fake.halfway);
             let of_network = fake.of_network.clone();
             let mut all = fake.connections.iter_mut();
             let found = all.find(|found| found.index == index).unwrap();
-            if fails.is_none() || halfway {
+            if servers.is_some() && (fails.is_none() || halfway) {
                 found.servers.clear();
             }
             if let Some(error) = fails {
                 return Err(error);
             }
+            if !fake.refuses_https {
+                // One list for every connection.
+                for connection in &mut fake.connections {
+                    change_https(connection.https.as_mut().unwrap(), https);
+                }
+            }
+            let Some(servers) = servers else {
+                return Ok(());
+            };
+            let mut all = fake.connections.iter_mut();
+            let found = all.find(|found| found.index == index).unwrap();
             found.servers = servers.iter().map(IpAddr::to_string).collect();
             found.per_network.clear();
             if servers.is_empty() {
@@ -908,6 +1108,13 @@ mod windows_tests {
             servers: servers.iter().map(|&ip| ip.into()).collect(),
             per_network: Vec::new(),
             network: Vec::new(),
+            // Windows knows Cloudflare's and not AdGuard's.
+            https: Some(vec![HttpsServer {
+                server: "1.1.1.1".parse().unwrap(),
+                on: false,
+                fallback: false,
+            }]),
+            https_by_hand: Vec::new(),
         }
     }
 
@@ -956,6 +1163,92 @@ mod windows_tests {
         }
         let restored = settings.restore().unwrap();
         assert!(restored.servers.is_empty());
+        assert!(!settings.restore_pending());
+    }
+
+    #[test]
+    fn https_comes_with_the_servers_and_goes_with_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let wifi = connection("Wi-Fi", 3, &[]);
+        let before = wifi.https.clone();
+        let (settings, fake) = settings(dir.path(), vec![wifi]);
+        assert_eq!(settings.state().unwrap().encryption, None);
+        // Both in one step, so Windows asks the person once.
+        let changed = settings.set(&ips(&["1.1.1.1", "94.140.14.14"])).unwrap();
+        assert_eq!(changed.encryption, Some(DnsEncryption::On));
+        assert_eq!(changed.warning, None);
+        assert_eq!(fake.lock().unwrap().asked, 1);
+        // A second choice doesn't take the first one's HTTPS for the
+        // computer's own.
+        settings.set(&ips(&["8.8.8.8"])).unwrap();
+        settings.set(&ips(&["1.1.1.1"])).unwrap();
+        let restored = settings.restore().unwrap();
+        assert_eq!(restored.warning, None);
+        assert_eq!(fake.lock().unwrap().connections[0].https, before);
+    }
+
+    #[test]
+    fn servers_from_an_older_version_get_https_without_being_set_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let wifi = connection("Wi-Fi", 3, &["1.1.1.1"]);
+        let (settings, fake) = settings(dir.path(), vec![wifi]);
+        // As 0.8.0 wrote it.
+        let old = r#"{"service":"Wi-Fi","interface":"{Wi-Fi}","servers":[]}"#;
+        fs::write(dir.path().join(RESTORE_FILE), old).unwrap();
+        assert_eq!(
+            settings.state().unwrap().encryption,
+            Some(DnsEncryption::Off)
+        );
+        let changed = settings.set(&ips(&["1.1.1.1"])).unwrap();
+        assert_eq!(changed.encryption, Some(DnsEncryption::On));
+        let restored = settings.restore().unwrap();
+        assert!(restored.servers.is_empty());
+        let fake = fake.lock().unwrap();
+        assert!(!fake.connections[0].https.as_ref().unwrap()[0].on);
+    }
+
+    #[test]
+    fn https_the_person_turned_on_stays_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut wifi = connection("Wi-Fi", 3, &["1.1.1.1", "8.8.8.8"]);
+        wifi.https.as_mut().unwrap()[0].on = true;
+        wifi.https_by_hand = ips(&["8.8.8.8"]);
+        let (settings, fake) = settings(dir.path(), vec![wifi]);
+        let changed = settings.set(&ips(&["1.1.1.1", "8.8.8.8"])).unwrap();
+        assert_eq!(changed.encryption, Some(DnsEncryption::On));
+        assert_eq!(fake.lock().unwrap().asked, 0);
+        // A server of the network next to them is asked in the open.
+        fake.lock().unwrap().connections[0].network = vec!["fe80::1".into()];
+        assert_eq!(settings.state().unwrap().encryption, None);
+    }
+
+    #[test]
+    fn https_that_windows_lacks_or_refuses_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let (settings, fake) = settings(dir.path(), vec![connection("Wi-Fi", 3, &[])]);
+        fake.lock().unwrap().refuses_https = true;
+        let changed = settings.set(&ips(&["1.1.1.1"])).unwrap();
+        assert_eq!(changed.servers, ["1.1.1.1"]);
+        assert_eq!(changed.encryption, Some(DnsEncryption::Off));
+        assert!(changed.warning.unwrap().contains("HTTPS"));
+
+        // Windows 10: The servers change, and nothing more is tried.
+        fake.lock().unwrap().connections[0].https = None;
+        let changed = settings.set(&ips(&["8.8.8.8"])).unwrap();
+        assert_eq!(changed.encryption, Some(DnsEncryption::Unavailable));
+        assert_eq!(changed.warning, None);
+        // Servers of nobody Netwend knows.
+        let other = settings.set(&ips(&["192.0.2.1"])).unwrap();
+        assert_eq!(other.encryption, None);
+    }
+
+    #[test]
+    fn a_canceled_change_of_https_leaves_no_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let wifi = connection("Wi-Fi", 3, &["1.1.1.1"]);
+        let (settings, fake) = settings(dir.path(), vec![wifi]);
+        fake.lock().unwrap().fails = Some(AdminError::Canceled);
+        assert!(settings.set(&ips(&["1.1.1.1"])).is_err());
         assert!(!settings.restore_pending());
     }
 

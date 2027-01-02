@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 use netwend_core::cache::{Cache, Flusher};
 use netwend_core::diag::{self, DnsReport, LatencyOptions, LatencyReport};
 use netwend_core::dns::{self, ResolverReport};
-use netwend_core::dns_settings::{self, DnsSettings, DnsState};
+use netwend_core::dns_settings::{self, DnsEncryption, DnsSettings, DnsState};
 use netwend_core::encrypted_dns::{self, EncryptedDns};
 use netwend_core::loaded;
 use netwend_core::netinfo;
@@ -979,6 +979,16 @@ fn print_dns_state(state: &DnsState) {
             "Also asked, from the network: {}. To replace them too, set IPv6 servers as well as IPv4 ones",
             state.network.join(", ")
         );
+    }
+    match state.encryption {
+        Some(DnsEncryption::On) => println!("Encryption: on, over HTTPS"),
+        Some(DnsEncryption::Off) => println!(
+            "Encryption: off, so your network can read and change the answers; `netwend dns set` with the same servers turns it on"
+        ),
+        Some(DnsEncryption::Unavailable) => {
+            println!("Encryption: off; turning it on needs Windows 11 and no policy against it")
+        }
+        None => {}
     }
     if let Some(saved) = &state.saved {
         let before = if saved.servers.is_empty() {

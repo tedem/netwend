@@ -268,6 +268,8 @@ export interface DnsState {
   network?: string[];
   /** The connection has no IPv6, so it takes IPv4 servers only. */
   ipv4Only?: boolean;
+  /** Whether the servers are asked over HTTPS; Windows only, and missing when nothing is known of them. */
+  encryption?: "on" | "off" | "unavailable";
   /** What Restore puts back, while a change of Netwend's is in place. */
   saved: SavedDns | null;
   /** What couldn't be put back, and why: a sentence for the user on each line. */

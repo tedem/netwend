@@ -14,6 +14,8 @@
 //                                                    what goes wrong
 //   localStorage["netwend-mock-trouble"] = "home", "line", or "blocked"
 //                                                    what Checkup finds
+//   localStorage["netwend-mock-encryption"] = "on", "off", or "unavailable"
+//                                                    DNS over HTTPS on Windows
 //   localStorage["netwend-mock-outages"] = "none", "now", or "new"
 // Shift+Escape plays the close button, Shift+Backspace a quit with apps
 // open, Shift+Delete a quit that failed, Shift+Enter a network not followed.
@@ -152,6 +154,8 @@ function pause(ms: number) {
 }
 
 const mockDns: DnsState = { supported: true, service: "Wi-Fi", servers: [], saved: null };
+
+const mockEncryption = () => (localStorage.getItem("netwend-mock-encryption") ?? undefined) as DnsState["encryption"];
 
 export const mockBackend: Backend = {
   snapshot: async () => snapshot(),
@@ -302,12 +306,14 @@ export const mockBackend: Backend = {
   dnsSettings: async () =>
     localStorage.getItem("netwend-mock-windows-dns")
       ? { ...mockDns, service: "Ethernet", servers: ["1.1.1.1", "1.0.0.1"], network: ["fe80::1"] }
-      : { ...mockDns },
+      : mockEncryption()
+        ? { ...mockDns, service: "Ethernet", servers: ["1.1.1.1", "1.0.0.1"], encryption: mockEncryption() }
+        : { ...mockDns },
   setDns: async (servers) => {
     await pause(700);
     mockDns.saved ??= { service: mockDns.service!, servers: [...mockDns.servers] };
     mockDns.servers = [...servers];
-    return { ...mockDns };
+    return mockEncryption() === "off" ? { ...mockDns, service: "Ethernet", encryption: "on" } : { ...mockDns };
   },
   setTrayState: async () => undefined,
   setMenus: async () => undefined,
@@ -419,7 +425,7 @@ export const mockBackend: Backend = {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   },
-  encryptedDns: async () => ({ ...mockEncrypted }),
+  encryptedDns: async () => ({ ...mockEncrypted, supported: !localStorage.getItem("netwend-mock-platform") }),
   installEncryptedDns: async (provider) => {
     await pause(600);
     // The mock plays the user approving it in System Settings.

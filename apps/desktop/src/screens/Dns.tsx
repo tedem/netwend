@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Check, Info, RotateCcw, RotateCw, TriangleAlert } from "lucide-react";
+import { Check, Info, Lock, LockOpen, RotateCcw, RotateCw, TriangleAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api";
@@ -11,8 +11,9 @@ import { answerText, divergent, dnsText, inUse, publicMedian, resolverKey, resol
 import { clock, ms } from "../format";
 import { fromBackend, t } from "../i18n";
 import { useKept } from "../kept";
+import { platform } from "../platform";
 import { rich } from "../rich";
-import type { Backend, DnsPreset, DnsState, ResolverReport } from "../types";
+import type { Backend, DnsPreset, DnsState, EncryptedDnsState, ResolverReport } from "../types";
 import { BrowserCookies } from "./dns/BrowserCookies";
 import { ClearCaches } from "./dns/ClearCaches";
 import { EncryptedDns } from "./dns/EncryptedDns";
@@ -24,6 +25,9 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
   const [running, setRunning] = useKept("dns.running", false);
   const [failure, setFailure] = useKept<string | null>("dns.failure", null);
   const [checkedAt, setCheckedAt] = useKept<number | null>("dns.checkedAt", null);
+  const [profile, setProfile] = useState<EncryptedDnsState | null>(null);
+  // The provider just chosen above. Its profile, on macOS, is the other half.
+  const [chosen, setChosen] = useState<{ id: string } | null>(null);
 
   async function compare() {
     setRunning(true);
@@ -54,9 +58,18 @@ export function Dns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) 
 
   return (
     <Page title="DNS">
-      <Servers backend={backend} warpOn={warpOn} reports={reports} onChanged={() => void compare()} />
+      <Servers
+        backend={backend}
+        warpOn={warpOn}
+        reports={reports}
+        profile={profile}
+        onChanged={(preset) => {
+          void compare();
+          setChosen(preset ? { id: preset } : null);
+        }}
+      />
 
-      <EncryptedDns backend={backend} warpOn={warpOn} />
+      <EncryptedDns backend={backend} warpOn={warpOn} state={profile} setState={setProfile} chosen={chosen} />
 
       <div className="mt-9">
         <SectionLabel
@@ -199,17 +212,20 @@ function Servers({
   backend,
   warpOn,
   reports,
+  profile,
   onChanged,
 }: {
   backend: Backend;
   warpOn: boolean;
   reports: ResolverReport[] | null;
-  onChanged(): void;
+  profile: EncryptedDnsState | null;
+  /** With the id of the preset that was set, if it was one. */
+  onChanged(preset: string | null): void;
 }) {
   const [state, setState] = useState<DnsState | null>(null);
   const [presets, setPresets] = useState<DnsPreset[]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [busy, setBusy] = useState<"apply" | "restore" | null>(null);
+  const [busy, setBusy] = useState<"apply" | "encrypt" | "restore" | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [flushed, setFlushed] = useState<"offer" | "busy" | "done" | null>(null);
 
@@ -265,19 +281,32 @@ function Servers({
   const shown = choice ?? currentChoice;
   const wanted = shown ? serversOf(shown) : null;
   const changed = state !== null && wanted !== null && !inUse(wanted, state);
+  // macOS asks the provider of Netwend's profile, whatever servers are set.
+  const instead =
+    profile?.installed && !(currentChoice?.kind === "preset" && currentChoice.preset.id === profile.installed)
+      ? (presets.find((preset) => preset.id === profile.installed)?.name ?? t("the chosen provider"))
+      : null;
+  const needsProfile =
+    platform() === "macos" && choice?.kind === "preset" && profile?.installed !== choice.preset.id;
   const key = (item: Choice | null) =>
     item === null ? "" : item.kind === "preset" ? item.preset.id : item.kind;
 
-  async function act(kind: "apply" | "restore") {
+  async function act(kind: "apply" | "encrypt" | "restore") {
+    const preset = kind === "apply" && shown?.kind === "preset" ? shown.preset.id : null;
     setBusy(kind);
     setFailure(null);
     try {
-      const next = kind === "apply" && wanted ? await backend.setDns(wanted) : await backend.restoreDns();
+      const next =
+        kind === "apply" && wanted
+          ? await backend.setDns(wanted)
+          : kind === "encrypt"
+            ? await backend.setDns(current)
+            : await backend.restoreDns();
       setState(next);
       setWarning(next.warning ?? null);
       setChoice(null);
       setFlushed("offer");
-      onChanged();
+      onChanged(preset);
     } catch (error) {
       setFailure(errorMessage(error));
     } finally {
@@ -355,6 +384,36 @@ function Servers({
         />
       )}
 
+      {state?.encryption === "on" && (
+        <p className="mt-3 flex gap-2 text-[0.75rem] text-fg-2">
+          <Lock className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden />
+          {t("Encrypted over HTTPS")}
+        </p>
+      )}
+      {state?.encryption === "off" && (
+        <p className="mt-3 flex items-center gap-2 text-[0.75rem] text-warn">
+          <LockOpen className="size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">{t("Not encrypted, so your network can read and change the answers.")}</span>
+          <Button size="sm" busy={busy === "encrypt"} disabled={busy !== null} onClick={() => void act("encrypt")}>
+            {t("Turn on encryption")}
+          </Button>
+        </p>
+      )}
+      {state?.encryption === "unavailable" && (
+        <p className="mt-3 flex gap-2 text-[0.75rem] text-warn">
+          <LockOpen className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {t("Not encrypted, so your network can read and change the answers. Turning that on needs Windows 11 and no policy against it.")}
+        </p>
+      )}
+      {instead && (
+        <p className="mt-3 flex gap-2 text-[0.75rem] text-fg-3">
+          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {t("Encrypted DNS is on through {provider} and answers instead of these servers. Turn it off below to use them.", {
+            provider: instead,
+          })}
+        </p>
+      )}
+
       {state?.network && state.network.length > 0 && (
         <p role="status" className="selectable mt-3 flex gap-2 text-[0.75rem] text-warn">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -398,7 +457,10 @@ function Servers({
         {(changed || flushed) && (
           <span className="min-w-0 flex-1 text-[0.75rem] text-fg-3">
             {changed ? (
-              t("The system may ask for your permission or password.")
+              <>
+                {t("The system may ask for your permission or password.")}
+                {needsProfile && ` ${t("Then System Settings opens, where you install the profile that encrypts your lookups.")}`}
+              </>
             ) : flushed === "done" ? (
               <span className="text-ok" role="status">{t("DNS cache cleared")}</span>
             ) : flushed ? (

@@ -16,11 +16,25 @@ const TEST_NAME = "www.wikipedia.org";
 /**
  * DNS over HTTPS for the whole computer. Netwend writes a configuration profile
  * and opens it; macOS asks the user to install it in System Settings, so the
- * change is always the user's to make, and to undo.
+ * change is always the user's to make, and to undo. Choosing a provider's
+ * servers above opens its profile too. Windows 11 needs none: There, HTTPS
+ * comes with the servers.
  */
-export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: boolean }) {
+export function EncryptedDns({
+  backend,
+  warpOn,
+  state,
+  setState,
+  chosen,
+}: {
+  backend: Backend;
+  warpOn: boolean;
+  state: EncryptedDnsState | null;
+  setState(state: EncryptedDnsState): void;
+  /** The provider whose servers were just set; a new object each time. */
+  chosen: { id: string } | null;
+}) {
   const [providers, setProviders] = useState<DohProvider[]>([]);
-  const [state, setState] = useState<EncryptedDnsState | null>(null);
   const [results, setResults] = useKept<Record<string, DohResult> | null>("doh.results", null);
   const [testing, setTesting] = useKept("doh.testing", false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -44,6 +58,20 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
     // The first time only: What was measured stays while the app is open.
     if (!results && !testing) void test();
   }, []);
+
+  useEffect(() => {
+    if (!chosen || platform() !== "macos") return;
+    if (results?.[chosen.id]?.ms === null) {
+      // A profile of theirs would leave this network without any answers.
+      const provider = providers.find((one) => one.id === chosen.id)?.name ?? chosen.id;
+      setFailure(t("{provider} doesn't answer over HTTPS on this network, so encryption wasn't turned on.", { provider }));
+      return;
+    }
+    void act(chosen.id, async () => {
+      const now = await backend.encryptedDns();
+      return !now.supported || now.installed === chosen.id ? now : backend.installEncryptedDns(chosen.id);
+    });
+  }, [chosen]);
 
   // While a profile waits in System Settings, notice when it is installed.
   useEffect(() => {
@@ -85,30 +113,31 @@ export function EncryptedDns({ backend, warpOn }: { backend: Backend; warpOn: bo
         <span id="encrypted-label">{t("Encrypted DNS")}</span>
       </SectionLabel>
 
-      <div
-        className={clsx(
-          "mb-3 flex items-center gap-3 rounded-[18px] px-5 py-3.5 text-[0.8125rem]",
-          installed ? "bg-accent/10 text-fg" : "bg-fill text-fg-2",
-        )}
-      >
-        {installed ? <Lock className="size-4 shrink-0 text-accent" aria-hidden /> : <LockOpen className="size-4 shrink-0 text-fg-3" aria-hidden />}
-        <span className="flex-1">
-          {installed
-            ? t("On. This computer's lookups go to {provider} over HTTPS, where the network can't read or change them.", {
-                provider: inUse?.name ?? t("the chosen provider"),
-              })
-            : state && !state.supported
-              ? platform() === "windows"
-                ? t("Netwend can't turn this on here. On Windows 11, choose DNS over HTTPS in Settings, Network & internet, your connection, DNS server assignment.")
-                : t("Netwend can't turn this on here. The times below still show which providers this network lets through.")
-              : t("Off. Lookups travel unencrypted, so the network can read them and answer for them.")}
-        </span>
-        {installed && (
-          <Button size="sm" busy={busy === "remove"} onClick={() => void act("remove", () => backend.removeEncryptedDns())}>
-            {t("Turn off")}
-          </Button>
-        )}
-      </div>
+      {/* On Windows, the state is with the servers above. */}
+      {platform() !== "windows" && (
+        <div
+          className={clsx(
+            "mb-3 flex items-center gap-3 rounded-[18px] px-5 py-3.5 text-[0.8125rem]",
+            installed ? "bg-accent/10 text-fg" : "bg-fill text-fg-2",
+          )}
+        >
+          {installed ? <Lock className="size-4 shrink-0 text-accent" aria-hidden /> : <LockOpen className="size-4 shrink-0 text-fg-3" aria-hidden />}
+          <span className="flex-1">
+            {installed
+              ? t("On. This computer's lookups go to {provider} over HTTPS, where the network can't read or change them.", {
+                  provider: inUse?.name ?? t("the chosen provider"),
+                })
+              : state && !state.supported
+                ? t("Netwend can't turn this on here. The times below still show which providers this network lets through.")
+                : t("Off. Lookups travel unencrypted, so the network can read them and answer for them.")}
+          </span>
+          {installed && (
+            <Button size="sm" busy={busy === "remove"} onClick={() => void act("remove", () => backend.removeEncryptedDns())}>
+              {t("Turn off")}
+            </Button>
+          )}
+        </div>
+      )}
 
       {state?.downloaded && !installed && (
         <div className="mb-2 rounded-lg bg-accent/10 px-3 py-2.5 text-[0.8125rem] text-fg-2" role="status">

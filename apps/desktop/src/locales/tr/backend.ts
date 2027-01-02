@@ -62,6 +62,10 @@ export const backend: Record<string, string> = {
     "{name} bağlı değil ve Netwend'in ayarladığı DNS sunucuları onda hâlâ duruyor. Önce bağlayın, sonra \"DNS\" ekranında \"Geri yükle\" düğmesine basın",
   "The DNS servers {name} were for one network only, so Netwend didn't set them for every network. If that network doesn't use them again, enter them in Windows Settings":
     "{name} DNS sunucuları yalnızca tek bir ağ içindi, bu yüzden Netwend onları bütün ağlar için ayarlamadı. O ağ bu sunucuları yeniden kullanmıyorsa onları Windows Ayarları'nda girin",
+  "Windows set the DNS servers but didn't turn on HTTPS for them, so your network can still read and change the answers":
+    "Windows DNS sunucularını ayarladı ama onlar için HTTPS'i açmadı, bu yüzden ağınız yanıtları hâlâ okuyabilir ve değiştirebilir",
+  "Windows put the DNS servers back but still asks the ones Netwend set over HTTPS wherever they're used":
+    "Windows DNS sunucularını eski haline getirdi ama Netwend'in ayarladığı sunuculara, kullanıldıkları her yerde hâlâ HTTPS üzerinden soruyor",
   "the DNS servers of {name} didn't change": "DNS sunucuları değişmedi: {name}",
   "the proxy settings of {name} didn't change": "Proxy ayarları değişmedi: {name}",
   "this computer's proxy settings didn't change": "Bu bilgisayarın proxy ayarları değişmedi",

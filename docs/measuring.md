@@ -112,8 +112,26 @@ Windows doesn't go back to them by itself, Netwend says which they were.
 Windows keeps the servers for IPv4 and IPv6 apart. When only the IPv4 ones are
 changed, it can still ask your router over IPv6, and a name filtered there stays
 filtered. Cloudflare, Google, Quad9, and AdGuard therefore replace both, and the
-screen says when a server of your network is still asked. Netwend doesn't turn
-on encryption for these servers: Use Windows's own settings for that.
+screen says when a server of your network is still asked.
+
+### Encryption
+
+A network can read and change DNS lookups that aren't encrypted, whichever
+server they go to. When you choose Cloudflare, Google, Quad9, or AdGuard,
+Netwend therefore turns on DNS over HTTPS as well:
+
+- **Windows 11:** Netwend turns it on in the same step as the servers. Where
+  HTTPS is blocked, Windows goes back to asking without encryption, so names
+  still resolve. Windows keeps this for each server and not for each
+  connection, and **Restore** puts it back as it was.
+- **Windows 10, or a policy that forbids it:** Netwend can't turn it on. The
+  screen says that the servers aren't encrypted.
+- **macOS:** The app opens a profile in System Settings, and you install it
+  there. On the command line, that's `netwend dns encrypted install cloudflare`.
+  The profile stays after **Restore**: Turn it off under **Encrypted DNS**.
+
+For servers you set before, such as with Netwend 0.8.0 on Windows, the screen
+offers **Turn on encryption**.
 
 ## Clearing network caches
 
