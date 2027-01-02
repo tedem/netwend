@@ -81,6 +81,8 @@ const KEPT_AS = ". The record is kept as ";
 export const NAMED = [
   "{name} isn't an app Netwend found on this computer",
   "A profile named {name} already exists",
+  "{name} isn't connected, so its DNS servers weren't put back. Connect it, then choose \"Restore\" again",
+  "{name} isn't connected and still has the DNS servers that Netwend set. Connect it, then choose \"Restore\" on the \"DNS\" screen first",
 ];
 
 // For checking coverage while developing: the English texts shown without a

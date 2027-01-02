@@ -268,7 +268,7 @@ export interface DnsState {
   ipv4Only?: boolean;
   /** What Restore puts back, while a change of Netwend's is in place. */
   saved: SavedDns | null;
-  /** Set when the record of the servers from before couldn't be read, in a sentence for the user. */
+  /** What couldn't be put back, and why: a sentence for the user on each line. */
   warning?: string | null;
 }
 

@@ -28,6 +28,11 @@ pub use crate::netservice::service_for_device;
 
 const RESTORE_FILE: &str = "dns-restore.json";
 
+/// Keeps the records of Windows connections whose adapter was out when their
+/// servers should have gone back. Windows remembers an adapter's servers, so
+/// Netwend's are there again when it returns.
+const WAITING_FILE: &str = "dns-waiting.json";
+
 /// A public resolver with its addresses, offered as a one-click choice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,8 +121,8 @@ pub struct DnsState {
     pub ipv4_only: bool,
     /// What "Restore" puts back, while a change of Netwend's is in place.
     pub saved: Option<SavedDns>,
-    /// What the user should hear about this call: that Netwend's record of
-    /// the servers from before couldn't be read, so they can't be put back.
+    /// What the user should hear about this call, one thing a line: that
+    /// some servers from before couldn't be put back, and why.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
 }
@@ -153,6 +158,7 @@ pub struct DnsSettings {
     /// For the administrator dialog; `None` never asks.
     osascript: Option<PathBuf>,
     restore_path: PathBuf,
+    waiting_path: PathBuf,
     /// Where the lock that guards the record is.
     data_dir: PathBuf,
 }
@@ -164,6 +170,7 @@ impl DnsSettings {
             tools: Tools::system(),
             osascript: Some(PathBuf::from("/usr/bin/osascript")),
             restore_path: data_dir.join(RESTORE_FILE),
+            waiting_path: data_dir.join(WAITING_FILE),
             data_dir: data_dir.to_owned(),
         }
     }
@@ -175,6 +182,7 @@ impl DnsSettings {
             tools: Tools::stand_ins(networksetup, route),
             osascript: None,
             restore_path: data_dir.join(RESTORE_FILE),
+            waiting_path: data_dir.join(WAITING_FILE),
             data_dir: data_dir.to_owned(),
         }
     }
@@ -188,10 +196,65 @@ impl DnsSettings {
         serde_json::from_str(&text).ok()
     }
 
+    /// The records of connections whose adapter was out; Windows only.
+    fn waiting(&self) -> Vec<SavedDns> {
+        fs::read_to_string(&self.waiting_path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn write_waiting(&self, waiting: &[SavedDns]) -> Result<()> {
+        if waiting.is_empty() {
+            return match fs::remove_file(&self.waiting_path) {
+                Err(source) if source.kind() != std::io::ErrorKind::NotFound => Err(Error::Io {
+                    path: self.waiting_path.clone(),
+                    source,
+                }),
+                _ => Ok(()),
+            };
+        }
+        let text = serde_json::to_string(waiting).expect("saved DNS serializes");
+        crate::config::write_atomic(&self.waiting_path, text.as_bytes())
+    }
+
+    /// Takes the record of this connection off the waiting ones.
+    fn stop_waiting(&self, interface: Option<&str>) -> Result<()> {
+        let mut waiting = self.waiting();
+        waiting.retain(|saved| saved.interface.as_deref() != interface);
+        self.write_waiting(&waiting)
+    }
+
+    /// Whether the connection of a record from Windows is there. One that
+    /// can't be asked about counts as gone: Its record then stays.
+    fn is_there(&self, saved: &SavedDns) -> bool {
+        match (&self.windows, &saved.interface) {
+            (Some(windows), Some(id)) => windows.read(Some(id)).is_ok_and(|found| found.is_some()),
+            _ => false,
+        }
+    }
+
+    /// What Restore puts back now: the last change, or one whose adapter was
+    /// out and has returned.
+    fn to_restore(&self) -> Option<SavedDns> {
+        self.saved().or_else(|| {
+            self.waiting()
+                .into_iter()
+                .find(|saved| self.is_there(saved))
+        })
+    }
+
+    /// The name of a connection whose adapter was out when its servers should
+    /// have gone back, and whose record still waits for it; Windows only.
+    pub fn waits_for(&self) -> Option<String> {
+        let first = self.waiting().into_iter().next();
+        first.map(|saved| saved.service)
+    }
+
     /// Whether a change of Netwend's is in place that Restore can undo. A
     /// record that can't be read undoes nothing, so it doesn't count.
     pub fn restore_pending(&self) -> bool {
-        self.saved().is_some()
+        self.to_restore().is_some()
     }
 
     pub fn state(&self) -> Result<DnsState> {
@@ -213,7 +276,7 @@ impl DnsSettings {
             servers: active.servers,
             network: active.network,
             ipv4_only: active.ipv4_only,
-            saved: self.saved(),
+            saved: self.to_restore(),
             warning: None,
         })
     }
@@ -257,14 +320,22 @@ impl DnsSettings {
         // A record that can't be read says nothing about what was there.
         // It is kept aside, and the servers in place now are the ones this
         // change records.
-        let warning = self.set_unreadable_aside()?;
+        let mut warnings: Vec<String> = self.set_unreadable_aside()?.into_iter().collect();
         // A change made on another network is put back first: The record
         // holds one service, and the screen shows the active one.
         if let Some(saved) = self.saved()
             && !is_for(&saved, &active)
         {
-            self.put_back(&saved)?;
+            warnings.extend(self.put_back(&saved)?);
             self.remove_saved()?;
+        }
+        // This connection has Netwend's servers from before its adapter was
+        // taken out: What it had before those is what Restore goes back to.
+        if self.saved().is_none()
+            && let Some(earlier) = self.waiting().iter().find(|saved| is_for(saved, &active))
+        {
+            self.write_saved(earlier)?;
+            self.stop_waiting(earlier.interface.as_deref())?;
         }
         let recorded_now = self.saved().is_none();
         if recorded_now {
@@ -284,47 +355,71 @@ impl DnsSettings {
             }
             return Err(error);
         }
+        self.state_with(warnings)
+    }
+
+    /// Puts back what the service had before Netwend's first change, and
+    /// what an adapter that was out then and has returned had.
+    pub fn restore(&self) -> Result<DnsState> {
+        self.ensure_supported()?;
+        let _lock = self.lock()?;
+        let mut warnings = Vec::new();
+        if let Some(saved) = self.saved() {
+            warnings.extend(self.put_back(&saved)?);
+            self.remove_saved()?;
+        } else {
+            // A record that can't be read says nothing about what was
+            // there: The servers stay as they are, the record is kept
+            // aside, and the caller hears of it.
+            warnings.extend(self.set_unreadable_aside()?);
+        }
+        for returned in self.waiting() {
+            if self.is_there(&returned) {
+                warnings.extend(self.put_back(&returned)?);
+                self.stop_waiting(returned.interface.as_deref())?;
+            }
+        }
+        self.state_with(warnings)
+    }
+
+    fn state_with(&self, warnings: Vec<String>) -> Result<DnsState> {
         Ok(DnsState {
-            warning,
+            warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
             ..self.state()?
         })
     }
 
-    /// Puts back what the service had before Netwend's first change.
-    pub fn restore(&self) -> Result<DnsState> {
-        self.ensure_supported()?;
-        let _lock = self.lock()?;
-        let Some(saved) = self.saved() else {
-            // A record that can't be read says nothing about what was
-            // there: The servers stay as they are, the record is kept
-            // aside, and the caller hears of it.
-            let warning = self.set_unreadable_aside()?;
-            return Ok(DnsState {
-                warning,
-                ..self.state()?
-            });
-        };
-        self.put_back(&saved)?;
-        self.remove_saved()?;
-        self.state()
-    }
-
-    /// Gives the recorded service its servers back. A service that is gone,
-    /// such as an adapter taken out, has nothing left to put back.
-    fn put_back(&self, saved: &SavedDns) -> Result<()> {
-        let there = match &self.windows {
+    /// Gives the recorded service its servers back, and returns what the
+    /// user should hear. A service that is gone from macOS has nothing left
+    /// to put back. On Windows its adapter may only be out, and the record
+    /// then waits for it.
+    fn put_back(&self, saved: &SavedDns) -> Result<Option<String>> {
+        if let Some(windows) = &self.windows {
             // A record without an id isn't one from Windows.
-            Some(windows) => match &saved.interface {
-                Some(id) => windows.read(Some(id)).map_err(Error::Adapter)?.is_some(),
-                None => false,
-            },
-            None => self.tools.has_service(&saved.service),
-        };
-        if !there {
-            return Ok(());
+            let Some(id) = &saved.interface else {
+                return Ok(None);
+            };
+            if windows.read(Some(id)).map_err(Error::Adapter)?.is_none() {
+                let mut waiting = self.waiting();
+                if !waiting
+                    .iter()
+                    .any(|other| other.interface == saved.interface)
+                {
+                    waiting.push(saved.clone());
+                    self.write_waiting(&waiting)?;
+                }
+                return Ok(Some(format!(
+                    "{} isn't connected, so its DNS servers weren't put back. Connect it, then choose \"Restore\" again",
+                    saved.service
+                )));
+            }
+            self.apply((saved.service.as_str(), Some(id)), &saved.servers)?;
+            return Ok(None);
         }
-        let target = (saved.service.as_str(), saved.interface.as_deref());
-        self.apply(target, &saved.servers)
+        if self.tools.has_service(&saved.service) {
+            self.apply((saved.service.as_str(), None), &saved.servers)?;
+        }
+        Ok(None)
     }
 
     fn remove_saved(&self) -> Result<()> {
@@ -830,13 +925,54 @@ mod windows_tests {
         assert_eq!(changed.service.as_deref(), Some("Ethernet"));
         assert_eq!(changed.saved.unwrap().service, "Ethernet");
         assert_eq!(fake.lock().unwrap().connections[1].servers, ["192.168.1.1"]);
+    }
 
-        // The cable adapter is taken out: Nothing is left to put back.
-        fake.lock().unwrap().connections.remove(0);
+    #[test]
+    fn an_adapter_that_was_out_gets_its_servers_back_when_it_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let wifi = connection("Wi-Fi", 3, &[]);
+        let cable = connection("Ethernet", 12, &["192.168.1.1"]);
+        let (settings, fake) = settings(dir.path(), vec![cable, wifi]);
+        settings.set(&ips(&["8.8.8.8"])).unwrap();
+
+        // The cable adapter is taken out.
+        let out = fake.lock().unwrap().connections.remove(0);
         let asked = fake.lock().unwrap().asked;
-        settings.restore().unwrap();
-        assert!(!settings.restore_pending());
+        let restored = settings.restore().unwrap();
+        let warning = restored.warning.expect("the user hears of it");
+        assert!(warning.starts_with("Ethernet isn't connected"), "{warning}");
         assert_eq!(fake.lock().unwrap().asked, asked);
+        // Nothing can be restored while it's out, but the record waits.
+        assert!(!settings.restore_pending());
+        assert_eq!(settings.waits_for().as_deref(), Some("Ethernet"));
+        assert_eq!(settings.restore().unwrap().warning, None);
+
+        // It returns with Netwend's servers: Restore is there again.
+        fake.lock().unwrap().connections.insert(0, out);
+        assert_eq!(settings.state().unwrap().saved.unwrap().service, "Ethernet");
+        let restored = settings.restore().unwrap();
+        assert_eq!(restored.servers, ["192.168.1.1"]);
+        assert_eq!((restored.saved, restored.warning), (None, None));
+        assert_eq!(settings.waits_for(), None);
+        assert!(!dir.path().join(WAITING_FILE).exists());
+    }
+
+    #[test]
+    fn a_change_on_an_adapter_that_returned_keeps_its_first_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let wifi = connection("Wi-Fi", 3, &[]);
+        let cable = connection("Ethernet", 12, &["192.168.1.1"]);
+        let (settings, fake) = settings(dir.path(), vec![cable, wifi]);
+        settings.set(&ips(&["8.8.8.8"])).unwrap();
+        let out = fake.lock().unwrap().connections.remove(0);
+        // A change on Wi-Fi while the cable adapter is out.
+        assert!(settings.set(&ips(&["1.1.1.1"])).unwrap().warning.is_some());
+
+        fake.lock().unwrap().connections.insert(0, out);
+        let changed = settings.set(&ips(&["9.9.9.9"])).unwrap();
+        assert_eq!(changed.saved.unwrap().servers, ["192.168.1.1"]);
+        assert!(!dir.path().join(WAITING_FILE).exists());
+        assert_eq!(settings.restore().unwrap().servers, ["192.168.1.1"]);
     }
 
     #[test]

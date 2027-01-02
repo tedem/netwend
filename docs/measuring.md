@@ -104,6 +104,9 @@ needed, and Windows asks for permission. While WARP is connected, it answers
 DNS itself, so a change takes effect once WARP is off. A different DNS server
 only helps against filtering done through DNS.
 
+On Windows, a connection whose adapter is out, such as one in a dock, gets its
+servers back once it's there again and you choose **Restore**.
+
 Windows keeps the servers for IPv4 and IPv6 apart. When only the IPv4 ones are
 changed, it can still ask your router over IPv6, and a name filtered there stays
 filtered. Cloudflare, Google, Quad9, and AdGuard therefore replace both, and the

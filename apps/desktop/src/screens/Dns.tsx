@@ -427,7 +427,7 @@ function Servers({
       </div>
       {warning && (
         <div className="mt-3">
-          <Notice messages={[warning]} />
+          <Notice messages={warning.split("\n")} />
         </div>
       )}
       {state?.saved && (

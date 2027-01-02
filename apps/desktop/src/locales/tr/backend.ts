@@ -51,5 +51,9 @@ export const backend: Record<string, string> = {
     "Netwend'in WARP'ın önceki ayarına ilişkin kaydı okunamadı. WARP'ın bağlantısı kesildi; modu olduğu gibi kaldı, bu yüzden WARP uygulamasından kontrol edin",
   "Netwend's record of this computer's proxy settings couldn't be read, so what they were before can't be put back. The proxies that pointed at Netwend Tunnel are off; check the rest in the system's proxy settings":
     "Netwend'in bu bilgisayarın proxy ayarlarına ilişkin kaydı okunamadı, bu yüzden ayarlar eski haline getirilemiyor. Netwend Tüneli'ne yönlendirilen proxy'ler kapatıldı; gerisini sistemin proxy ayarlarından kontrol edin",
+  "{name} isn't connected, so its DNS servers weren't put back. Connect it, then choose \"Restore\" again":
+    "{name} bağlı olmadığı için DNS sunucuları geri yüklenemedi. Bağlayın, sonra yeniden \"Geri yükle\" düğmesine basın",
+  "{name} isn't connected and still has the DNS servers that Netwend set. Connect it, then choose \"Restore\" on the \"DNS\" screen first":
+    "{name} bağlı değil ve Netwend'in ayarladığı DNS sunucuları onda hâlâ duruyor. Önce bağlayın, sonra \"DNS\" ekranında \"Geri yükle\" düğmesine basın",
   "The record is kept as {path}": "Kayıt şu adla saklandı: {path}",
 };

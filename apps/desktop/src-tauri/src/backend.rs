@@ -860,6 +860,14 @@ impl Backend {
                 "Restore your DNS servers first, so Netwend can put them back",
             ));
         }
+        if let Some(name) = self.dns_settings().waits_for() {
+            return Err(CommandError::new(
+                3,
+                format!(
+                    "{name} isn't connected and still has the DNS servers that Netwend set. Connect it, then choose \"Restore\" on the \"DNS\" screen first"
+                ),
+            ));
+        }
         // A route that runs is stopped first, which puts back what it
         // changed. Only what is still left after that keeps the files.
         self.stop()?;
@@ -1108,6 +1116,25 @@ executable = "/nonexistent/Discord.app"
         let record = dir.join("own-tunnel.json");
         fs::write(&record, "{}").unwrap();
         record
+    }
+
+    /// A connection whose adapter is out, with a record of the DNS servers it
+    /// goes back to.
+    fn leave_an_adapter_out(dir: &Path) -> PathBuf {
+        let record = dir.join("dns-waiting.json");
+        let text = r#"[{"service":"Dock","interface":"{gone}","servers":["192.168.1.1"]}]"#;
+        fs::write(&record, text).unwrap();
+        record
+    }
+
+    #[test]
+    fn files_with_dns_servers_to_go_back_to_are_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend(dir.path());
+        let record = leave_an_adapter_out(dir.path());
+        let error = backend.remove_data().unwrap_err();
+        assert!(error.message.starts_with("Dock isn't connected"));
+        assert!(record.exists());
     }
 
     /// Whether another thread, as another process would, finds a start in

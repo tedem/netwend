@@ -103,5 +103,6 @@ back. The WARP app's way changes WARP's own settings and puts them back.
 **Settings -> Netwend's files** lists those folders with their sizes
 and, after you confirm, deletes them and the login item. It stops the running
 route first, which puts back what it changed, and turns off opening at login.
-It refuses while a DNS change is in place: Restore your DNS servers first. The
-app itself isn't removed.
+It refuses while a DNS change is in place: Restore your DNS servers first. On
+Windows, a connection whose adapter is out counts too. When you no longer have
+the adapter, delete the folders by hand. The app itself isn't removed.
