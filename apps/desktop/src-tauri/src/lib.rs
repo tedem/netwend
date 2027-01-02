@@ -45,7 +45,7 @@ fn snapshot(backend: State<'_, Backend>) -> CommandResult {
 #[tauri::command(async)]
 fn start(backend: State<'_, Backend>, profile: Option<String>) -> CommandResult {
     let snapshot = backend.start(profile.as_deref())?;
-    QUIT_FAILED.store(false, Ordering::SeqCst);
+    QUIT_STOP.failed.store(false, Ordering::SeqCst);
     Ok(snapshot)
 }
 
@@ -53,7 +53,7 @@ fn start(backend: State<'_, Backend>, profile: Option<String>) -> CommandResult 
 fn stop(backend: State<'_, Backend>) -> CommandResult {
     let snapshot = backend.stop()?;
     // Whatever kept an earlier quit from stopping the route is over.
-    QUIT_FAILED.store(false, Ordering::SeqCst);
+    QUIT_STOP.failed.store(false, Ordering::SeqCst);
     Ok(snapshot)
 }
 
@@ -106,7 +106,7 @@ fn set_apps(backend: State<'_, Backend>, apps: Vec<String>) -> CommandResult {
 #[tauri::command(async)]
 fn start_apps(backend: State<'_, Backend>, route: netwend_core::Route) -> CommandResult {
     let snapshot = backend.start_apps(route)?;
-    QUIT_FAILED.store(false, Ordering::SeqCst);
+    QUIT_STOP.failed.store(false, Ordering::SeqCst);
     Ok(snapshot)
 }
 
@@ -387,10 +387,60 @@ static QUIT_ANSWERED: AtomicBool = AtomicBool::new(false);
 /// never keeps Netwend from quitting.
 static QUIT_ASKED: AtomicBool = AtomicBool::new(false);
 
-/// Set once a quit was held back because the route couldn't be stopped. The
-/// next quit goes ahead anyway: Netwend never keeps anyone from quitting.
-/// A route started or stopped since then counts anew.
-static QUIT_FAILED: AtomicBool = AtomicBool::new(false);
+/// The stop of the route before a quit, and how it ended.
+struct QuitStop {
+    running: AtomicBool,
+    done: AtomicBool,
+    /// Set once a quit was held back because the route couldn't be stopped.
+    /// The next quit goes ahead anyway: Netwend never keeps anyone from
+    /// quitting. A route started or stopped since then counts anew.
+    failed: AtomicBool,
+}
+
+static QUIT_STOP: QuitStop = QuitStop::new();
+
+impl QuitStop {
+    const fn new() -> Self {
+        QuitStop {
+            running: AtomicBool::new(false),
+            done: AtomicBool::new(false),
+            failed: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether nothing is left to try.
+    fn settled(&self) -> bool {
+        self.done.load(Ordering::SeqCst) || self.failed.load(Ordering::SeqCst)
+    }
+
+    /// Returns whether the quit goes ahead now. Otherwise `stop` runs on a
+    /// thread of its own, once however often the quit is asked for, and
+    /// `then` gets how it ended.
+    fn goes_ahead(
+        &'static self,
+        stop: impl FnOnce() -> Result<(), String> + Send + 'static,
+        then: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) -> bool {
+        if self.settled() {
+            return true;
+        }
+        if self.running.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        std::thread::spawn(move || {
+            let stopped = stop();
+            let ended = if stopped.is_ok() {
+                &self.done
+            } else {
+                &self.failed
+            };
+            ended.store(true, Ordering::SeqCst);
+            self.running.store(false, Ordering::SeqCst);
+            then(stopped);
+        });
+        false
+    }
+}
 
 /// The question was dismissed: The next quit asks again.
 #[tauri::command]
@@ -445,18 +495,26 @@ fn may_quit(app: &tauri::AppHandle) -> bool {
 /// still point at a route that is about to go. The quit after that goes
 /// ahead whatever happens: What is left is put back by the next Netwend to
 /// open, or at the next login.
+///
+/// The stop may wait for a start in progress or for a password dialog, so it
+/// runs off this thread, the window's: The quit is held back meanwhile, and
+/// asked for again once the route has stopped.
 fn stopped_for_quit(app: &tauri::AppHandle) -> bool {
-    if QUIT_FAILED.load(Ordering::SeqCst) {
-        return true;
-    }
-    let Err(message) = app.state::<Backend>().shut_down() else {
-        return true;
-    };
-    QUIT_FAILED.store(true, Ordering::SeqCst);
-    // The question about open apps is settled; this is another one.
-    QUIT_ASKED.store(false, Ordering::SeqCst);
-    tray::show(app);
-    app.emit("quit-failed", message).is_err()
+    let (stopping, app) = (app.clone(), app.clone());
+    QUIT_STOP.goes_ahead(
+        move || stopping.state::<Backend>().shut_down(),
+        move |stopped| {
+            if let Err(message) = stopped {
+                // The question about open apps is settled; this is another one.
+                QUIT_ASKED.store(false, Ordering::SeqCst);
+                tray::show(&app);
+                if app.emit("quit-failed", message).is_ok() {
+                    return;
+                }
+            }
+            app.exit(0);
+        },
+    )
 }
 
 #[tauri::command]
@@ -818,7 +876,7 @@ pub fn run() {
             // stop that failed it isn't tried a third time.
             RunEvent::Exit => {
                 app.state::<outages::Outages>().save();
-                if !QUIT_FAILED.load(Ordering::SeqCst) {
+                if !QUIT_STOP.settled() {
                     let _ = app.state::<Backend>().shut_down();
                 }
             }
@@ -828,4 +886,35 @@ pub fn run() {
             RunEvent::Reopen { .. } => tray::show(app),
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    #[test]
+    fn a_quit_does_not_wait_for_the_stop() {
+        static STOP: QuitStop = QuitStop::new();
+        let (release, held) = channel();
+        let (tell, told) = channel();
+        let stop = move || held.recv().map_err(|error| error.to_string());
+        // Held back at once, while the stop still runs.
+        assert!(!STOP.goes_ahead(stop, move |stopped| tell.send(stopped).unwrap()));
+        // Asked again meanwhile, nothing stops a second time.
+        assert!(!STOP.goes_ahead(|| panic!("stops twice"), |_| ()));
+        release.send(()).unwrap();
+        assert_eq!(told.recv().unwrap(), Ok(()));
+        assert!(STOP.goes_ahead(|| panic!("stops twice"), |_| ()));
+    }
+
+    #[test]
+    fn a_stop_that_fails_holds_a_quit_back_only_once() {
+        static STOP: QuitStop = QuitStop::new();
+        let (tell, told) = channel();
+        let then = move |stopped| tell.send(stopped).unwrap();
+        assert!(!STOP.goes_ahead(|| Err("no".into()), then));
+        assert_eq!(told.recv().unwrap(), Err("no".into()));
+        assert!(STOP.goes_ahead(|| panic!("stops twice"), |_| ()));
+    }
 }
