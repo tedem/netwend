@@ -10,7 +10,7 @@
 //   localStorage["netwend-mock-on-route"] = "Discord,Slack"
 //   localStorage["netwend-mock-warnings"] = "1"      records that couldn't be read
 //   localStorage["netwend-mock-left-over"] = "1"     settings couldn't be put back
-//   localStorage["netwend-mock-fail"] = "start" or "cancel"
+//   localStorage["netwend-mock-fail"] = "start", "cancel", or "internet"
 //                                                    what goes wrong
 //   localStorage["netwend-mock-trouble"] = "home", "line", or "blocked"
 //                                                    what Checkup finds
@@ -246,7 +246,9 @@ export const mockBackend: Backend = {
     return {
       path: viaProxy ? "proxy" : "direct",
       targets: [
-        { name: "Internet", host: "www.cloudflare.com", ok: true, ms: 61.3 + Math.random() * 8, error: null },
+        localStorage.getItem("netwend-mock-fail") === "internet"
+          ? { name: "Internet", host: "www.cloudflare.com", ok: false, ms: null, error: "No answer in time" }
+          : { name: "Internet", host: "www.cloudflare.com", ok: true, ms: 61.3 + Math.random() * 8, error: null },
         ...sites.map((site) =>
           blocked(site)
             ? { name: site, host: site, ok: false, ms: null, error: "Connection was cut" }

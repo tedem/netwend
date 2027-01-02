@@ -86,7 +86,16 @@ export function status(snapshot: Snapshot, check: ConnectionCheck | null, pendin
     };
   }
   if (!check.targets.find((target) => target.name === "Internet")?.ok) {
-    return { route, phase: "error", title: t("No connection"), detail: t("The wider internet didn't answer. Check your network.") };
+    // With a route on, the silence may be its own: Netwend can't tell.
+    return profile
+      ? {
+          route,
+          phase: "error",
+          title: t("No connection"),
+          retry: true,
+          detail: t("No answer came through Netwend. Connect again, or disconnect to see whether your own network works."),
+        }
+      : { route, phase: "error", title: t("No connection"), detail: t("The wider internet didn't answer. Check your network.") };
   }
   if (profile) return { route, phase: "connected", title: t("Connected"), detail: meaning(profile) };
   // The settings of a route that is gone: What follows them can't connect.

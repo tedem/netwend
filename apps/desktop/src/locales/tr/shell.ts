@@ -372,6 +372,8 @@ export const shell: Record<string, string> = {
   "The wider internet didn't answer. Check your network.": "İnternet yanıt vermedi. Ağınızı kontrol edin.",
   "Connected": "Bağlı",
   "Every app connects directly.": "Tüm uygulamalar doğrudan bağlanıyor.",
+  "No answer came through Netwend. Connect again, or disconnect to see whether your own network works.":
+    "Netwend üzerinden yanıt gelmedi. Yeniden bağlanın ya da kendi ağınızın çalışıp çalışmadığını görmek için bağlantıyı kesin.",
   "Some of its settings are still in place, so browsers and apps may not connect.":
     "Bazı ayarları hâlâ yerinde duruyor, bu yüzden tarayıcılar ve uygulamalar bağlanamayabilir.",
   "Netwend is off": "Netwend kapalı",

@@ -124,7 +124,11 @@ describe("status", () => {
   });
 
   it("is an error when the wider internet doesn't answer, and only then", () => {
-    expect(status(snapshot(), check(false), null).phase).toBe("error");
+    expect(status(snapshot(), check(false), null)).toMatchObject({ phase: "error", detail: "The wider internet didn't answer. Check your network." });
+    // With a route on, the user's own network isn't to blame yet.
+    const silent = status(running(noTunnel), check(false), null);
+    expect(silent).toMatchObject({ phase: "error", retry: true });
+    expect(silent.detail).toContain("through Netwend");
     expect(status(running(noTunnel), check(true, { "example.com": false }), null).phase).toBe("connected");
   });
 });
