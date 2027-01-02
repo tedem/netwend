@@ -68,6 +68,7 @@ export default defineConfig({
   // Before each commit.
   secrets: true,
   conflicts: true,
+  invisible: true,
   debug: true,
   whitespace: true,
   fileNames: true,
